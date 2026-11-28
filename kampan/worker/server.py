@@ -41,4 +41,5 @@ class WorkerServer:
 
         with Connection(self.conn):
             worker = KampanWorker(list(map(Queue, listen)), settings=self.settings)
-            worker.work()
+            # scheduler ต้องเปิด ไม่งั้น job ที่ retry แบบเว้นช่วงจะค้างใน ScheduledJobRegistry
+            worker.work(with_scheduler=True)
