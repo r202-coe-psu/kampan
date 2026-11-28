@@ -24,7 +24,7 @@ def mock_redis_queue():
 
 
 def email_jobs(mock_q, event):
-    """[(request_id, event, recipients, host_url)] ของ job อีเมลจองรถที่ส่งเข้าคิวตามเหตุการณ์"""
+    """[(request_id, event, recipient, host_url, variables)] ของ job อีเมลจองรถ (หนึ่ง job ต่อผู้รับ)"""
     return [
         call.kwargs["args"]
         for call in mock_q.enqueue.call_args_list
@@ -201,9 +201,9 @@ def test_driver_closing_the_trip_emails_the_requester_the_survey_link_job(world,
     assert response.status_code == 302
     jobs = email_jobs(mock_redis_queue, "completed")
     assert len(jobs) == 1
-    request_id, event, recipients, host_url, _ = jobs[0]
+    request_id, event, recipient, host_url, _ = jobs[0]
     assert request_id == str(reservation.id)
-    assert recipients == [world.requester.email]
+    assert recipient == world.requester.email
     assert host_url.startswith("http")
 
 
@@ -226,7 +226,7 @@ def test_completed_email_gives_the_requester_the_per_car_survey_link_with_the_tr
         utils.car_reservation_email.send_car_reservation_email(
             str(reservation.id),
             "completed",
-            [world.requester.email],
+            world.requester.email,
             "https://staging.example.test",
         )
 
@@ -255,7 +255,7 @@ def test_org_default_template_of_the_completed_email_can_use_feedback_url(app, w
         utils.car_reservation_email.send_car_reservation_email(
             str(reservation.id),
             "completed",
-            [world.requester.email],
+            world.requester.email,
             "https://staging.example.test",
         )
 

@@ -34,12 +34,19 @@ def mock_redis_queue():
 
 
 def email_jobs(mock_q, event=None):
-    """job แจ้งเตือนอีเมลของ car_reservation ที่ถูกส่งเข้าคิว: [(request_id, event, recipients, host_url, variables)]"""
-    jobs = [
-        call.kwargs["args"]
-        for call in mock_q.enqueue.call_args_list
-        if call.args[0] is utils.car_reservation_email.send_car_reservation_email
-    ]
+    """อีเมลจองรถที่ส่งเข้าคิว หนึ่งรายการต่อการ notify (รวม job ต่อผู้รับที่ใช้ตัวแปรชุดเดียวกัน)
+
+    [(request_id, event, recipients, host_url, variables)]
+    """
+    jobs = []
+    for call in mock_q.enqueue.call_args_list:
+        if call.args[0] is not utils.car_reservation_email.send_car_reservation_email:
+            continue
+        request_id, job_event, recipient, host_url, variables = call.kwargs["args"]
+        if jobs and jobs[-1][4] is variables:
+            jobs[-1][2].append(recipient)
+        else:
+            jobs.append((request_id, job_event, [recipient], host_url, variables))
     return [job for job in jobs if event is None or job[1] == event]
 
 
@@ -2373,6 +2380,41 @@ def test_supervisor_approval_notifies_every_member_with_the_dispatcher_role(
     assert sorted(recipients) == sorted([world.dispatcher.email, delegate.email])
 
 
+def test_each_passed_step_tells_the_requester_in_app_without_emailing_them(
+    world, mock_redis_queue
+):
+    car_application = world.submit_domestic_request()
+
+    for key in car_application.route_snapshot[:2]:
+        world.client_for(world.holders[key]).post(
+            approve_url(world, car_application), data=step_data(world, key)
+        )
+
+    notes = models.Notification.objects(
+        user=world.requester, event="step_passed", ref=car_application
+    ).order_by("id")
+    assert [note.title for note in notes] == [
+        f"คำขอใช้รถผ่านขั้น{flow.step_label('supervisor')}แล้ว",
+        f"คำขอใช้รถผ่านขั้น{flow.step_label('dispatcher')}แล้ว",
+    ]
+    for job in email_jobs(mock_redis_queue, "approved"):
+        assert world.requester.email not in job[2]
+
+
+def test_the_final_approval_is_not_also_told_to_the_requester_as_a_passed_step(world):
+    car_application = world.submit_domestic_request()
+    for key in car_application.route_snapshot:
+        world.client_for(world.holders[key]).post(
+            approve_url(world, car_application), data=step_data(world, key)
+        )
+
+    car_application.reload()
+    assert car_application.status == "active"
+    assert models.Notification.objects(
+        user=world.requester, event="step_passed"
+    ).count() == len(car_application.route_snapshot) - 1
+
+
 def test_final_approval_tells_the_requester_and_the_driver_the_request_is_active(
     world, mock_redis_queue
 ):
@@ -2432,7 +2474,7 @@ def test_email_job_sends_subject_and_body_with_trip_details_and_link(
         utils.car_reservation_email.send_car_reservation_email(
             str(car_application.id),
             "submitted",
-            [world.supervisor.email],
+            world.supervisor.email,
             "https://staging.example.test",
         )
 
@@ -2460,6 +2502,58 @@ def test_the_email_job_carries_the_step_as_it_was_when_the_event_happened(
     assert job[4]["step_label"] == flow.step_label("dispatcher")
 
 
+def test_each_recipient_gets_its_own_email_job_that_rq_retries(world, mock_redis_queue):
+    car_application = request_at_dispatcher(world)
+    mock_redis_queue.reset_mock()
+    for key in car_application.route_snapshot[1:]:
+        world.client_for(world.holders[key]).post(
+            approve_url(world, car_application), data=step_data(world, key)
+        )
+
+    calls = [
+        call
+        for call in mock_redis_queue.enqueue.call_args_list
+        if call.args[0] is utils.car_reservation_email.send_car_reservation_email
+        and call.kwargs["args"][1] == "active"
+    ]
+    assert sorted(call.kwargs["args"][2] for call in calls) == sorted(
+        [world.requester.email, world.driver.email]
+    )
+    for call in calls:
+        retry = call.kwargs["retry"]
+        assert (retry.max, retry.intervals) == (3, [60, 300, 900])
+
+
+@pytest.mark.parametrize("broken", ["login", "send_email"])
+def test_an_email_the_smtp_server_refuses_fails_the_job_so_rq_retries_it(
+    app, world, monkeypatch, broken
+):
+    car_application = world.submit_domestic_request()
+
+    class RefusingSMTP:
+        def __init__(self, setting):
+            pass
+
+        def login(self):
+            return broken != "login"
+
+        def send_email(self, *args, **kwargs):
+            return broken != "send_email"
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(utils.email_utils, "PSUSMTP", RefusingSMTP)
+
+    with app.app_context(), pytest.raises(utils.car_reservation_email.EmailNotSent):
+        utils.car_reservation_email.send_car_reservation_email(
+            str(car_application.id),
+            "submitted",
+            world.supervisor.email,
+            "https://staging.example.test",
+        )
+
+
 def test_a_queue_outage_does_not_turn_a_saved_approval_into_an_error(world, mock_redis_queue):
     car_application = world.submit_domestic_request()
     mock_redis_queue.enqueue.side_effect = ConnectionError("redis down")
@@ -2473,7 +2567,7 @@ def test_a_queue_outage_does_not_turn_a_saved_approval_into_an_error(world, mock
     assert car_application.current_step == 1
 
 
-def test_active_email_names_requester_trip_times_car_and_driver_to_every_recipient(
+def test_active_email_names_requester_trip_times_car_and_driver(
     app, world, sent_emails
 ):
     car_application = request_with_car_assigned(world)
@@ -2486,14 +2580,11 @@ def test_active_email_names_requester_trip_times_car_and_driver_to_every_recipie
         utils.car_reservation_email.send_car_reservation_email(
             str(car_application.id),
             "active",
-            [world.requester.email, world.driver.email],
+            world.driver.email,
             "https://staging.example.test",
         )
 
-    assert [email["receiver"] for email in sent_emails] == [
-        world.requester.email,
-        world.driver.email,
-    ]
+    assert [email["receiver"] for email in sent_emails] == [world.driver.email]
     body = sent_emails[0]["body"]
     assert "Requester One" in body
     assert "25 ธ.ค. 2569 08:30 น." in body
@@ -2604,19 +2695,56 @@ def test_cancelling_after_assignment_notifies_the_dispatcher_to_acknowledge(
     assert recipients == [world.dispatcher.email]
 
 
-def test_direct_cancel_notifies_the_requester_and_confirmed_cancel_adds_the_driver(
+def test_requester_cancelling_their_own_request_is_not_emailed_about_it(
     world, mock_redis_queue
 ):
-    before_car = world.submit_domestic_request()
+    car_application = world.submit_domestic_request()
+    mock_redis_queue.reset_mock()
+
     world.client_for(world.requester).post(
-        cancel_url(world, before_car), data={"reason": "เปลี่ยนแผน"}
+        cancel_url(world, car_application), data={"reason": "เปลี่ยนแผน"}
     )
 
-    jobs = email_jobs(mock_redis_queue, "cancelled")
-    assert [(job[0], job[2]) for job in jobs] == [
-        (str(before_car.id), [world.requester.email])
-    ]
+    car_application.reload()
+    assert car_application.status == "cancelled"
+    assert email_jobs(mock_redis_queue) == []
 
+
+def test_requester_cancelling_still_emails_a_status_contact_with_another_address(
+    world, mock_redis_queue
+):
+    data = world.request_data("domestic")
+    data["contact_email"] = "secretary@example.com"
+    post_new(world, data)
+    car_application = models.CarReservation.objects(creator=world.requester).first()
+
+    world.client_for(world.requester).post(
+        cancel_url(world, car_application), data={"reason": "เปลี่ยนแผน"}
+    )
+
+    [job] = email_jobs(mock_redis_queue, "cancelled")
+    assert job[2] == ["secretary@example.com"]
+
+
+def test_an_approver_who_also_holds_the_next_step_is_not_emailed_about_their_own_approval(
+    world, assign_user_to_org, mock_redis_queue
+):
+    unit_head = world.holders["vehicle_unit_head"]
+    models.OrganizationUserRole.objects(
+        organization=world.org, user=world.dispatcher
+    ).update_one(add_to_set__roles="vehicle_unit_head")
+    car_application = request_at_dispatcher(world)
+    mock_redis_queue.reset_mock()
+
+    world.client_for(world.dispatcher).post(
+        approve_url(world, car_application), data=step_data(world, "dispatcher")
+    )
+
+    [job] = email_jobs(mock_redis_queue, "approved")
+    assert job[2] == [unit_head.email]
+
+
+def test_confirmed_cancel_emails_the_requester_and_the_driver(world, mock_redis_queue):
     after_car = request_with_car_assigned(world)
     world.client_for(world.requester).post(
         cancel_url(world, after_car), data={"reason": "งานเลื่อน"}
@@ -2642,12 +2770,12 @@ def save_default_template(world, event, subject, body):
     ).save()
 
 
-def send_job(app, world, car_application, event, recipients):
+def send_job(app, world, car_application, event, recipient):
     with app.app_context():
         utils.car_reservation_email.send_car_reservation_email(
             str(car_application.id),
             event,
-            recipients,
+            recipient,
             "https://staging.example.test",
         )
 
@@ -2663,7 +2791,7 @@ def test_email_job_renders_the_org_default_template_with_documented_variables(
         "เรียน หัวหน้า\nปลายทาง: {{ destination }} ({{ organization_name }})\n{{ request_url }}",
     )
 
-    send_job(app, world, car_application, "submitted", [world.supervisor.email])
+    send_job(app, world, car_application, "submitted", world.supervisor.email)
 
     assert len(sent_emails) == 1
     email = sent_emails[0]
@@ -2687,7 +2815,7 @@ def test_email_job_falls_back_to_system_text_without_a_default_template_of_that_
         is_default=False,
     ).save()
 
-    send_job(app, world, car_application, "submitted", [world.supervisor.email])
+    send_job(app, world, car_application, "submitted", world.supervisor.email)
 
     assert [email["subject"] for email in sent_emails] == [
         "ระบบจองรถออนไลน์: มีใบขอใช้รถรอการพิจารณาจากท่าน"
@@ -2705,7 +2833,7 @@ def test_email_template_cannot_reach_python_internals_and_the_email_still_goes_o
         "{{ requester_name.__class__.__mro__[1].__subclasses__() }}",
     )
 
-    send_job(app, world, car_application, "submitted", [world.supervisor.email])
+    send_job(app, world, car_application, "submitted", world.supervisor.email)
 
     assert len(sent_emails) == 1
     email = sent_emails[0]
@@ -2749,7 +2877,7 @@ def test_reservation_emails_carry_the_car_reservation_app_name_not_diis(
 ):
     car_application = world.submit_domestic_request()
 
-    send_job(app, world, car_application, "submitted", [world.supervisor.email])
+    send_job(app, world, car_application, "submitted", world.supervisor.email)
 
     assert len(smtp_html) == 1
     assert ">ระบบจองรถ</div>" in smtp_html[0]
@@ -2795,6 +2923,22 @@ def test_requester_edits_own_request_while_it_waits_at_the_first_step(world):
         "edited",
     ]
     assert car_application.audit_logs[-1].actor == world.requester
+
+
+def test_editing_a_waiting_request_tells_the_division_head_in_app_but_sends_no_email(
+    world, mock_redis_queue
+):
+    car_application = world.submit_domestic_request()
+    mock_redis_queue.reset_mock()
+
+    world.client_for(world.requester).post(
+        edit_url(world, car_application), data=world.request_data()
+    )
+
+    [note] = models.Notification.objects(user=world.supervisor, event="edited")
+    assert note.title == "คำขอใช้รถที่รออนุมัติถูกแก้ไข"
+    assert note.ref == car_application
+    assert email_jobs(mock_redis_queue) == []
 
 
 def changes_of(log):
@@ -3245,7 +3389,34 @@ def test_physical_director_approves_an_urgent_request_and_the_contact_is_emailed
     reservation.reload()
     assert reservation.status == "active"
     [active] = email_jobs(mock_redis_queue, "active")
-    assert "actual.user@example.com" in active[2]
+    assert sorted(active[2]) == sorted(["actual.user@example.com", world.driver.email])
+
+
+def test_a_denied_urgent_request_emails_the_contact_not_the_dispatcher_who_created_it(
+    world, mock_redis_queue
+):
+    reservation = create_urgent_request(world)
+
+    world.client_for(world.holders["physical_director"]).post(
+        deny_url(world, reservation), data={"comment": "ไม่มีงบ"}
+    )
+
+    [denied] = email_jobs(mock_redis_queue, "denied")
+    assert denied[2] == ["actual.user@example.com"]
+
+
+def test_the_dispatcher_who_created_an_urgent_request_still_sees_the_outcome_in_app(
+    world,
+):
+    reservation = create_urgent_request(world)
+
+    world.client_for(world.holders["physical_director"]).post(
+        deny_url(world, reservation), data={"comment": "ไม่มีงบ"}
+    )
+
+    assert models.Notification.objects(
+        user=world.dispatcher, event="denied", ref=reservation
+    ).count() == 1
 
 
 @pytest.mark.parametrize("who", ["requester", "supervisor", "stranger"])
@@ -3455,6 +3626,30 @@ def test_dispatcher_adds_an_insert_job_that_is_active_at_once_and_logged(insert_
     assert [(log.action, log.comment) for log in job.audit_logs] == [
         ("submitted", "งานแทรก")
     ]
+
+
+def test_an_insert_job_emails_the_contact_and_the_driver_that_it_is_active(
+    insert_world, mock_redis_queue
+):
+    mock_redis_queue.reset_mock()
+
+    post_insert(insert_world)
+
+    [job] = insert_jobs(insert_world)
+    [active] = email_jobs(mock_redis_queue, "active")
+    assert active[0] == str(job.id)
+    assert sorted(active[2]) == sorted(
+        ["actual.user@example.com", insert_world.driver.email]
+    )
+
+
+def test_a_refused_insert_job_sends_no_email(insert_world, mock_redis_queue):
+    mock_redis_queue.reset_mock()
+
+    post_insert(insert_world, return_time="09:00")
+
+    assert insert_jobs(insert_world).count() == 0
+    assert email_jobs(mock_redis_queue) == []
 
 
 TASKS_BASE = "/car_reservation/tasks"
@@ -3854,7 +4049,7 @@ def test_close_disputed_email_tells_the_dispatcher_what_the_requester_reported(
 
     with app.app_context():
         utils.car_reservation_email.send_car_reservation_email(
-            str(job.id), "close_disputed", [world.dispatcher.email], "https://x.test"
+            str(job.id), "close_disputed", world.dispatcher.email, "https://x.test"
         )
 
     [email] = sent_emails
