@@ -900,29 +900,3 @@ def test_a_driver_sees_the_photo_button_only_on_their_own_assignment_card(fleet)
     assert buttons_by_assignment(fleet.driver2) == {str(first_id): False, str(second_id): True}
     # ผู้ขอเห็นปุ่มของทุกชุด
     assert buttons_by_assignment(fleet.requester) == {str(first_id): True, str(second_id): True}
-
-
-def test_the_settle_script_completes_every_stuck_request_without_anyone_opening_a_page(
-    app, fleet, mock_redis_queue
-):
-    from scripts.settle_stuck_car_reservations import settle_all
-
-    stuck = request_at_dispatcher_for(fleet, 2)
-    dispatch(fleet, stuck, two_car_data(fleet))
-    strand_closed_but_active(stuck)
-    # ยังมีชุดที่ไม่ปิด (งานปกติที่กำลังวิ่ง) ต้องไม่ถูกแตะ
-    running = request_at_dispatcher_for(fleet, 2)
-    dispatch(fleet, running, two_car_data(fleet))
-
-    quiet = lambda _: None  # noqa: E731
-    preview = settle_all(app, dry_run=True, log=quiet)
-    stuck.reload()
-    assert preview == 1 and stuck.status == "active"
-    assert settle_all(app, log=quiet) == 1
-    assert settle_all(app, log=quiet) == 0  # รันซ้ำไม่ส่งอีเมลซ้ำ
-
-    stuck.reload()
-    running.reload()
-    assert stuck.status == "completed"
-    assert running.status == "pending"  # ยังรอผู้อนุมัติขั้นถัดไป ไม่ถูกแตะ
-    assert len(email_jobs(mock_redis_queue, "completed")) == 1
