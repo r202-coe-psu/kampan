@@ -18,6 +18,7 @@ from flask_wtf import FlaskForm
 
 from kampan import models, utils
 from kampan.web import forms
+from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("tasks", __name__, url_prefix="/tasks")
 
@@ -46,19 +47,27 @@ def driver_required(func):
     return wrapped
 
 
-def my_tasks(status, closed):
+def my_tasks(statuses, closed, limit=None):
     """งาน (DriverJob) ของ พขร. ที่ล็อกอินอยู่ เฉพาะชุดของตัวเอง
 
     คำขอหนึ่งใบมีได้หลายชุดและหลาย พขร. จึงเลือกทีละชุด (assignment) ไม่ใช่ทีละคำขอ:
     closed=False ได้ชุดของตัวเองที่ยังไม่ปิด (ชุดที่ปิดแล้วไม่ใช่งานค้างแม้คำขอยัง active เพราะอีกคันยังไม่ปิด)
     closed=True ได้ชุดของตัวเองที่ปิดแล้ว
+
+    เงื่อนไขชุดของตัวเองกับสถานะปิด/ยังไม่ปิดอยู่ใน query เดียว ($elemMatch) จึงเรียงจากงานล่าสุดแล้วตัดที่ DB ได้
+    (limit = จำนวนคำขอ; พขร. หนึ่งคนมีได้ชุดเดียวต่อคำขอ จึงเท่ากับจำนวนงาน)
     """
     me = current_user._get_current_object()
     reservations = models.CarReservation.objects(
         organization=g.organization,
-        assignments__driver=me,
-        status__in=status,
-    )
+        status__in=statuses,
+        assignments__match={
+            "driver": me.to_dbref(),
+            "completed_at__ne" if closed else "completed_at": None,
+        },
+    ).order_by("-departure_datetime")
+    if limit is not None:
+        reservations = reservations.limit(limit)
     return [
         flow.DriverJob(reservation, assignment)
         for reservation in reservations
@@ -75,15 +84,13 @@ def index():
     active_tasks = sorted(
         my_tasks(["active"], closed=False), key=lambda task: task.departure_datetime
     )
-    closed_tasks = my_tasks(["active", "completed"], closed=True)
-    # ชุดที่ปิดแล้วแต่คำขอยัง active: ถ้าทุกชุดปิดหมดแล้วคือค้างจากการปิดที่ล้มกลางทาง ซ่อมตอนเปิดหน้า
-    for reservation in {task.reservation.id: task.reservation for task in closed_tasks}.values():
-        utils.car_reservation_email.settle_stuck_completion(reservation)
-    completed_tasks = sorted(
-        closed_tasks,
-        key=lambda task: task.departure_datetime,
-        reverse=True,
-    )[:RECENT_COMPLETED_LIMIT]
+    # ชุดของตัวเองที่ปิดแล้วแต่คำขอยัง active: ถ้าทุกชุดปิดหมดแล้วคือค้างจากการปิดที่ล้มกลางทาง ซ่อมตอนเปิดหน้า
+    # (เฉพาะคำขอ active เท่านั้น จึงมีไม่กี่ใบ) ซ่อมก่อนดึงรายการล่าสุด สถานะที่แสดงจะได้เป็นค่าหลังซ่อม
+    for task in my_tasks(["active"], closed=True):
+        utils.car_reservation_email.settle_stuck_completion(task.reservation)
+    completed_tasks = my_tasks(
+        ["active", "completed"], closed=True, limit=RECENT_COMPLETED_LIMIT
+    )
     return render_template(
         "/car_reservation/tasks/index.html",
         organization=g.organization,
@@ -127,13 +134,6 @@ def get_task_or_404(task_id):
     if task is None:
         abort(404)
     return task
-
-
-def get_assignment_or_404(task, assignment_id):
-    assignment = task.get_assignment(assignment_id)
-    if assignment is None:
-        abort(404)
-    return assignment
 
 
 @module.route("/<task_id>/start/<assignment_id>", methods=["POST"])

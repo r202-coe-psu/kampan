@@ -80,7 +80,12 @@ def _migrate_requests(db, organization_id, prefix, dry_run, log):
     collection = db[COLLECTION]
     wanted = ObjectId(organization_id) if organization_id else None
     migrated = skipped = 0
-    for doc in list(collection.find(NOT_MIGRATED)):
+    # เก็บเฉพาะ _id ไว้ก่อนแล้วอ่านทีละใบ: ไม่ถือเอกสารทั้ง collection ในหน่วยความจำ
+    # และไม่วนบน cursor ที่เอกสารกำลังถูกแก้จนหลุดเงื่อนไขกลางทาง
+    for doc_id in [row["_id"] for row in collection.find(NOT_MIGRATED, {"_id": 1})]:
+        doc = collection.find_one({"_id": doc_id, **NOT_MIGRATED})
+        if doc is None:  # มีโปรเซสอื่นย้ายไปก่อนแล้ว
+            continue
         if wanted is not None and _ref_id(doc.get("organization")) != wanted:
             skipped += 1
             continue

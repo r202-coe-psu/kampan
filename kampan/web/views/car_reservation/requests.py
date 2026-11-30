@@ -19,6 +19,7 @@ from markupsafe import Markup, escape
 
 from kampan import models, utils
 from kampan.web import acl, forms
+from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("requests", __name__, url_prefix="/requests")
 
@@ -772,13 +773,6 @@ def project_file(request_id):
         reservation.project_file,
         download_name=reservation.project_file.filename or "project_file",
     )
-
-
-def get_assignment_or_404(reservation, assignment_id):
-    assignment = reservation.get_assignment(assignment_id)
-    if assignment is None:
-        abort(404)
-    return assignment
 
 
 @module.route("/<request_id>/mileage_photo/<assignment_id>/<side>")

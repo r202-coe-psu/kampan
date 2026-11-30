@@ -1081,8 +1081,11 @@ def test_a_driver_cannot_use_an_assignment_id_of_another_request(pair):
 
 
 def test_driver_summary_counts_each_assignment_once(pair):
-    pair.two_cars.departure_datetime = datetime.datetime.now() - datetime.timedelta(hours=2)
-    pair.two_cars.return_datetime = datetime.datetime.now() + datetime.timedelta(hours=2)
+    now = datetime.datetime.now()
+    # หน้าสรุปนับตั้งแต่วันที่ 1 ของเดือน 00:00 จึงไม่ถอยก่อนวันนั้น (ไม่งั้นเทสต์ล้มช่วง 00:00-02:00 ของวันที่ 1)
+    first_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    pair.two_cars.departure_datetime = max(now - datetime.timedelta(hours=2), first_of_month)
+    pair.two_cars.return_datetime = now + datetime.timedelta(hours=2)
     pair.two_cars.save()
 
     html = pair.client_for(pair.driver).get(
