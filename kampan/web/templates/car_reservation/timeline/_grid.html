@@ -144,6 +144,10 @@
                 </div>
               </div>
               <dl>
+                {% if bar.waiting_for %}
+                <dt>{{ 'รอยืนยันยกเลิก' if bar.status == 'cancel_requested' else 'รออนุมัติจาก' }}</dt>
+                <dd data-role="waiting-for">{{ bar.waiting_for }}</dd>
+                {% endif %}
                 <dt>ออก-กลับ</dt>
                 <dd>{{ bar.departure | format_thai_datetime_short_month }} – {{ bar.return_ | format_thai_datetime_short_month }}</dd>
                 <dt>ผู้ขอ</dt>

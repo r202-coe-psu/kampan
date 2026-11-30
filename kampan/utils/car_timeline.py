@@ -74,6 +74,8 @@ RESERVATION_FIELDS = (
     "location",
     "passenger_number",
     "contact_name",
+    "route_snapshot",  # ใช้บอกว่าคำขอที่รออนุมัติค้างอยู่ที่ขั้นไหน (ร่วมกับ current_step)
+    "current_step",
     "assignments.assignment_id",
     "assignments.car",
     "assignments.driver",
@@ -148,6 +150,7 @@ class Bar:
     car_id: str
     driver_id: str
     lane: int = 0
+    waiting_for: str = ""  # ขั้นที่ค้างอยู่: รออนุมัติ = ผู้อนุมัติขั้นปัจจุบัน, ขอยกเลิก = ผู้จัดรถที่ต้องยืนยัน
 
     @property
     def label(self):
@@ -424,6 +427,16 @@ def assign_lanes(bars):
     return max(len(lane_ends), 1)
 
 
+def _waiting_for(reservation):
+    """ใครต้องดำเนินการต่อ (ว่างเมื่อไม่มีใครค้างอยู่: อนุมัติแล้ว/เสร็จสิ้น/ไม่อนุมัติ/ยกเลิก)"""
+    if reservation.status == "pending":
+        key = flow.current_step_key(reservation)
+        return flow.step_label(key) if key else ""
+    if reservation.status == "cancel_requested":
+        return flow.step_label("dispatcher")
+    return ""
+
+
 def _build_bar(reservation, assignment, range_start, range_end, names):
     total = (range_end - range_start).total_seconds()
     departure = reservation.departure_datetime
@@ -458,6 +471,7 @@ def _build_bar(reservation, assignment, range_start, range_end, names):
         is_overtime=bool(assignment.is_overtime),
         car_id=str(_ref_id(assignment.car)),
         driver_id=str(driver_id) if driver_id is not None else "",
+        waiting_for=_waiting_for(reservation),
     )
 
 

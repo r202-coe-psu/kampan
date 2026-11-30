@@ -229,6 +229,28 @@ def test_live_and_completed_statuses_are_shown_by_default(world, status):
     assert bar.status == status
 
 
+def test_a_pending_bar_says_which_step_it_is_waiting_on(world):
+    reservation = world.reservation(at(10, 8), at(10, 17), status="pending")
+    reservation.route_snapshot = ["supervisor", "dispatcher"]
+    reservation.current_step = 1
+    reservation.save()
+
+    [bar] = world.bars_of(world.build(), "กก 1111")
+
+    assert bar.waiting_for == "ผู้จัดรถ"
+
+
+def test_a_cancel_request_waits_on_the_dispatcher_and_settled_bars_wait_on_no_one(world):
+    world.reservation(at(10, 8), at(10, 17), status="cancel_requested")
+    world.reservation(at(11, 8), at(11, 17), car=world.car2, status="active")
+
+    [asking] = world.bars_of(world.build(days=2), "กก 1111")
+    [settled] = world.bars_of(world.build(days=2), "ขข 2222")
+
+    assert asking.waiting_for == "ผู้จัดรถ"
+    assert settled.waiting_for == ""
+
+
 @pytest.mark.parametrize("status", ["cancelled", "denied"])
 def test_cancelled_and_denied_are_hidden_until_the_status_filter_asks(world, status):
     world.reservation(at(10, 8), at(10, 17), status=status)

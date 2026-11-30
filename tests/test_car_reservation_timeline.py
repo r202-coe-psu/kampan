@@ -224,6 +224,20 @@ def test_the_popover_summarises_the_request_and_links_to_its_detail_page(world):
     assert "สงขลา &lt;b&gt;x&lt;/b&gt;" in page
 
 
+def test_the_popover_of_a_pending_request_says_who_it_is_waiting_on(world):
+    reservation = world.reservation(at(0, 8), at(0, 17), status="pending", car=world.car)
+    reservation.route_snapshot = ["supervisor", "dispatcher"]
+    reservation.current_step = 0
+    reservation.save()
+    world.reservation(at(0, 9), at(0, 18), status="active", car=world.van)
+
+    page = world.text()
+
+    # แท่งที่อนุมัติแล้วไม่ค้างใคร จึงมีแถวนี้เฉพาะของคำขอที่รออนุมัติ
+    assert page.count('data-role="waiting-for"') == 1
+    assert 'รออนุมัติจาก' in page and 'ผู้บังคับบัญชา' in page
+
+
 def test_the_overtime_badge_shows_in_the_popover(world):
     world.reservation(
         at(0, 8),
