@@ -75,8 +75,12 @@ def index():
     active_tasks = sorted(
         my_tasks(["active"], closed=False), key=lambda task: task.departure_datetime
     )
+    closed_tasks = my_tasks(["active", "completed"], closed=True)
+    # ชุดที่ปิดแล้วแต่คำขอยัง active: ถ้าทุกชุดปิดหมดแล้วคือค้างจากการปิดที่ล้มกลางทาง ซ่อมตอนเปิดหน้า
+    for reservation in {task.reservation.id: task.reservation for task in closed_tasks}.values():
+        utils.car_reservation_email.settle_stuck_completion(reservation)
     completed_tasks = sorted(
-        my_tasks(["active", "completed"], closed=True),
+        closed_tasks,
         key=lambda task: task.departure_datetime,
         reverse=True,
     )[:RECENT_COMPLETED_LIMIT]

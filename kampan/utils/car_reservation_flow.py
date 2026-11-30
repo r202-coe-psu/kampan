@@ -1399,9 +1399,19 @@ def close_trip(
         car.update(max__last_mileage=mileage_in)
         car.reload("last_mileage")
     app.reload()
-    if not app.all_closed:
+    return complete_if_all_closed(app)
+
+
+def complete_if_all_closed(app):
+    """พลิกคำขอ active ที่ทุกชุดปิดแล้วเป็น completed คืน True เฉพาะการเรียกที่พลิกได้จริง
+
+    ชุดสุดท้ายที่ปิดเป็นคนพลิก: เงื่อนไข status=active ทำให้สองคนปิดพร้อมกันพลิกได้ครั้งเดียว
+    ปิดชุดกับพลิกสถานะเป็นสองคำสั่ง ถ้าโปรเซสล้มคั่นกลาง คำขอจะค้างเป็น active ทั้งที่ทุกชุดปิดแล้ว
+    (ไม่มี พขร. คนไหนปิดซ้ำได้) ฟังก์ชันนี้จึงเรียกซ้ำได้อย่างปลอดภัยเพื่อซ่อม: หน้ารายละเอียดและหน้างานของ พขร.
+    เรียกทุกครั้งที่เปิด ผู้เรียกที่ได้ True เป็นผู้ส่งอีเมล "completed" ที่ตกหล่น
+    """
+    if app.status != "active" or not app.all_closed:
         return False
-    # ชุดสุดท้ายที่ปิดเป็นคนพลิก: เงื่อนไข status=active ทำให้สองคนปิดพร้อมกันพลิกได้ครั้งเดียว
     flipped = models.CarReservation.objects(id=app.id, status="active").update_one(
         set__status="completed"
     )

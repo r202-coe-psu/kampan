@@ -802,3 +802,73 @@ def test_detail_callout_shows_one_feedback_button_per_car(fleet):
     assert [b.get("data-car-id") for b in buttons] == [str(fleet.car.id), str(fleet.car2.id)]
     assert "กก 1234" in buttons[0].text_content()
     assert "ขข 5678" in buttons[1].text_content()
+
+
+# ---- คำขอที่ค้างเป็น active ทั้งที่ทุกชุดปิดแล้ว ------------------------------
+
+
+def strand_closed_but_active(reservation):
+    """จำลองปิดชุดสุดท้ายสำเร็จแต่โปรเซสล้มก่อนพลิกสถานะ: ทุกชุดมี completed_at แต่คำขอยัง active"""
+    closed_at = datetime.datetime.now()
+    models.CarReservation._get_collection().update_one(
+        {"_id": reservation.id},
+        {
+            "$set": {
+                "status": "active",
+                "assignments.0.completed_at": closed_at,
+                "assignments.1.completed_at": closed_at,
+            }
+        },
+    )
+    reservation.reload()
+    assert reservation.status == "active" and reservation.all_closed
+
+
+def test_opening_the_detail_of_a_stuck_request_completes_it_and_sends_the_missing_email(
+    fleet, mock_redis_queue
+):
+    reservation = request_at_dispatcher_for(fleet, 2)
+    dispatch(fleet, reservation, two_car_data(fleet))
+    strand_closed_but_active(reservation)
+
+    response = fleet.client_for(fleet.requester).get(detail_url(fleet, reservation))
+
+    assert response.status_code == 200
+    reservation.reload()
+    assert reservation.status == "completed"
+    assert len(email_jobs(mock_redis_queue, "completed")) == 1
+    # เปิดซ้ำไม่ส่งอีเมลซ้ำ
+    fleet.client_for(fleet.requester).get(detail_url(fleet, reservation))
+    assert len(email_jobs(mock_redis_queue, "completed")) == 1
+
+
+def test_a_failing_completed_email_does_not_break_the_detail_page(fleet, monkeypatch):
+    reservation = request_at_dispatcher_for(fleet, 2)
+    dispatch(fleet, reservation, two_car_data(fleet))
+    strand_closed_but_active(reservation)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("redis down")
+
+    monkeypatch.setattr(utils.car_reservation_email, "notify", broken)
+
+    response = fleet.client_for(fleet.requester).get(detail_url(fleet, reservation))
+
+    assert response.status_code == 200
+    reservation.reload()
+    assert reservation.status == "completed"
+
+
+def test_the_drivers_task_list_completes_a_stuck_request_too(fleet, mock_redis_queue):
+    reservation = request_at_dispatcher_for(fleet, 2)
+    dispatch(fleet, reservation, two_car_data(fleet))
+    strand_closed_but_active(reservation)
+
+    response = fleet.client_for(fleet.driver).get(
+        f"/car_reservation/tasks/?organization_id={fleet.org.id}"
+    )
+
+    assert response.status_code == 200, response.get_data(as_text=True)[:300]
+    reservation.reload()
+    assert reservation.status == "completed"
+    assert len(email_jobs(mock_redis_queue, "completed")) == 1

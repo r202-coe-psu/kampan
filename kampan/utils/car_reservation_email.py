@@ -119,6 +119,20 @@ def recipients_for(reservation, event):
     return emails
 
 
+def settle_stuck_completion(reservation):
+    """ซ่อมคำขอที่ค้างเป็น active ทั้งที่ทุกชุดปิดแล้ว (ดู complete_if_all_closed) แล้วส่งอีเมล "completed" ที่ตกหล่น
+
+    เรียกตอนเปิดหน้า: ไม่ทำให้หน้าล้มถ้าส่งอีเมลไม่ได้ คืน True ถ้าการเรียกนี้เป็นตัวที่พลิกสถานะ
+    """
+    if not car_reservation_flow.complete_if_all_closed(reservation):
+        return False
+    try:
+        notify(reservation, "completed")
+    except Exception:
+        logger.exception("completed notification failed for reservation %s", reservation.id)
+    return True
+
+
 def notify(reservation, event, actor=None):
     notify_in_app(reservation, event, actor)
 

@@ -995,3 +995,45 @@ def test_a_driver_double_booked_in_time_is_not_blocked_but_a_car_is(world):
     other = world.new_request(vehicle_count=1)
     with pytest.raises(flow.CarConflictError):
         flow.approve(other, world.dispatcher, car=world.cars[0], driver=world.b)
+
+
+# --- คำขอที่ค้างเป็น active ทั้งที่ทุกชุดปิดแล้ว (ปิดชุดสำเร็จแต่ยังไม่ทันพลิกสถานะ) ---
+
+
+def strand_as_active(app):
+    """จำลองโปรเซสล้มหลังปิดชุดสุดท้ายก่อนพลิกสถานะ: ทุกชุดปิดแล้วแต่คำขอยัง active"""
+    close(app, app.assignments[0].driver, app.assignments[0])
+    close(app, app.assignments[1].driver, app.assignments[1])
+    models.CarReservation.objects(id=app.id).update_one(set__status="active")
+    app.reload()
+    assert app.status == "active" and app.all_closed
+
+
+def test_a_request_stuck_active_with_every_assignment_closed_is_completed_once(world):
+    app = world.active_request()
+    strand_as_active(app)
+
+    assert flow.complete_if_all_closed(app) is True
+    assert fresh(app).status == "completed"
+    # เรียกซ้ำไม่พลิกซ้ำ ผู้เรียกคนที่สองไม่ต้องส่งอีเมลซ้ำ
+    assert flow.complete_if_all_closed(app) is False
+    assert fresh(app).status == "completed"
+
+
+def test_complete_if_all_closed_leaves_a_request_with_an_open_assignment_alone(world):
+    app = world.active_request()
+    close(app, world.a, app.assignments[0])
+    app.reload()
+
+    assert flow.complete_if_all_closed(app) is False
+    assert fresh(app).status == "active"
+
+
+def test_two_callers_healing_the_same_stuck_request_flip_it_only_once(world):
+    app = world.active_request()
+    strand_as_active(app)
+    stale_copy = fresh(app)
+    stale_copy.status = "active"  # ผู้เรียกอีกคนยังเห็น active (อ่านก่อนอีกฝั่งพลิก)
+
+    assert [flow.complete_if_all_closed(app), flow.complete_if_all_closed(stale_copy)].count(True) == 1
+    assert fresh(app).status == "completed"

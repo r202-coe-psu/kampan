@@ -623,7 +623,10 @@ def assignment_cards(reservation, user):
 @module.route("/<request_id>")
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def detail(request_id):
-    return render_detail(get_request_or_404(request_id))
+    reservation = get_request_or_404(request_id)
+    # คำขอที่ค้างเป็น active ทั้งที่ทุกชุดปิดแล้ว (ปิดชุดสุดท้ายสำเร็จแต่ยังไม่ทันพลิกสถานะ) ซ่อมตอนเปิดหน้า
+    utils.car_reservation_email.settle_stuck_completion(reservation)
+    return render_detail(reservation)
 
 
 def render_detail(reservation, approve_error=None):
@@ -899,6 +902,8 @@ def approve(request_id):
         if not dispatching or not flow.can_act(reservation, user):
             abort(403)
         # แสดงข้อผิดพลาดในโมดอลอนุมัติเอง (ไม่ redirect) เพื่อไม่ให้ฟอร์มปิดและค่าที่เลือกไว้หาย
+        # แลกกับการที่รีเฟรชหน้านี้จะส่ง POST ซ้ำ ซึ่งปลอดภัย: step ในฟอร์มกัน approve ซ้ำ (already_handled)
+        # และการจัดรถที่ไม่ผ่านไม่ได้บันทึกอะไร
         reservation.reload()
         return render_detail(reservation, approve_error=flow_error_message(error))
 
