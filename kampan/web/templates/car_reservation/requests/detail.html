@@ -130,6 +130,8 @@
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">
     <h2 class="card-title text-lg">ประวัติการดำเนินการ</h2>
+    {# DaisyUI 5.7: timeline-snap-icon ทับ timeline-compact ทำให้ไอคอนไปอยู่กลางและการ์ดชิดขวา: บังคับคอลัมน์ซ้ายเป็น 0 ให้ชิดซ้าย #}
+    <style>[data-role="audit-log"].timeline-vertical > li { --timeline-col-start: 0px; }</style>
     <ul class="timeline timeline-vertical timeline-snap-icon timeline-compact" data-role="audit-log">
       {% for log in reservation.audit_logs %}
       <li>
