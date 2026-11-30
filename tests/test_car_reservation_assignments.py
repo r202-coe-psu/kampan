@@ -955,17 +955,35 @@ def test_only_the_requester_or_an_admin_confirms(world, create_user, assign_user
 # --- รูปเลขไมล์ ---
 
 
-def test_any_assignments_driver_may_view_the_mileage_photos(world, create_user):
+def test_a_driver_views_only_the_mileage_photos_of_their_own_assignment(world, create_user):
     app = world.active_request()
+    first, second = app.assignments
     stranger = create_user("Stranger", "Nobody")
 
-    assert flow.can_view_mileage_photos(app, world.a)
-    assert flow.can_view_mileage_photos(app, world.b)
-    assert flow.can_view_mileage_photos(app, world.requester)
-    assert flow.can_view_mileage_photos(app, world.dispatcher)  # ผู้อนุมัติ
-    assert not flow.can_view_mileage_photos(app, world.c)
-    assert not flow.can_view_mileage_photos(app, stranger)
-    assert not flow.can_view_mileage_photos(app, None)
+    assert flow.can_view_mileage_photos(app, world.a, first)
+    assert flow.can_view_mileage_photos(app, world.b, second)
+    # พขร. ของอีกคันในคำขอเดียวกันไม่เห็นรูปของชุดนี้
+    assert not flow.can_view_mileage_photos(app, world.a, second)
+    assert not flow.can_view_mileage_photos(app, world.b, first)
+    assert not flow.can_view_mileage_photos(app, world.c, first)
+    assert not flow.can_view_mileage_photos(app, stranger, first)
+    assert not flow.can_view_mileage_photos(app, None, first)
+
+
+def test_requester_approver_and_admin_view_the_mileage_photos_of_every_assignment(world):
+    app = world.active_request()
+
+    for assignment in app.assignments:
+        assert flow.can_view_mileage_photos(app, world.requester, assignment)
+        assert flow.can_view_mileage_photos(app, world.dispatcher, assignment)  # ผู้อนุมัติ
+
+
+def test_the_mileage_photo_permission_rejects_an_assignment_of_another_request(world):
+    app = world.active_request()
+    other = world.active_request([(world.cars[2], world.c)])
+
+    assert not flow.can_view_mileage_photos(app, world.requester, other.assignments[0])
+    assert not flow.can_view_mileage_photos(app, world.requester, None)
 
 
 # --- ตรวจชนเวลารายชุด ---

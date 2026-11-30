@@ -21,7 +21,7 @@
     {% set photos = [] %}
     {% if assignment.mileage_photo_out %}{% set _ = photos.append(('out', 'รูปเลขไมล์ก่อนออก')) %}{% endif %}
     {% if assignment.mileage_photo_in %}{% set _ = photos.append(('in', 'รูปเลขไมล์ขากลับ')) %}{% endif %}
-    {% if can_view_mileage_photos and photos %}
+    {% if card.can_view_mileage_photos and photos %}
     {# ปุ่มกดดูรูป เปิดใน modal: รูปโหลดตอนกดปุ่ม (modal ของ DaisyUI แค่ซ่อนไว้ ถ้าใส่ src ตรง ๆ จะโหลดพร้อมหน้า) #}
     <div class="flex flex-wrap items-center gap-2" data-role="mileage-photos">
       {% for side, label in photos %}

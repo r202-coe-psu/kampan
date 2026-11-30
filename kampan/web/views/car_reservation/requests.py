@@ -614,6 +614,9 @@ def assignment_cards(reservation, user):
             ),
             "close_status": assignment.close_confirmation_status(),
             "can_confirm_close": flow.can_confirm_close(reservation, user, assignment),
+            "can_view_mileage_photos": flow.can_view_mileage_photos(
+                reservation, user, assignment
+            ),
             "close_form": forms.car_reservation.CloseConfirmationForm(),
         }
         for index, assignment in enumerate(reservation.assignments, start=1)
@@ -670,7 +673,6 @@ def render_detail(reservation, approve_error=None):
         steps=stepper(reservation),
         current_step_label=flow.step_label(current_key) if current_key else "",
         can_act=flow.can_act(reservation, user),
-        can_view_mileage_photos=flow.can_view_mileage_photos(reservation, user),
         asks_extra_travelers=flow.asks_extra_travelers(reservation),
         can_print_paper=flow.can_print_paper(reservation, user),
         can_edit=flow.can_edit(reservation, user),
@@ -786,7 +788,7 @@ def mileage_photo(request_id, assignment_id, side):
     reservation = get_request_or_404(request_id)
     assignment = get_assignment_or_404(reservation, assignment_id)
     if not flow.can_view_mileage_photos(
-        reservation, current_user._get_current_object()
+        reservation, current_user._get_current_object(), assignment
     ):
         abort(403)
     photo = {

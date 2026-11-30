@@ -637,9 +637,13 @@ def test_mileage_photo_route_404s_for_an_unknown_assignment_and_403s_strangers(
 
     assert unknown.status_code == 404
     assert forbidden.status_code in (302, 403)
-    # พขร. ของอีกคันก็เป็นผู้เกี่ยวข้องกับเที่ยวนี้ (can_view_mileage_photos)
+    # พขร. ของอีกคันในคำขอเดียวกันไม่เห็นรูปของชุดนี้ (ดูได้เฉพาะชุดตัวเอง)
+    refused = fleet.client_for(fleet.driver2).get(photo_url(fleet, reservation, first, "in"))
+    assert refused.status_code in (302, 403)  # 403 ของ app ถูกพากลับหน้าเดิมด้วย redirect
+    assert refused.mimetype != "image/png"
+    # พขร. ของชุดนี้ดูรูปของตัวเองได้
     assert (
-        fleet.client_for(fleet.driver2)
+        fleet.client_for(fleet.driver)
         .get(photo_url(fleet, reservation, first, "in"))
         .status_code
         == 200
@@ -872,3 +876,27 @@ def test_the_drivers_task_list_completes_a_stuck_request_too(fleet, mock_redis_q
     reservation.reload()
     assert reservation.status == "completed"
     assert len(email_jobs(mock_redis_queue, "completed")) == 1
+
+
+def test_a_driver_sees_the_photo_button_only_on_their_own_assignment_card(fleet):
+    reservation = closed_two_car_trip(fleet)
+    for assignment in reservation.assignments:
+        assignment.mileage_photo_in.put(
+            io.BytesIO(PNG_BYTES), filename="p.png", content_type="image/png"
+        )
+    reservation.save()
+    first_id, second_id = (a.assignment_id for a in reservation.assignments)
+
+    def buttons_by_assignment(user):
+        doc = lxml_html.fromstring(detail_html(fleet, reservation, user))
+        return {
+            card.get("data-assignment-id"): bool(
+                card.xpath(".//*[@data-role='open-mileage-photo']")
+            )
+            for card in doc.xpath("//*[@data-role='assignment']")
+        }
+
+    assert buttons_by_assignment(fleet.driver) == {str(first_id): True, str(second_id): False}
+    assert buttons_by_assignment(fleet.driver2) == {str(first_id): False, str(second_id): True}
+    # ผู้ขอเห็นปุ่มของทุกชุด
+    assert buttons_by_assignment(fleet.requester) == {str(first_id): True, str(second_id): True}

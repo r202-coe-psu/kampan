@@ -1272,13 +1272,16 @@ def can_close(app, user, assignment):
     )
 
 
-def can_view_mileage_photos(app, user):
-    """รูปเลขไมล์: ผู้ขอ พขร. ของชุดใดก็ได้ในคำขอ ผู้จัดรถ/ผู้อนุมัติ และ admin ขององค์กร"""
-    if user is None:
+def can_view_mileage_photos(app, user, assignment):
+    """รูปเลขไมล์ของชุดนี้: ผู้ขอ ผู้จัดรถ/ผู้อนุมัติ และ admin ขององค์กรดูได้ทุกชุด ส่วน พขร. ดูได้เฉพาะชุดของตัวเอง
+
+    พขร. ของอีกคันในคำขอเดียวกันไม่เห็นรูปของชุดนี้ (assignment ต้องเป็นชุดของคำขอนี้จริง)
+    """
+    if user is None or not _owns(app, assignment):
         return False
     return (
         app.creator == user
-        or any(assignment.driver == user for assignment in app.assignments)
+        or assignment.driver == user
         or has_role(app.organization, user, "admin")
         or is_approver(app.organization, user)
     )
