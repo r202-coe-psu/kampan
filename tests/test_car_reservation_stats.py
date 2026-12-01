@@ -1,7 +1,6 @@
 """สถิติของระบบจองรถ: dashboard ภาระงานพนักงานขับรถ (ผู้จัดรถและผู้บริหาร) และสรุปงานของ พขร. เอง"""
 
 import datetime
-import json
 import re
 
 import pytest
@@ -162,6 +161,10 @@ def test_dispatcher_sees_each_drivers_workload_for_the_chosen_date_range(
         "overnight": "0",
         "upcoming": "0",
         "upcoming_hours": "0.0",
+        # ไม่มีงานเลย = คิวน้อยสุด (rank 1) ว่าง และภาระรวม 0
+        "rank": "1",
+        "status": "ว่าง",
+        "workload": "0.0",
     }
 
 
@@ -537,180 +540,15 @@ def make_rows(**per_driver):
     ]
 
 
-def test_fairness_computes_team_averages_and_the_top_driver_per_headline_metric():
-    rows = make_rows(
-        A={"in_hours_jobs": 3, "hours": 10.0, "ot_hours": 0.0, "km": 100},
-        B={"in_hours_jobs": 1, "ot_jobs": 1, "hours": 6.0, "ot_hours": 4.0, "km": 300},
-        C={"in_hours_jobs": 2, "hours": 2.0, "ot_hours": 0.0, "km": 200},
+def give_unequal_jobs(world):
+    """Alpha: 5 ชม. 1 เที่ยว 10 กม. / Bravo: 2 ชม. 2 เที่ยว OT 2 ชม. 300 กม."""
+    start = next_weekday(1)
+    world.job(world.driver, start, 5, mileage=(0, 10))
+    world.job(
+        world.other_driver, start, 1, mileage=(0, 100), is_overtime=True,
+        started_at=start, completed_at=start + 2 * HOUR,
     )
-
-    result = stats_view.fairness(rows)
-
-    assert result.averages == {"hours": 6.0, "ot_hours": pytest.approx(4 / 3), "km": 200.0, "trips": pytest.approx(7 / 3)}
-    assert result.tops["hours"].driver.id == "A"
-    assert result.tops["ot_hours"].driver.id == "B"
-    assert result.tops["km"].driver.id == "B"
-
-
-def test_fairness_has_no_top_driver_when_every_value_is_zero_and_ties_go_to_the_first():
-    assert stats_view.fairness(make_rows(A={}, B={})).tops == {
-        "hours": None,
-        "ot_hours": None,
-        "km": None,
-    }
-    tied = make_rows(A={"km": 50}, B={"km": 50})
-    assert stats_view.fairness(tied).tops["km"].driver.id == "A"
-
-
-def series_of(result):
-    """{id พขร.: {ชุด: (value, percent)}} ของ bars"""
-    return {
-        bar.row.driver.id: {key: (point.value, point.percent) for key, point in bar.series.items()}
-        for bar in result.bars
-    }
-
-
-def test_fairness_gives_every_driver_four_series_with_percent_against_the_team_average():
-    rows = make_rows(
-        A={"in_hours_jobs": 1, "hours": 2.0, "km": 100},
-        B={"in_hours_jobs": 2, "hours": 6.0, "km": 100},
-        C={"in_hours_jobs": 3, "ot_jobs": 1, "hours": 10.0, "ot_hours": 4.0, "km": 100},
-    )
-
-    result = stats_view.fairness(rows)
-
-    assert [key for key, *_ in stats_view.METRICS] == ["hours", "ot_hours", "km", "trips"]
-    assert all(list(bar.series) == ["hours", "ot_hours", "km", "trips"] for bar in result.bars)
-    series = series_of(result)
-    # เฉลี่ยทีม: hours 6, ot_hours 4/3, km 100, trips (1+2+4)/3
-    assert series["A"] == {
-        "hours": (2.0, -67), "ot_hours": (0.0, -100), "km": (100, 0), "trips": (1, -57),
-    }
-    assert series["B"]["hours"] == (6.0, 0) and series["B"]["trips"] == (2, -14)
-    assert series["C"] == {
-        "hours": (10.0, 67), "ot_hours": (4.0, 200), "km": (100, 0), "trips": (4, 71),
-    }
-
-
-def test_fairness_scales_every_bar_by_one_global_largest_percent_across_all_series():
-    rows = make_rows(
-        A={"in_hours_jobs": 1, "hours": 2.0, "km": 0},
-        B={"in_hours_jobs": 1, "hours": 6.0, "km": 100},
-        C={"in_hours_jobs": 1, "ot_jobs": 1, "hours": 10.0, "ot_hours": 4.0, "km": 200},
-    )
-
-    result = stats_view.fairness(rows)
-
-    by_name = {bar.row.driver.id: bar.series for bar in result.bars}
-    # ค่าสูงสุดของทั้งกราฟคือ OT ของ C = +200% => ความกว้าง 100; ชุดอื่นสเกลตามเทียบกับ 200 ไม่ใช่ของตัวเอง
-    assert by_name["C"]["ot_hours"].percent == 200 and by_name["C"]["ot_hours"].width == 100
-    assert by_name["C"]["hours"].percent == 67 and by_name["C"]["hours"].width == pytest.approx(33.5)
-    assert by_name["A"]["km"].percent == -100 and by_name["A"]["km"].width == 50
-    assert by_name["B"]["hours"].width == 0
-
-
-def test_fairness_orders_rows_by_the_summed_percent_and_recommends_the_lowest_when_there_is_a_gap():
-    rows = make_rows(
-        A={"in_hours_jobs": 1, "hours": 2.0, "km": 50},
-        B={"in_hours_jobs": 2, "hours": 6.0, "km": 100},
-        C={"in_hours_jobs": 3, "hours": 10.0, "km": 150},
-    )
-
-    result = stats_view.fairness(rows)
-
-    assert [bar.row.driver.id for bar in result.bars] == ["C", "B", "A"]
-    assert [bar.percent_sum for bar in result.bars] == sorted((bar.percent_sum for bar in result.bars), reverse=True)
-    assert [bar.recommended for bar in result.bars] == [False, False, True]
-
-
-def test_fairness_ties_keep_the_original_order_and_the_first_lowest_is_recommended():
-    # A=B ทั้งคู่ต่ำสุด, C=D ทั้งคู่สูงสุด: เรียง C D A B (คงลำดับเดิมในกลุ่มที่เท่ากัน) แนะนำ A (แรกสุดตามลำดับเดิม)
-    rows = make_rows(
-        A={"in_hours_jobs": 1, "hours": 1.0},
-        B={"in_hours_jobs": 1, "hours": 1.0},
-        C={"in_hours_jobs": 3, "hours": 3.0},
-        D={"in_hours_jobs": 3, "hours": 3.0},
-    )
-
-    result = stats_view.fairness(rows)
-
-    assert [bar.row.driver.id for bar in result.bars] == ["C", "D", "A", "B"]
-    assert {bar.row.driver.id for bar in result.bars if bar.recommended} == {"A"}
-
-
-def test_fairness_recommends_nobody_when_every_row_has_the_same_sum():
-    result = stats_view.fairness(make_rows(A={"km": 10}, B={"km": 10}))
-
-    assert [bar.recommended for bar in result.bars] == [False, False]
-    assert [bar.row.driver.id for bar in result.bars] == ["A", "B"]
-    # A ต่ำที่ km แต่สูงที่ชั่วโมง (+33 และ -33) ผลรวมเท่ากัน (0) ก็ไม่แนะนำใคร แม้ตัวเลขดิบต่างกัน
-    mixed = stats_view.fairness(make_rows(A={"km": 10, "hours": 2.0}, B={"km": 20, "hours": 1.0}))
-    assert [bar.percent_sum for bar in mixed.bars] == [0, 0]
-    assert [bar.recommended for bar in mixed.bars] == [False, False]
-
-
-def test_fairness_with_a_single_driver_has_zero_percent_nothing_recommended_and_full_balance():
-    result = stats_view.fairness(make_rows(A={"in_hours_jobs": 2, "hours": 5.0, "km": 40}))
-
-    assert series_of(result) == {
-        "A": {"hours": (5.0, 0), "ot_hours": (0.0, 0), "km": (40, 0), "trips": (2, 0)}
-    }
-    assert [bar.recommended for bar in result.bars] == [False]
-    assert result.balance == 100
-
-
-def test_fairness_with_a_zero_average_has_zero_percent_and_full_balance():
-    result = stats_view.fairness(make_rows(A={}, B={}))
-
-    assert all(point.percent == 0 and point.width == 0 for bar in result.bars for point in bar.series.values())
-    assert [bar.recommended for bar in result.bars] == [False, False]
-    assert result.balance == 100
-    assert result.balance_label == "สมดุลดี"
-
-
-def test_fairness_team_lists_every_driver_in_the_original_order_for_the_script():
-    rows = make_rows(A={"hours": 2.0}, B={"hours": 6.0, "km": 10}, C={"hours": 10.0})
-
-    result = stats_view.fairness(rows)
-
-    assert [entry["id"] for entry in result.team] == ["A", "B", "C"]
-    assert result.team[0]["percents"] == {"hours": -67, "ot_hours": 0, "km": -100, "trips": 0}
-    assert result.team[1]["percents"]["km"] == 200
-
-
-@pytest.mark.parametrize(
-    "values, balance, label, badge",
-    [
-        ([10, 10, 10], 100, "สมดุลดี", "badge-success"),
-        ([10, 12, 8], 84, "สมดุลดี", "badge-success"),  # stdev ประชากร 1.63 / mean 10
-        ([10, 14, 6], 67, "เริ่มเหลื่อม", "badge-warning"),
-        ([0, 0, 30], 0, "เหลื่อมมาก", "badge-error"),  # stdev 14.1 / mean 10 > 1 ตัดที่ 0
-        ([20, 0], 0, "เหลื่อมมาก", "badge-error"),
-        ([7], 100, "สมดุลดี", "badge-success"),  # คนเดียวไม่มีอะไรให้เทียบ
-    ],
-)
-def test_fairness_balance_index_and_label_bands(values, balance, label, badge):
-    rows = make_rows(**{f"D{i}": {"hours": float(value)} for i, value in enumerate(values)})
-
-    result = stats_view.fairness(rows)
-
-    assert (result.balance, result.balance_label, result.balance_badge) == (balance, label, badge)
-
-
-def test_fairness_with_no_drivers_is_empty_and_balanced():
-    result = stats_view.fairness([])
-
-    assert result.bars == []
-    assert result.balance == 100
-    assert result.tops == {"hours": None, "ot_hours": None, "km": None}
-
-
-def fairness_names(response):
-    html = response.get_data(as_text=True)
-    return [
-        " ".join(name.text_content().split())
-        for name in lxml_html.fromstring(html).xpath("//*[@data-role='fairness-row']//*[@data-field='name']")
-    ]
+    world.job(world.other_driver, start - DAY, 0, mileage=(100, 300))
 
 
 def give_unequal_jobs(world):
@@ -724,189 +562,6 @@ def give_unequal_jobs(world):
     world.job(world.other_driver, start - DAY, 0, mileage=(100, 300))
 
 
-def test_page_shows_four_headline_cards_the_chart_rows_and_the_extra_columns(world):
-    give_unequal_jobs(world)
-
-    response = world.client_for(world.managers["dispatcher"]).get(
-        world.url(DRIVERS_URL, **span())
-    )
-
-    html = response.get_data(as_text=True)
-    doc = lxml_html.fromstring(html)
-    assert response.status_code == 200
-    cards = {
-        card.get("data-card"): " ".join(card.text_content().split())
-        for card in doc.xpath("//*[@data-role='headline-stats']/div[@data-card]")
-    }
-    assert list(cards) == ["top-hours", "top-ot", "top-km", "balance"]
-    assert "Alpha Driver" in cards["top-hours"] and "1 เที่ยว · 5.0 ชม." in cards["top-hours"]
-    assert "Bravo Driver" in cards["top-ot"] and "2.0 ชม. (1 งาน)" in cards["top-ot"]
-    assert "Bravo Driver" in cards["top-km"] and "300 กม." in cards["top-km"]
-    assert "เฉลี่ยทีม 155 กม." in cards["top-km"]
-    assert "%" in cards["balance"]
-    assert set(fairness_names(response)) == {"Alpha Driver", "Bravo Driver"}
-    assert len(doc.xpath("//*[@data-role='fairness-row']")) == 2
-    assert "ต่ำกว่าเฉลี่ย" in html and doc.xpath("//*[@data-role='recommended']")
-    rows = rows_of(response)
-    assert rows["Bravo Driver"]["ot_hours"] == "2.0"
-    assert rows["Alpha Driver"]["off_day"] == "0"
-    assert rows["Alpha Driver"]["overnight"] == "0"
-
-
-def test_headline_cards_show_a_dash_when_nobody_has_worked(world):
-    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
-
-    doc = lxml_html.fromstring(response.get_data(as_text=True))
-    names = [" ".join(n.text_content().split()) for n in doc.xpath("//*[@data-card]//*[@data-field='top-name']")]
-    assert names == ["-", "-", "-"]
-    assert not lxml_html.fromstring(response.get_data(as_text=True)).xpath("//*[@data-role='recommended']")
-    lows = [" ".join(n.text_content().split()) for n in doc.xpath("//*[@data-card]//*[@data-field='low-name']")]
-    assert lows == ["-", "-", "-"]  # ทุกคนเท่ากัน = ไม่มีคนน้อยสุดที่แตกต่าง
-
-
-def test_fairness_bottoms_are_the_opposite_of_tops_with_a_count_of_tied_drivers():
-    rows = make_rows(
-        A={"hours": 10.0, "ot_hours": 4.0, "km": 100},
-        B={"hours": 2.0, "ot_hours": 0.0, "km": 100},
-        C={"hours": 6.0, "ot_hours": 0.0, "km": 100},
-    )
-
-    result = stats_view.fairness(rows)
-
-    assert result.bottoms["hours"].row.driver.id == "B" and result.bottoms["hours"].others == 0
-    # OT: B และ C เท่ากันที่ 0 ได้คนแรก พร้อมบอกว่าเท่ากันอีก 1 คน
-    assert result.bottoms["ot_hours"].row.driver.id == "B" and result.bottoms["ot_hours"].others == 1
-    assert result.bottoms["km"] is None  # ทุกคนเท่ากัน
-    assert result.hours_gap == 8.0
-
-
-def test_fairness_bottoms_need_at_least_two_drivers_and_a_real_gap():
-    assert stats_view.fairness(make_rows(A={"hours": 5.0})).bottoms["hours"] is None
-    assert stats_view.fairness(make_rows()).hours_gap == 0.0
-    assert stats_view.fairness(make_rows(A={}, B={})).bottoms == {
-        "hours": None, "ot_hours": None, "km": None,
-    }
-
-
-def test_page_shows_the_lowest_cards_opposite_the_headline_cards(world):
-    give_unequal_jobs(world)
-
-    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span()))
-
-    doc = lxml_html.fromstring(response.get_data(as_text=True))
-    cards = {
-        card.get("data-card"): " ".join(card.text_content().split())
-        for card in doc.xpath("//*[@data-role='lowest-stats']/div[@data-card]")
-    }
-    assert list(cards) == ["low-hours", "low-ot", "low-km", "hours-gap"]
-    # Bravo ขับ 2 ชม. น้อยกว่า Alpha 5 ชม.; OT: Alpha ไม่มี OT เลย; ระยะทาง: Alpha 10 กม. ต่ำกว่า Bravo 300
-    assert "Bravo Driver" in cards["low-hours"] and "2.0 ชม." in cards["low-hours"]
-    assert "Alpha Driver" in cards["low-ot"] and "0.0 ชม." in cards["low-ot"]
-    assert "Alpha Driver" in cards["low-km"] and "10 กม." in cards["low-km"]
-    assert "3.0 ชม." in cards["hours-gap"]
-
-
-def chart_rows(response):
-    """[{id, name, recommended, series: {key: (percent, ข้อความ value, ความกว้างแท่ง)}}] ตามลำดับที่หน้าแสดง"""
-    doc = lxml_html.fromstring(response.get_data(as_text=True))
-    rows = []
-    for li in doc.xpath("//*[@data-role='fairness-row']"):
-        series = {}
-        for line in li.xpath(".//*[@data-series]"):
-            bar = line.xpath(".//*[@data-bar]")
-            width = re.search(r"width: ([\d.]+)%", bar[0].get("style")).group(1) if bar else None
-            series[line.get("data-series")] = (
-                int(line.get("data-percent")),
-                " ".join(line.xpath(".//*[@data-field='value']")[0].text_content().split()),
-                float(width) * 2 if width else 0.0,
-                bar[0].get("data-bar") if bar else None,
-            )
-        rows.append(
-            {
-                "id": li.get("data-driver-id"),
-                "name": " ".join(li.xpath(".//*[@data-field='name']")[0].text_content().split()),
-                "recommended": bool(li.xpath(".//*[@data-role='recommended']")),
-                "series": series,
-            }
-        )
-    return rows
-
-
-def test_chart_renders_four_series_per_row_with_value_percent_and_one_global_scale(world):
-    give_unequal_jobs(world)
-
-    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span()))
-
-    rows = chart_rows(response)
-    # Alpha: 5 ชม. 0 OT 10 กม. 1 เที่ยว / Bravo: 2 ชม. 2 OT 300 กม. 2 เที่ยว => เฉลี่ย 3.5 / 1 / 155 / 1.5
-    # ผลรวม % ของ Bravo (+43 +100 +94 +33 ไม่ถูก: Bravo ชม.น้อยกว่า) คำนวณจากตัวเลขจริงด้านล่าง
-    by_name = {row["name"]: row["series"] for row in rows}
-    assert list(by_name["Alpha Driver"]) == ["hours", "ot_hours", "km", "trips"]
-    assert by_name["Alpha Driver"]["hours"] == (43, "5.0 ชม.", 43.0, "over")
-    assert by_name["Alpha Driver"]["ot_hours"] == (-100, "0.0 ชม.", 100.0, "under")
-    assert by_name["Alpha Driver"]["km"] == (-94, "10 กม.", 94.0, "under")
-    assert by_name["Alpha Driver"]["trips"] == (-33, "1 เที่ยว", 33.0, "under")
-    assert by_name["Bravo Driver"]["hours"] == (-43, "2.0 ชม.", 43.0, "under")
-    assert by_name["Bravo Driver"]["ot_hours"] == (100, "2.0 ชม.", 100.0, "over")
-    assert by_name["Bravo Driver"]["km"] == (94, "300 กม.", 94.0, "over")
-    assert by_name["Bravo Driver"]["trips"] == (33, "2 เที่ยว", 33.0, "over")
-    html = response.get_data(as_text=True)
-    assert "เฉลี่ยทีม (0%)" in html and "ต่ำกว่าเฉลี่ย" in html and "สูงกว่าเฉลี่ย" in html
-
-
-def test_chart_orders_rows_by_the_mean_percent_and_recommends_the_lowest(world):
-    give_unequal_jobs(world)
-
-    rows = chart_rows(world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span())))
-
-    # ผลรวม % Alpha = 43-100-94-33 = -184, Bravo = +184 => Bravo (ภาระมากสุด) ขึ้นก่อน คนแนะนำคือ Alpha
-    assert [row["name"] for row in rows] == ["Bravo Driver", "Alpha Driver"]
-    assert [row["recommended"] for row in rows] == [False, True]
-
-
-def test_chart_recommends_nobody_when_the_team_is_level(world, fixed_now):
-    fixed_now(DT(2026, 3, 15, 12))
-    for driver in (world.driver, world.other_driver):
-        world.job(driver, DT(2026, 3, 10, 9), 2, mileage=(0, 50))
-
-    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
-
-    rows = chart_rows(response)
-    assert len(rows) == 2 and not any(row["recommended"] for row in rows)
-
-
-def test_series_toggles_are_four_equal_buttons_all_pressed_by_default(world):
-    doc = lxml_html.fromstring(
-        world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL)).get_data(as_text=True)
-    )
-
-    (group,) = doc.xpath("//*[@data-role='series-toggles']")
-    buttons = group.xpath("./button")
-    assert [b.get("data-series") for b in buttons] == ["hours", "ot_hours", "km", "trips"]
-    assert [" ".join(b.text_content().split()) for b in buttons] == [
-        "ชั่วโมงขับ", "ชั่วโมง OT", "ระยะทาง", "จำนวนเที่ยว",
-    ]
-    assert all(b.get("aria-pressed") == "true" and b.get("type") == "button" for b in buttons)
-    assert all({"btn", "btn-sm", "btn-neutral"} <= set(b.get("class").split()) for b in buttons)
-    # ทุกปุ่มมีจุดสีของตัวเอง สีไม่ซ้ำกันและไม่ใช้สีที่เคยแปลว่าเกิน/ต่ำกว่าเฉลี่ย
-    swatches = [b.xpath("./span")[0].get("class").split() for b in buttons]
-    colors = [next(c for c in classes if c.startswith("bg-")) for classes in swatches]
-    assert colors == ["bg-primary", "bg-secondary", "bg-accent", "bg-info"]
-
-
-def test_each_series_bar_uses_its_series_colour(world):
-    give_unequal_jobs(world)
-
-    doc = lxml_html.fromstring(
-        world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span())).get_data(as_text=True)
-    )
-
-    expected = {"hours": "bg-primary", "ot_hours": "bg-secondary", "km": "bg-accent", "trips": "bg-info"}
-    for key, color in expected.items():
-        bars = doc.xpath(f"//*[@data-role='fairness-row']//*[@data-series='{key}']//*[@data-bar]")
-        assert bars and all(color in bar.get("class").split() for bar in bars)
-
-
 def test_an_old_metric_param_is_ignored_and_the_page_still_renders(world):
     give_unequal_jobs(world)
     dispatcher = world.client_for(world.managers["dispatcher"])
@@ -915,40 +570,9 @@ def test_an_old_metric_param_is_ignored_and_the_page_still_renders(world):
     old = dispatcher.get(world.url(DRIVERS_URL, metric="km", **span()))
 
     assert old.status_code == 200
-    assert fairness_names(old) == fairness_names(plain)
+    assert rows_of(old) == rows_of(plain)
     html = old.get_data(as_text=True)
     assert "metric-tabs" not in html and 'name="metric"' not in html and "metric=" not in html
-
-
-def test_chart_embeds_the_whole_team_percents_for_the_script(world):
-    give_unequal_jobs(world)
-
-    response = world.client_for(world.managers["dispatcher"]).get(
-        world.url(DRIVERS_URL, driver=world.driver.id, **span())
-    )
-
-    doc = lxml_html.fromstring(response.get_data(as_text=True))
-    (rows,) = doc.xpath("//*[@data-role='fairness-rows']")
-    team = json.loads(rows.get("data-team"))
-    assert sorted(entry["id"] for entry in team) == sorted([str(world.driver.id), str(world.other_driver.id)])
-    alpha = next(entry for entry in team if entry["id"] == str(world.driver.id))
-    assert alpha["percents"] == {"hours": 43, "ot_hours": -100, "km": -94, "trips": -33}
-
-
-def test_filtering_to_one_driver_still_compares_against_the_team_average(world):
-    give_unequal_jobs(world)
-
-    response = world.client_for(world.managers["dispatcher"]).get(
-        world.url(DRIVERS_URL, driver=world.driver.id, **span())
-    )
-
-    rows = chart_rows(response)
-    assert [row["name"] for row in rows] == ["Alpha Driver"]
-    # km: Alpha 10, Bravo 300 => เฉลี่ยทีม 155 (ไม่ใช่ 10 ของคนที่กรอง) Alpha = -94%; สเกลก็ของทั้งทีม (OT -100 = เต็ม)
-    assert rows[0]["series"]["km"][0] == -94
-    assert rows[0]["series"]["km"][2] == 94.0
-    assert rows[0]["series"]["ot_hours"][2] == 100.0
-    assert rows[0]["recommended"] is True  # Alpha ต่ำสุดของทั้งทีม
 
 
 # ---------------------------------------------------------------------------
@@ -1288,28 +912,6 @@ def test_upcoming_columns_are_counted_from_now_whatever_the_range(world, fixed_n
     assert "ไม่ขึ้นกับช่วงวันที่" in note.text_content()
 
 
-def test_headline_cards_and_fairness_use_the_rows_of_the_chosen_range(world, fixed_now):
-    fixed_now(DT(2026, 3, 15, 12))
-    world.job(world.driver, DT(2026, 2, 10, 9), 6, mileage=(0, 10))  # ก.พ.: Alpha ขับมาก
-    world.job(world.other_driver, DT(2026, 3, 10, 9), 4, mileage=(0, 400))  # มี.ค.: Bravo เท่านั้น
-    dispatcher = world.client_for(world.managers["dispatcher"])
-
-    in_march = dispatcher.get(world.url(DRIVERS_URL))
-    in_february = dispatcher.get(world.url(DRIVERS_URL, start_date="2026-02-01", end_date="2026-02-28"))
-
-    def top_hours_card(response):
-        doc = lxml_html.fromstring(response.get_data(as_text=True))
-        return " ".join(doc.xpath("//*[@data-card='top-hours']")[0].text_content().split())
-
-    assert "Bravo Driver" in top_hours_card(in_march) and "4.0 ชม." in top_hours_card(in_march)
-    assert "Alpha Driver" in top_hours_card(in_february) and "6.0 ชม." in top_hours_card(in_february)
-    assert "เฉลี่ยทีม 2.0 ชม." in top_hours_card(in_march)  # 4 ชม. หารสอง พขร. (ไม่ปน ก.พ.)
-    assert "Bravo Driver" in fairness_names(in_march)[0]
-    assert "Alpha Driver" in fairness_names(in_february)[0]
-    assert re.search(r'data-field="total-hours">4\.0<', in_march.get_data(as_text=True))
-    assert re.search(r'data-field="total-hours">6\.0<', in_february.get_data(as_text=True))
-
-
 def test_driver_dashboard_shows_the_same_numbers_as_the_table_for_the_same_range(world, fixed_now):
     fixed_now(DT(2026, 3, 15, 12))
     world.job(world.driver, DT(2026, 3, 2, 9), 3, mileage=(100, 160))
@@ -1626,81 +1228,11 @@ def test_unknown_extra_filter_values_mean_all_and_old_urls_are_unchanged(world, 
         assert doc.xpath(f"//input[@name='{name}']/@value") == [""]
 
 
-def test_vehicle_and_job_type_filters_change_the_rows_cards_and_team_averages(world, van, fixed_now):
-    fixed_now(NOW)
-    world.job(world.driver, DT(2026, 3, 2, 9), 2, mileage=(0, 20))  # เก๋ง
-    world.job(world.driver, DT(2026, 3, 3, 9), 6, mileage=(0, 60), car=van)
-    world.job(world.other_driver, DT(2026, 3, 4, 9), 4, mileage=(0, 40), car=van, request_type="airport")
-    dispatcher = world.client_for(world.managers["dispatcher"])
-
-    def card(response, name):
-        doc = lxml_html.fromstring(response.get_data(as_text=True))
-        return " ".join(doc.xpath(f"//*[@data-card='{name}']")[0].text_content().split())
-
-    everything = dispatcher.get(world.url(DRIVERS_URL))
-    only_vans = dispatcher.get(world.url(DRIVERS_URL, vehicle_type="ตู้"))
-    only_airport = dispatcher.get(world.url(DRIVERS_URL, request_type="airport"))
-
-    assert rows_of(everything)["Alpha Driver"]["hours"] == "8.0"
-    assert rows_of(only_vans)["Alpha Driver"]["hours"] == "6.0"
-    assert rows_of(only_vans)["Bravo Driver"]["hours"] == "4.0"
-    assert "เฉลี่ยทีม 6.0 ชม." in card(everything, "top-hours")
-    assert "เฉลี่ยทีม 5.0 ชม." in card(only_vans, "top-hours")  # (6+4)/2
-    assert rows_of(only_airport)["Alpha Driver"]["hours"] == "0.0"
-    assert rows_of(only_airport)["Bravo Driver"]["hours"] == "4.0"
-    assert "เฉลี่ยทีม 2.0 ชม." in card(only_airport, "top-hours")
-    # ไม่มีงานตรงเงื่อนไขเลย = ทุกอย่างเป็นศูนย์ ไม่ error
-    nothing = dispatcher.get(world.url(DRIVERS_URL, vehicle_type="บัส"))
-    assert nothing.status_code == 200
-    assert {r["hours"] for r in rows_of(nothing).values()} == {"0.0"}
-
-
 def busy_alpha(world):
     """Alpha กำลังเดินทางอยู่ ณ NOW (busy) ส่วน Bravo ว่าง; Alpha 6 ชม. Bravo 2 ชม."""
     world.job(world.driver, NOW - HOUR, 3, status="active", mileage=(0, 30))
     world.job(world.driver, DT(2026, 3, 2, 9), 5, mileage=(0, 50))
     world.job(world.other_driver, DT(2026, 3, 3, 9), 2, mileage=(0, 10))
-
-
-def test_availability_only_narrows_what_is_shown_not_the_team_numbers(world, fixed_now):
-    fixed_now(NOW)
-    busy_alpha(world)
-    dispatcher = world.client_for(world.managers["dispatcher"])
-
-    everyone = dispatcher.get(world.url(DRIVERS_URL))
-    busy = dispatcher.get(world.url(DRIVERS_URL, availability="busy"))
-    free = dispatcher.get(world.url(DRIVERS_URL, availability="free"))
-
-    assert set(rows_of(everyone)) == {"Alpha Driver", "Bravo Driver"}
-    assert set(rows_of(busy)) == {"Alpha Driver"}
-    assert set(rows_of(free)) == {"Bravo Driver"}
-    assert [row["name"] for row in chart_rows(busy)] == ["Alpha Driver"]
-    assert [row["name"] for row in chart_rows(free)] == ["Bravo Driver"]
-    # เปอร์เซ็นต์ สเกล และคำแนะนำยังเป็นของทั้งทีม เหมือนตอนไม่กรอง
-    team = {row["name"]: row for row in chart_rows(everyone)}
-    assert chart_rows(busy)[0]["series"] == team["Alpha Driver"]["series"]
-    assert chart_rows(free)[0]["series"] == team["Bravo Driver"]["series"]
-    assert chart_rows(free)[0]["recommended"] is True  # Bravo ต่ำสุดของทั้งทีม (ไม่ใช่เพราะเหลือคนเดียว)
-    assert chart_rows(busy)[0]["recommended"] is False
-
-    def cards(response):
-        doc = lxml_html.fromstring(response.get_data(as_text=True))
-        return [" ".join(c.text_content().split()) for c in doc.xpath("//*[@data-role='headline-stats' or @data-role='lowest-stats']/div[@data-card]")]
-
-    assert cards(busy) == cards(everyone) == cards(free)
-
-
-def test_a_filter_that_matches_nobody_shows_the_empty_state_in_the_table_and_the_chart(world, fixed_now):
-    fixed_now(NOW)
-    world.job(world.driver, DT(2026, 3, 2, 9), 2)
-
-    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, availability="busy"))
-
-    html = response.get_data(as_text=True)
-    doc = lxml_html.fromstring(html)
-    assert response.status_code == 200
-    assert not doc.xpath("//*[@data-role='driver-row']") and not doc.xpath("//*[@data-role='fairness-row']")
-    assert html.count("ไม่พบพนักงานขับรถ") >= 2  # การ์ดกราฟ + การ์ดตาราง
 
 
 def test_month_steps_carry_the_extra_filters_and_the_driver_and_reset_clears_them_all(world, fixed_now):
@@ -1750,3 +1282,433 @@ def test_the_drivers_own_page_does_not_show_the_extra_filters(world, fixed_now):
     for name in EXTRA_PARAMS:
         assert not form.xpath(f".//input[@name='{name}']")
     assert form.xpath(".//a[@data-role='reset-filter']") and form.xpath(".//*[@data-role='month-steps']")
+
+
+# ---------------------------------------------------------------------------
+# การ์ดสรุป 3 ใบ + Unified Matrix (workload_matrix)
+# ---------------------------------------------------------------------------
+
+
+def test_workload_matrix_sums_the_team_totals():
+    rows = make_rows(
+        A={"in_hours_jobs": 2, "ot_jobs": 1, "hours": 10.0, "km": 100, "ot_hours": 3.0, "upcoming": 1, "upcoming_hours": 4.0},
+        B={"in_hours_jobs": 1, "hours": 2.0, "km": 20},
+        C={"upcoming": 2, "upcoming_hours": 6.0},
+    )
+
+    matrix = stats_view.workload_matrix(rows)
+
+    assert (matrix.trips, matrix.hours, matrix.km, matrix.ot_hours) == (4, 12.0, 120, 3.0)
+    assert matrix.booked_hours == 10.0
+    assert matrix.avg_done_hours == 4.0
+    assert matrix.drivers_with_upcoming == 2
+
+
+def test_workload_matrix_orders_ascending_by_hours_plus_booked_hours_keeping_ties_in_original_order():
+    rows = make_rows(
+        A={"hours": 3.0, "upcoming_hours": 2.0},  # 5
+        B={"hours": 2.0},  # 2
+        C={"upcoming_hours": 5.0},  # 5 (เท่า A)
+        D={"hours": 1.0, "upcoming_hours": 1.0},  # 2 (เท่า B)
+    )
+
+    matrix = stats_view.workload_matrix(rows)
+
+    assert [item.row.driver.id for item in matrix.rows] == ["B", "D", "A", "C"]
+    assert [item.rank for item in matrix.rows] == [1, 2, 3, 4]
+    assert [item.workload for item in matrix.rows] == [2.0, 2.0, 5.0, 5.0]
+
+
+def test_workload_matrix_recommends_rank_one_only_when_workloads_differ():
+    gap = stats_view.workload_matrix(make_rows(A={"hours": 5.0}, B={"hours": 2.0}, C={"hours": 2.0}))
+    level = stats_view.workload_matrix(make_rows(A={"hours": 2.0, "upcoming_hours": 1.0}, B={"hours": 3.0}))
+    float_noise = stats_view.workload_matrix(make_rows(A={"hours": 0.1, "upcoming_hours": 0.2}, B={"hours": 0.3}))
+
+    assert [(item.row.driver.id, item.recommended) for item in gap.rows] == [("B", True), ("C", False), ("A", False)]
+    assert gap.recommended.row.driver.id == "B"
+    assert level.recommended is None and not any(item.recommended for item in level.rows)
+    assert [item.row.driver.id for item in level.rows] == ["A", "B"]  # เท่ากัน = คงลำดับเดิม
+    assert float_noise.recommended is None  # 0.1 + 0.2 ถือว่าเท่ากับ 0.3
+
+
+def test_workload_matrix_scales_bars_to_the_largest_workload_and_places_the_average_marker():
+    rows = make_rows(
+        A={"hours": 10.0},  # workload 10 (สูงสุด = เต็มราง)
+        B={"hours": 2.0, "upcoming_hours": 3.0},  # 5
+    )
+
+    matrix = stats_view.workload_matrix(rows)
+
+    by_name = {item.row.driver.id: item for item in matrix.rows}
+    assert (by_name["A"].done_pct, by_name["A"].booked_pct) == (100, 0)
+    assert (by_name["B"].done_pct, by_name["B"].booked_pct) == (20, 30)
+    assert matrix.average_workload == 7.5 and matrix.marker_pct == 75
+    assert by_name["A"].vs_average == "above" and by_name["B"].vs_average == "below"
+
+
+def test_workload_matrix_with_only_booked_hours_has_an_all_orange_bar():
+    matrix = stats_view.workload_matrix(make_rows(A={"upcoming": 1, "upcoming_hours": 4.0}))
+
+    (only,) = matrix.rows
+    assert (only.done_pct, only.booked_pct, only.vs_average) == (0, 100, "equal")
+
+
+@pytest.mark.parametrize("rows", [make_rows(A={}, B={}), make_rows(A={})])
+def test_workload_matrix_with_nothing_to_compare_has_zero_bars_and_no_recommendation(rows):
+    matrix = stats_view.workload_matrix(rows)
+
+    assert all(item.done_pct == item.booked_pct == 0 for item in matrix.rows)
+    assert all(item.vs_average == "equal" and not item.recommended for item in matrix.rows)
+    assert matrix.recommended is None and matrix.marker_pct == 0
+
+
+def test_workload_matrix_of_one_driver_with_work_is_full_width_and_not_recommended():
+    matrix = stats_view.workload_matrix(make_rows(A={"hours": 5.0}))
+
+    (only,) = matrix.rows
+    assert (only.rank, only.done_pct, only.recommended) == (1, 100, False)
+    assert matrix.marker_pct == 100  # ค่าเฉลี่ยคือตัวเอง = ปลายราง
+
+
+def test_workload_matrix_with_no_drivers_is_all_zero():
+    matrix = stats_view.workload_matrix([])
+
+    assert matrix.rows == [] and matrix.recommended is None
+    assert (matrix.trips, matrix.hours, matrix.km, matrix.ot_hours, matrix.booked_hours) == (0, 0, 0, 0, 0)
+    assert (matrix.avg_done_hours, matrix.drivers_with_upcoming, matrix.marker_pct) == (0.0, 0, 0)
+
+
+def card_text(response, name):
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    return " ".join(doc.xpath(f"//*[@data-card='{name}']")[0].text_content().split())
+
+
+def card_fields(response, name):
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    return {
+        el.get("data-field"): " ".join(el.text_content().split())
+        for el in doc.xpath(f"//*[@data-card='{name}']//*[@data-field]")
+    }
+
+
+def ordered_rows(response):
+    """[(ชื่อ, {data-field: ข้อความ})] ตามลำดับแถวที่หน้าแสดง"""
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    return [
+        (
+            " ".join(tr.xpath(".//*[@data-field='name']")[0].text_content().split()),
+            {el.get("data-field"): " ".join(el.text_content().split()) for el in tr.xpath(".//*[@data-field]")},
+        )
+        for tr in doc.xpath("//tr[@data-role='driver-row']")
+    ]
+
+
+def give_team_jobs(world):
+    """Alpha: ในเวลา 3 ชม. 30 กม. + OT 2 ชม. 20 กม. + จองไว้ 5 ชม. / Bravo: ในเวลา 1 ชม."""
+    world.job(world.driver, DT(2026, 3, 2, 9), 3, mileage=(0, 30))
+    world.job(
+        world.driver, DT(2026, 3, 3, 9), 1, mileage=(30, 50), is_overtime=True,
+        started_at=DT(2026, 3, 3, 9), completed_at=DT(2026, 3, 3, 11),
+    )
+    world.job(world.driver, DT(2026, 3, 20, 9), 5, status="active")
+    world.job(world.other_driver, DT(2026, 3, 4, 9), 1)
+
+
+def test_three_summary_cards_show_the_team_totals_queue_and_recommendation(world, fixed_now):
+    fixed_now(NOW)
+    give_team_jobs(world)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    assert [c.get("data-card") for c in doc.xpath("//*[@data-role='summary-cards']/div")] == [
+        "overview", "queue", "recommended",
+    ]
+    assert card_fields(response, "overview") == {"trips": "3", "hours": "6.0", "km": "50", "avg-hours": "3.0"}
+    assert "ภาพรวมการปฏิบัติงานทั้งทีม" in card_text(response, "overview")
+    assert "เฉลี่ย 3.0 ชม./คน ในช่วงวันที่เลือก" in card_text(response, "overview")
+    assert card_fields(response, "queue") == {"booked-hours": "5.0", "ot-hours": "2.0", "upcoming-drivers": "1"}
+    assert "5.0 ชม. จองไว้" in card_text(response, "queue") and "2.0 ชม. OT" in card_text(response, "queue")
+    assert "มีงานจองล่วงหน้ากระจายอยู่ใน 1 คนขับ" in card_text(response, "queue")
+    # Bravo ภาระรวม 1.0 ชม. ต่ำสุด (Alpha 5+5+... มากกว่า)
+    assert card_fields(response, "recommended") == {"recommended-name": "Bravo Driver", "recommended-workload": "1.0"}
+    assert "แนะนำจ่ายงานคนถัดไป" in card_text(response, "recommended")
+    assert "ภาระรวมจองต่ำสุด (1.0 ชม.)" in card_text(response, "recommended")
+    # สีของการ์ดจากธีม
+    classes = {c.get("data-card"): c.get("class").split() for c in doc.xpath("//*[@data-role='summary-cards']/div")}
+    assert {"border-l-4", "border-l-primary"} <= set(classes["overview"])
+    assert {"border-l-4", "border-l-secondary"} <= set(classes["queue"])
+    assert {"bg-success/10", "border-success/40"} <= set(classes["recommended"])
+
+
+def test_the_dispatch_button_is_only_for_the_dispatcher_and_links_to_the_inbox(world, fixed_now):
+    fixed_now(NOW)
+    give_team_jobs(world)
+
+    def button(user):
+        doc = lxml_html.fromstring(world.client_for(user).get(world.url(DRIVERS_URL)).get_data(as_text=True))
+        return doc.xpath("//*[@data-card='recommended']//a[@data-role='dispatch-link']")
+
+    (link,) = button(world.managers["dispatcher"])
+    assert link.text_content().strip() == "จ่ายงาน"
+    assert {"btn", "btn-success", "btn-sm"} <= set(link.get("class").split())
+    assert link.get("title") == "ไปที่รายการรออนุมัติเพื่อเลือกคนขับ"
+    assert urlparse(link.get("href")).path == "/car_reservation/requests/inbox"
+    assert parse_qs(urlparse(link.get("href")).query) == {"organization_id": [str(world.org.id)]}
+    for viewer in (world.org_admin, world.managers["vehicle_unit_head"], world.managers["strategy_head"]):
+        assert button(viewer) == []  # เห็นชื่อที่แนะนำแต่ไม่มีปุ่ม
+    admin_page = world.client_for(world.org_admin).get(world.url(DRIVERS_URL))
+    assert "Bravo Driver" in card_text(admin_page, "recommended")
+
+
+def test_the_recommended_card_is_neutral_without_a_button_when_everyone_is_level(world, fixed_now):
+    fixed_now(NOW)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    assert "ภาระงานเท่ากันทุกคน" in card_text(response, "recommended")
+    assert not doc.xpath("//a[@data-role='dispatch-link']") and not doc.xpath("//*[@data-role='recommended']")
+    assert card_fields(response, "overview") == {"trips": "0", "hours": "0.0", "km": "0", "avg-hours": "0.0"}
+    assert card_fields(response, "queue") == {"booked-hours": "0.0", "ot-hours": "0.0", "upcoming-drivers": "0"}
+
+
+def test_matrix_orders_fewest_first_with_ranks_status_and_the_recommended_row(world, fixed_now):
+    fixed_now(NOW)
+    busy_alpha(world)  # Alpha: ทำแล้ว 8 ชม. และกำลังเดินทางอยู่ / Bravo: 2 ชม. ว่าง
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
+
+    rows = ordered_rows(response)
+    assert [name for name, _ in rows] == ["Bravo Driver", "Alpha Driver"]
+    assert [fields["rank"] for _, fields in rows] == ["1", "2"]
+    assert [fields["status"] for _, fields in rows] == ["ว่าง", "ติดงาน"]
+    assert [fields["workload"] for _, fields in rows] == ["2.0", "8.0"]
+    assert [fields["vs-average"] for _, fields in rows] == ["ต่ำกว่าค่าเฉลี่ย", "สูงกว่าค่าเฉลี่ย"]
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    first, second = doc.xpath("//tr[@data-role='driver-row']")
+    assert "bg-success/10" in first.get("class").split() and "bg-success/10" not in second.get("class").split()
+    assert "badge-success" in first.xpath(".//*[@data-field='rank']/@class")[0].split()
+    assert "badge-ghost" in second.xpath(".//*[@data-field='rank']/@class")[0].split()
+    assert first.xpath(".//*[@data-role='recommended']")[0].text_content().strip() == "แนะนำจ่ายงาน"
+    assert not second.xpath(".//*[@data-role='recommended']")
+    # สถานะเป็น badge ของระบบรถ: ว่าง = success, ติดงาน = warning
+    assert "badge-success" in first.xpath(".//*[@data-field='status']/..")[0].get("class").split()
+    assert "badge-warning" in second.xpath(".//*[@data-field='status']/..")[0].get("class").split()
+
+
+def visible_text(node):
+    """ข้อความที่เห็นของ node ไม่รวมคำอธิบายใน tooltip (.tooltip-content ของ DaisyUI ซ่อนไว้จนกว่าจะชี้)"""
+    return " ".join(
+        " ".join(node.xpath(".//text()[not(ancestor::*[@data-role='average-explain'])]")).split()
+    )
+
+
+def test_matrix_shows_the_columns_with_values_and_pale_zero_cells(world, fixed_now):
+    fixed_now(NOW)
+    give_team_jobs(world)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    headers = [visible_text(th) for th in doc.xpath("//*[@data-role='unified-matrix']//thead//th")]
+    assert headers == [
+        "คิว", "พนักงานขับรถ", "สัดส่วนภาระงานเทียบค่าเฉลี่ยทีม", "ในเวลา", "OT (เที่ยว/ชม.)",
+        "ชั่วโมงรวม", "ระยะทาง", "วันหยุด / ค้างคืน",
+    ]
+    rows = dict(ordered_rows(response))
+    alpha, bravo = rows["Alpha Driver"], rows["Bravo Driver"]
+    assert (alpha["in_hours"], alpha["ot"], alpha["ot_hours"], alpha["hours"], alpha["km"]) == ("1", "1", "2.0", "5.0", "50")
+    assert (alpha["upcoming"], alpha["upcoming_hours"], alpha["workload"]) == ("1", "5.0", "10.0")
+    assert (bravo["in_hours"], bravo["ot"], bravo["hours"], bravo["km"], bravo["workload"]) == ("1", "0", "1.0", "0", "1.0")
+    alpha_tr, bravo_tr = (
+        doc.xpath(f"//tr[@data-driver-id='{driver.id}']")[0] for driver in (world.driver, world.other_driver)
+    )
+    ot_text = " ".join(alpha_tr.xpath(".//*[@data-field='ot']/..")[0].text_content().split())
+    assert ot_text == "1 / 2.0"
+    for field in ("in_hours", "hours"):  # ไม่ใช่ศูนย์: ไม่จาง
+        assert "text-base-content/50" not in alpha_tr.xpath(f".//*[@data-field='{field}']/..")[0].get("class")
+    for field in ("ot", "km"):  # Bravo ศูนย์: จาง
+        assert "text-base-content/50" in bravo_tr.xpath(f".//*[@data-field='{field}']/..")[0].get("class")
+    assert "text-base-content/50" in bravo_tr.xpath(".//*[@data-field='off_day']")[0].get("class")
+    assert "text-base-content/50" in bravo_tr.xpath(".//*[@data-field='overnight']")[0].get("class")
+    # หน่วยอยู่ข้างตัวเลข ไม่ตัดบรรทัด
+    assert " ".join(alpha_tr.xpath(".//*[@data-field='km']/..")[0].text_content().split()) == "50 กม."
+    assert "whitespace-nowrap" in alpha_tr.xpath(".//*[@data-field='km']/..")[0].get("class").split()
+
+
+def test_matrix_bar_has_done_then_booked_segments_and_the_team_average_marker(world, fixed_now):
+    fixed_now(NOW)
+    world.job(world.driver, DT(2026, 3, 2, 9), 4)  # Alpha ทำแล้ว 4 ชม.
+    world.job(world.other_driver, DT(2026, 3, 20, 9), 2, status="active")  # Bravo จองไว้ 2 ชม.
+
+    doc = lxml_html.fromstring(
+        world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL)).get_data(as_text=True)
+    )
+
+    def bar(driver):
+        tr = doc.xpath(f"//tr[@data-driver-id='{driver.id}']")[0]
+        widths = {
+            b.get("data-bar"): re.search(r"width: ([\d.]+)%", b.get("style")).group(1)
+            for b in tr.xpath(".//*[@data-bar]")
+        }
+        marker = re.search(r"left: ([\d.]+)%", tr.xpath(".//*[@data-marker='average']")[0].get("style")).group(1)
+        return widths, marker, tr.xpath(".//*[@title]/@title")
+
+    alpha_widths, alpha_marker, _ = bar(world.driver)
+    bravo_widths, bravo_marker, bravo_titles = bar(world.other_driver)
+    assert alpha_widths == {"done": "100.0"}  # สูงสุด = เต็มราง ไม่มีส่วนส้ม
+    assert bravo_widths == {"booked": "50.0"}  # ไม่มีส่วนน้ำเงิน
+    assert alpha_marker == bravo_marker == "75.0"  # เฉลี่ย (4+2)/2 = 3 จาก 4
+    assert "จองล่วงหน้า 1 งาน (2.0 ชม.)" in bravo_titles
+    min_width = doc.xpath("//*[@data-bar][contains(@style, 'min-width: 2px')]")
+    assert len(min_width) == 2
+
+
+def test_matrix_header_has_the_title_the_subtitle_and_the_legend(world):
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    text = " ".join(doc.xpath("//*[@data-role='unified-matrix']")[0].text_content().split())
+    assert "ตารางภาระงาน" in text
+    legend = doc.xpath("//*[@data-role='matrix-legend']/li")
+    assert [visible_text(li) for li in legend] == ["วิ่งแล้ว", "จองล่วงหน้า", "ค่าเฉลี่ยทีม"]
+    assert [li.xpath("./span/@class")[0].split()[-1] if i < 2 else "bg-accent" for i, li in enumerate(legend)] == [
+        "bg-primary", "bg-secondary", "bg-accent",
+    ]
+    assert "รายคน" not in text and "ดัชนีความสมดุล" not in response.get_data(as_text=True)
+
+
+def test_each_driver_name_links_to_their_page_with_the_date_range(world, fixed_now):
+    fixed_now(NOW)
+
+    doc = lxml_html.fromstring(
+        world.client_for(world.managers["dispatcher"])
+        .get(world.url(DRIVERS_URL, start_date="2026-02-01", end_date="2026-02-28"))
+        .get_data(as_text=True)
+    )
+
+    links = {a.text_content().strip(): a.get("href") for a in doc.xpath("//a[@data-role='open-driver']")}
+    assert set(links) == {"Alpha Driver", "Bravo Driver"}
+    parsed = urlparse(links["Alpha Driver"])
+    assert parsed.path == f"{DRIVERS_URL}/{world.driver.id}"
+    assert parse_qs(parsed.query) == {
+        "organization_id": [str(world.org.id)], "start_date": ["2026-02-01"], "end_date": ["2026-02-28"],
+    }
+
+
+def test_data_filters_change_the_team_cards_and_the_matrix(world, van, fixed_now):
+    fixed_now(NOW)
+    world.job(world.driver, DT(2026, 3, 2, 9), 2, mileage=(0, 20))  # เก๋ง
+    world.job(world.driver, DT(2026, 3, 3, 9), 6, mileage=(0, 60), car=van)
+    world.job(world.other_driver, DT(2026, 3, 4, 9), 4, mileage=(0, 40), car=van, request_type="airport")
+    dispatcher = world.client_for(world.managers["dispatcher"])
+
+    everything = dispatcher.get(world.url(DRIVERS_URL))
+    only_vans = dispatcher.get(world.url(DRIVERS_URL, vehicle_type="ตู้"))
+    only_airport = dispatcher.get(world.url(DRIVERS_URL, request_type="airport"))
+    nothing = dispatcher.get(world.url(DRIVERS_URL, vehicle_type="บัส"))
+
+    assert card_fields(everything, "overview") == {"trips": "3", "hours": "12.0", "km": "120", "avg-hours": "6.0"}
+    assert card_fields(only_vans, "overview") == {"trips": "2", "hours": "10.0", "km": "100", "avg-hours": "5.0"}
+    assert card_fields(only_airport, "overview") == {"trips": "1", "hours": "4.0", "km": "40", "avg-hours": "2.0"}
+    assert [(n, f["workload"]) for n, f in ordered_rows(only_airport)] == [("Alpha Driver", "0.0"), ("Bravo Driver", "4.0")]
+    assert card_fields(only_airport, "recommended")["recommended-name"] == "Alpha Driver"
+    assert nothing.status_code == 200
+    assert {f["workload"] for _, f in ordered_rows(nothing)} == {"0.0"}
+    assert "ภาระงานเท่ากันทุกคน" in card_text(nothing, "recommended")
+
+
+def test_display_filters_narrow_the_rows_but_keep_each_rank_and_the_team_cards(world, fixed_now):
+    fixed_now(NOW)
+    busy_alpha(world)
+    dispatcher = world.client_for(world.managers["dispatcher"])
+
+    everyone = dispatcher.get(world.url(DRIVERS_URL))
+    free = dispatcher.get(world.url(DRIVERS_URL, availability="free"))
+    busy = dispatcher.get(world.url(DRIVERS_URL, availability="busy"))
+    one = dispatcher.get(world.url(DRIVERS_URL, driver=world.driver.id))
+
+    assert [(n, f["rank"]) for n, f in ordered_rows(everyone)] == [("Bravo Driver", "1"), ("Alpha Driver", "2")]
+    assert [(n, f["rank"]) for n, f in ordered_rows(free)] == [("Bravo Driver", "1")]
+    assert [(n, f["rank"]) for n, f in ordered_rows(busy)] == [("Alpha Driver", "2")]  # ยังเป็นคิวที่ 2 ของทีม
+    assert [(n, f["rank"]) for n, f in ordered_rows(one)] == [("Alpha Driver", "2")]
+    for response in (free, busy, one):
+        for card in ("overview", "queue", "recommended"):
+            assert card_text(response, card) == card_text(everyone, card)
+    # คนที่แนะนำไม่อยู่ในแถวที่แสดง ก็ยังแนะนำ Bravo ในการ์ด และแถว Alpha ไม่มีป้ายแนะนำ
+    assert "Bravo Driver" in card_text(busy, "recommended")
+    assert not lxml_html.fromstring(busy.get_data(as_text=True)).xpath("//tr//*[@data-role='recommended']")
+
+
+def test_matrix_shows_the_empty_state_when_the_filters_leave_no_rows(world, fixed_now):
+    fixed_now(NOW)
+    world.job(world.driver, DT(2026, 3, 2, 9), 2)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, availability="busy"))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    assert response.status_code == 200
+    assert not doc.xpath("//tr[@data-role='driver-row']")
+    assert "ไม่พบพนักงานขับรถ" in " ".join(doc.xpath("//*[@data-role='unified-matrix']")[0].text_content().split())
+    assert card_fields(response, "overview")["hours"] == "2.0"  # การ์ดทีมยังอยู่ครบ
+
+
+def test_the_team_average_uses_daisyui_tooltips_that_explain_how_it_is_calculated(world):
+    give_unequal_jobs(world)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span()))
+
+    html = response.get_data(as_text=True)
+    doc = lxml_html.fromstring(html)
+    assert "title=\"ค่าเฉลี่ยทีม" not in html  # ไม่ใช้ title ของเบราว์เซอร์แล้ว
+    # ในแถว: tooltip สั้นบรรทัดเดียว ที่เส้นชมพูและข้อความ สูง/ต่ำกว่าค่าเฉลี่ย
+    markers = doc.xpath("//*[@data-marker='average']//*[contains(@class,'tooltip')]")
+    labels = doc.xpath("//*[@data-field='vs-average']/ancestor::*[contains(@class,'tooltip')][1]")
+    assert len(markers) == 2 and len(labels) == 2  # หนึ่งต่อแถว
+    short = markers[0].get("data-tip")
+    assert short.startswith("ค่าเฉลี่ยทีม ") and short.endswith("ชม./คน")
+    assert all(node.get("data-tip") == short for node in markers + labels)
+    # หัวคอลัมน์และคำอธิบายสี: อธิบายเต็มด้วย .tooltip-content
+    explains = doc.xpath("//*[@data-role='average-explain']")
+    assert len(explains) == 2
+    for explain in explains:
+        assert "tooltip-content" in explain.get("class").split()
+        text = " ".join(explain.text_content().split())
+        assert text.startswith("ค่าเฉลี่ยทีม = ") and "ชม./คน" in text
+        assert "ชั่วโมงที่วิ่งแล้ว + ชั่วโมงที่จองล่วงหน้า" in text
+        assert "÷ 2 คน" in text  # หารด้วยจำนวน พขร. ในทีม (ตัวอย่างนี้มี 2 คน)
+        assert "ตัวกรองประเภทรถ/ประเภทงาน" in text and "นับจากเวลาปัจจุบัน" in text
+
+
+def test_the_average_tooltip_is_signposted_with_info_icons_in_the_header_and_the_legend(world):
+    give_unequal_jobs(world)
+
+    response = world.client_for(world.managers["dispatcher"]).get(world.url(DRIVERS_URL, **span()))
+
+    doc = lxml_html.fromstring(response.get_data(as_text=True))
+    (header,) = doc.xpath("//th//*[@data-role='average-tip']")
+    assert "tooltip" in header.get("class").split() and header.get("aria-label")
+    assert header.xpath(".//i[contains(@class,'ph-info')]") and header.xpath(".//*[@data-role='average-explain']")
+    (legend,) = doc.xpath("//*[@data-role='matrix-legend']//*[@data-role='average-tip-legend']")
+    assert "tooltip" in legend.get("class").split()
+    assert legend.xpath(".//i[contains(@class,'ph-info')]") and legend.xpath(".//*[@data-role='average-explain']")
+
+
+def test_filters_sit_in_one_card_with_the_dropdowns_in_an_equal_column_grid(world):
+    dispatcher = world.client_for(world.managers["dispatcher"])
+
+    doc = lxml_html.fromstring(dispatcher.get(world.url(DRIVERS_URL)).get_data(as_text=True))
+    (form,) = doc.xpath("//form[@data-role='driver-filter']")
+    assert {"card", "border", "bg-base-100"} <= set(form.get("class").split())
+    (grid,) = form.xpath(".//*[@data-role='filter-dropdowns']")
+    cells = grid.xpath("./div")
+    assert len(cells) == 4  # ประเภทรถ · ประเภทงาน · สถานะ · พนักงานขับรถ
+    assert all(len(cell.xpath(".//*[@data-dropdown-select]")) == 1 for cell in cells)
+    assert {"grid", "lg:grid-cols-4"} <= set(grid.get("class").split())
+
+    # หน้ารายคนมีแค่แถวช่วงวันที่ ไม่มีกริด dropdown
+    own = lxml_html.fromstring(
+        driver_page(world, world.managers["dispatcher"], world.driver).get_data(as_text=True)
+    )
+    assert not own.xpath("//*[@data-role='filter-dropdowns']")

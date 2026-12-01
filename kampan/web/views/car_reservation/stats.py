@@ -3,7 +3,6 @@
 import calendar
 import dataclasses
 import datetime
-import statistics
 
 from flask import Blueprint, abort, g, render_template, request
 from flask_login import current_user
@@ -19,14 +18,6 @@ flow = utils.car_reservation_flow
 MAX_RANGE_DAYS = 366
 
 
-# ชุดข้อมูล (series) ของกราฟส่วนต่างจากค่าเฉลี่ยทีม แสดงพร้อมกันทั้งสี่ชุด: (key, ป้าย, หน่วย, ทศนิยม)
-METRICS = [
-    ("hours", "ชั่วโมงขับ", "ชม.", 1),
-    ("ot_hours", "ชั่วโมง OT", "ชม.", 1),
-    ("km", "ระยะทาง", "กม.", 0),
-    ("trips", "จำนวนเที่ยว", "เที่ยว", 0),
-]
-
 # ตัวกรองเพิ่มเติมของหน้ารวม: (key, ป้าย) ตัวแรกที่ key ว่าง = ทั้งหมด (ใช้เมื่อค่าที่ส่งมาไม่รู้จัก)
 VEHICLE_TYPE_CHOICES = [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
 # ป้ายสั้นของประเภทใบขอ (ป้ายใน RESERVATION_TYPES เป็นชื่อเอกสารยาว ไม่เหมาะกับตัวเลือกในแถบกรอง)
@@ -41,156 +32,95 @@ JOB_TYPE_CHOICES = [("", "ทุกประเภทงาน")] + [
 ]
 AVAILABILITY_CHOICES = [("", "ทั้งหมด"), ("free", "ว่างตอนนี้"), ("busy", "ติดงานอยู่ตอนนี้")]
 
-# ดัชนีความสมดุล: (คะแนนขั้นต่ำ, ป้าย, สี badge ของ DaisyUI) เรียงจากดีไปแย่
-BALANCE_BANDS = [
-    (80, "สมดุลดี", "badge-success"),
-    (60, "เริ่มเหลื่อม", "badge-warning"),
-    (0, "เหลื่อมมาก", "badge-error"),
-]
-
-
 @dataclasses.dataclass
-class SeriesPoint:
-    """จุดของหนึ่งชุดข้อมูลของ พขร. หนึ่งคนในกราฟ: percent = ส่วนต่างจากค่าเฉลี่ยทีม (%, จำนวนเต็ม)
-    width = ความยาวแท่ง 0-100 ของครึ่งราง (สเกลเดียวกันทั้งกราฟ)"""
+class MatrixRow:
+    """แถวของ Unified Matrix: rank = ลำดับ (1 = คิวงานน้อยสุด) ในทีมทั้งหมด ไม่ใช่ในแถวที่แสดง
 
-    value: float
-    percent: int
-    width: float
-
-
-@dataclasses.dataclass
-class DriverBar:
-    """แถวของกราฟ: series = {key ของ METRICS: SeriesPoint} ครบทั้งสี่ชุด; recommended = แถวที่แนะนำจ่ายงานคนถัดไป"""
+    workload = ชั่วโมงที่ทำแล้ว + ชั่วโมงที่จองไว้ล่วงหน้า; done_pct / booked_pct = ความยาวสองช่วงของแท่ง
+    เป็น % ของราง (คนที่ workload สูงสุดเต็มราง); vs_average = above / below / equal เทียบ workload เฉลี่ยทีม
+    """
 
     row: object
-    series: dict
+    rank: int
+    workload: float
+    done_pct: float
+    booked_pct: float
+    vs_average: str
     recommended: bool = False
 
-    @property
-    def percent_sum(self):
-        """ผลรวม percent ทั้งสี่ชุด ใช้จัดเรียง (เทียบผลรวมแทนค่าเฉลี่ย เพราะจำนวนชุดเท่ากันทุกแถว ไม่เกิดเศษทศนิยม)"""
-        return sum(point.percent for point in self.series.values())
-
 
 @dataclasses.dataclass
-class Fairness:
-    """ตัวเลขเทียบความเป็นธรรมของงานระหว่าง พขร. คำนวณจาก พขร. ทุกคนของ org"""
+class Matrix:
+    """ตัวเลขรวมของทีมสำหรับการ์ดสรุปและตาราง: คำนวณจาก พขร. ทุกคนที่นับได้ (หลังกรองประเภทรถ/ประเภทงาน)"""
 
-    averages: dict
-    tops: dict
-    bottoms: dict
-    hours_gap: float
-    bars: list
-    team: list
-    balance: int
-    balance_label: str
-    balance_badge: str
-
-
-@dataclasses.dataclass
-class Lowest:
-    """พขร. ที่ค่าต่ำสุด; others = จำนวนคนอื่นที่ค่าเท่ากัน (เช่น หลายคนยังไม่มีงาน OT เลย)"""
-
-    row: object
-    others: int
+    rows: list
+    trips: int
+    hours: float
+    km: int
+    ot_hours: float
+    booked_hours: float
+    avg_done_hours: float
+    drivers_with_upcoming: int
+    average_workload: float
+    marker_pct: float
+    recommended: object = None
 
 
-def _top(rows, key):
-    """แถวที่ค่า key สูงสุด (เท่ากันได้คนแรก) ทุกคนเป็น 0 = None (ไม่มีผู้ชนะ)"""
-    best = max(rows, key=lambda row: getattr(row, key), default=None)
-    return best if best is not None and getattr(best, key) > 0 else None
+def _level(value):
+    """ปัดเศษทศนิยมที่เกิดจากการบวก float ก่อนเทียบ/เรียง ให้ค่าที่ควรเท่ากันถือว่าเท่ากัน"""
+    return round(value, 6)
 
 
-def _bottom(rows, key):
-    """Lowest ของค่า key ต่ำสุด (เท่ากันได้คนแรก) ค่าเท่ากันทุกคน/มีไม่ถึงสองคน = None (ไม่มีคนน้อยสุดที่แตกต่าง)"""
-    values = [getattr(row, key) for row in rows]
-    if len(values) < 2 or min(values) == max(values):
-        return None
-    lowest = min(values)
-    tied = [row for row in rows if getattr(row, key) == lowest]
-    return Lowest(row=tied[0], others=len(tied) - 1)
+def workload_matrix(rows):
+    """สรุปภาระงานของทีมจาก DriverWorkload ทุกคน (ไม่แตะ DB)
 
-
-def _percent(value, average):
-    """ส่วนต่างจากค่าเฉลี่ย (%) ปัดเป็นจำนวนเต็ม; 0 เมื่อค่าเฉลี่ยเป็น 0"""
-    return round(100 * (value - average) / average) if average else 0
-
-
-def fairness(rows):
-    """เทียบภาระงานของ พขร. กับค่าเฉลี่ยทีมทั้งสี่ตัวชี้วัดของ METRICS (ไม่แตะ DB รับ DriverWorkload ของทุกคน)
-
-    - averages: ค่าเฉลี่ยทีมของทุกตัวชี้วัด
-    - tops: พขร. ที่ขับมากสุด (hours) / OT มากสุด (ot_hours) / ระยะทางสูงสุด (km) ไม่มีผู้ชนะเป็น None
-    - bottoms: ด้านตรงข้ามของ tops (Lowest: คนแรกที่ค่าต่ำสุด + จำนวนคนที่เท่ากัน) ทุกคนเท่ากันเป็น None
-    - hours_gap: ชั่วโมงขับของคนมากสุด - คนน้อยสุด
-    - bars: แถวละ พขร. หนึ่งคน แต่ละแถวมี series ครบทั้งสี่ชุด (value, percent, width)
-      percent เทียบค่าเฉลี่ยทีม (0 เมื่อค่าเฉลี่ยเป็น 0); width สเกลเดียวทั้งกราฟด้วย |percent| สูงสุดของ
-      ทุกคนทุกชุด จึงไม่เปลี่ยนเมื่อเปิด/ปิดชุดในหน้าเว็บ
-    - ลำดับแถวและคำแนะนำ (กฎเดียวกับ JS ใน drivers.html ต้องแก้คู่กัน):
-      S = ผลรวม percent ของชุดที่เปิดอยู่ (ตอนนี้ทั้งสี่ชุด; เทียบผลรวมได้เท่ากับเทียบค่าเฉลี่ย)
-      เรียง S มากไปน้อย ค่าเท่ากันคงลำดับเดิมของ rows;
-      recommended = แถวแรก (ตามลำดับเดิมของ rows) ที่ S ต่ำสุด เฉพาะเมื่อ S ไม่เท่ากันทุกแถว
-    - team: [{"id", "percents": {key: percent}}] ของ พขร. ทุกคนตามลำดับเดิม ให้ JS คำนวณลำดับ/คำแนะนำใหม่
-      จากทั้งทีมเสมอ แม้หน้าถูกกรองให้เห็นแถวเดียว
-    - balance: 100 * (1 - stdev / mean) ของชั่วโมงขับ (stdev ประชากร) ไม่ต่ำกว่า 0;
-      100 เมื่อค่าเฉลี่ยเป็น 0 หรือมี พขร. คนเดียว
+    - workload = hours + upcoming_hours; เรียงน้อยไปมาก ค่าเท่ากันคงลำดับเดิมของ rows (sort เสถียร)
+    - rank = ลำดับ 1..n ตามการเรียงนี้
+    - recommended = rank 1 เฉพาะเมื่อ workload ไม่เท่ากันทุกคน (ไม่งั้นไม่แนะนำใคร)
+    - แท่ง: สเกลด้วย workload สูงสุด (= 100% ของราง) ทุกคนเป็น 0 -> ทุกแท่งยาว 0
+    - marker_pct = workload เฉลี่ยทีม / สูงสุด * 100 (0..100); vs_average เทียบกับค่าเฉลี่ยเดียวกันนี้
+    - ตัวเลขรวมทั้งทีม: trips, hours (ทำแล้ว), km, ot_hours, booked_hours (ชั่วโมงจองล่วงหน้า),
+      avg_done_hours (ชั่วโมงทำแล้วเฉลี่ยต่อคน), drivers_with_upcoming (จำนวน พขร. ที่มีงานจองล่วงหน้า)
     """
-    keys = [key for key, *_ in METRICS]
-    averages = {
-        key: sum(getattr(row, key) for row in rows) / len(rows) if rows else 0.0
-        for key in keys
-    }
-    percents = [
-        {key: _percent(getattr(row, key), averages[key]) for key in keys} for row in rows
-    ]
-    widest = max((abs(p) for per_row in percents for p in per_row.values()), default=0)
-    bars = [
-        DriverBar(
-            row=row,
-            series={
-                key: SeriesPoint(
-                    value=getattr(row, key),
-                    percent=per_row[key],
-                    width=100 * abs(per_row[key]) / widest if widest else 0,
-                )
-                for key in keys
-            },
+    count = len(rows)
+    workloads = [row.hours + row.upcoming_hours for row in rows]
+    average = sum(workloads) / count if count else 0.0
+    widest = max(workloads, default=0.0)
+    order = sorted(range(count), key=lambda index: _level(workloads[index]))
+    has_gap = bool(workloads) and _level(min(workloads)) < _level(widest)
+
+    def percent(value):
+        return min(100.0, 100 * value / widest) if widest > 0 else 0.0
+
+    def versus(value):
+        if _level(value) > _level(average):
+            return "above"
+        return "below" if _level(value) < _level(average) else "equal"
+
+    matrix_rows = [
+        MatrixRow(
+            row=rows[index],
+            rank=rank,
+            workload=workloads[index],
+            done_pct=percent(rows[index].hours),
+            booked_pct=percent(rows[index].upcoming_hours),
+            vs_average=versus(workloads[index]),
+            recommended=has_gap and rank == 1,
         )
-        for row, per_row in zip(rows, percents)
+        for rank, index in enumerate(order, start=1)
     ]
-    sums = [bar.percent_sum for bar in bars]
-    if sums and min(sums) < max(sums):
-        next(bar for bar in bars if bar.percent_sum == min(sums)).recommended = True
-    bars.sort(key=lambda bar: -bar.percent_sum)  # sort เสถียร: ค่าเท่ากันคงลำดับเดิม
-    values = [row.hours for row in rows]
-    average = averages["hours"]
-    if average and len(values) > 1:
-        balance = max(0, round(100 * (1 - statistics.pstdev(values) / average)))
-    else:
-        balance = 100
-    label, badge = next((label, badge) for floor, label, badge in BALANCE_BANDS if balance >= floor)
-    return Fairness(
-        averages=averages,
-        tops={
-            "hours": _top(rows, "hours"),
-            "ot_hours": _top(rows, "ot_hours"),
-            "km": _top(rows, "km"),
-        },
-        bottoms={
-            "hours": _bottom(rows, "hours"),
-            "ot_hours": _bottom(rows, "ot_hours"),
-            "km": _bottom(rows, "km"),
-        },
-        hours_gap=(max(row.hours for row in rows) - min(row.hours for row in rows)) if rows else 0.0,
-        bars=bars,
-        team=[
-            {"id": str(row.driver.id), "percents": per_row}
-            for row, per_row in zip(rows, percents)
-        ],
-        balance=balance,
-        balance_label=label,
-        balance_badge=badge,
+    return Matrix(
+        rows=matrix_rows,
+        trips=sum(row.trips for row in rows),
+        hours=sum(row.hours for row in rows),
+        km=sum(row.km for row in rows),
+        ot_hours=sum(row.ot_hours for row in rows),
+        booked_hours=sum(row.upcoming_hours for row in rows),
+        avg_done_hours=sum(row.hours for row in rows) / count if count else 0.0,
+        drivers_with_upcoming=sum(1 for row in rows if row.upcoming > 0),
+        average_workload=average,
+        marker_pct=percent(average),
+        recommended=matrix_rows[0] if has_gap else None,
     )
 
 
@@ -391,7 +321,7 @@ def drivers():
         request_type=request_type or None,
     )
     driver_id = form.driver.data or ""
-    # ตัวกรอง พขร. และสถานะตอนนี้เป็นตัวกรองการแสดงผล: ตัวเลขทีม/เปอร์เซ็นต์/คำแนะนำยังคำนวณจาก rows ทั้งหมด
+    # ตัวกรอง พขร. และสถานะตอนนี้เป็นตัวกรองการแสดงผล: การ์ดสรุป/ลำดับ/คำแนะนำยังคำนวณจาก rows ทั้งหมดของทีม
     shown = [
         row
         for row in availability_filter(rows, availability)
@@ -411,11 +341,8 @@ def drivers():
     ):
         field.choices = choices
         field.data = value
-    # ตัวเลขเทียบทีมใช้ พขร. ทุกคน แม้กรองดูคนเดียว ค่าเฉลี่ย/สเกล/คำแนะนำจึงยังเป็นของทีม
-    comparison = fairness(rows)
-    comparison.bars = [
-        bar for bar in comparison.bars if bar.row.driver.id in shown_ids
-    ]
+    matrix = workload_matrix(rows)
+    shown_rows = [item for item in matrix.rows if item.row.driver.id in shown_ids]
     return render_template(
         "/car_reservation/stats/drivers.html",
         organization=g.organization,
@@ -427,7 +354,8 @@ def drivers():
         request_type=request_type,
         availability=availability,
         form=form,
-        rows=shown,
-        metrics=METRICS,
-        fairness=comparison,
+        matrix=matrix,
+        shown_rows=shown_rows,
+        # ปุ่ม "จ่ายงาน" ไปหน้ารายการรออนุมัติ: เฉพาะผู้จัดรถ เพราะขั้นเลือกคนขับเป็นของ dispatcher เท่านั้น
+        can_dispatch=flow.has_role(g.organization, current_user, "dispatcher"),
     )

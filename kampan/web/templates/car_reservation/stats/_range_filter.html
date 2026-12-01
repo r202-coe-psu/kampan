@@ -2,54 +2,55 @@
   ตัวกรองช่วงวันที่ของ dashboard พขร. (ใช้ร่วมกันทั้งหน้ารวมและหน้ารายคน)
   รับจาก context: form (DriverStatsFilterForm), steps (month_steps), filter_endpoint,
   filter_args (dict ของพารามิเตอร์ที่ต้องติดไปกับลิงก์ปุ่มก้าวเดือน เช่น organization_id/driver),
-  show_driver_select (แสดงตัวเลือก พขร. ชิดขวา),
+  show_driver_select (แสดงตัวเลือก พขร. เป็นช่องสุดท้ายของแถว dropdown),
   show_extra_filters (แสดงตัวกรองประเภทรถ/ประเภทงาน/สถานะตอนนี้ เฉพาะหน้ารวม)
 #}
 {% import '/base/html-renderer.html' as renderer %}
-{# ทุกช่องในแถวมีป้ายกำกับ (fieldset + legend) และขนาด sm เท่ากัน (h-8) เพื่อให้ขอบบน-ล่างตรงกัน
+{# ตัวกรองอยู่ในการ์ดเดียว แบ่งสองแถว: แถวบน = ช่วงวันที่ + ทางลัด, แถวล่าง = dropdown เรียงเป็นกริดคอลัมน์เท่ากัน
+   ทุกช่องมีป้ายกำกับ (fieldset + legend) และขนาด sm เท่ากัน (h-8) เพื่อให้ขอบบน-ล่างตรงกัน
    ห้ามใช้ mb-* ดันให้ตรง: macro ของ renderer ห่อช่องด้วย fieldset ที่มี legend อยู่แล้ว #}
-<form method="get" class="mt-4 flex flex-wrap items-start gap-x-3 gap-y-2" data-role="driver-filter">
+<form method="get" class="card mt-4 border border-base-300 bg-base-100 shadow-sm" data-role="driver-filter">
+  <div class="card-body gap-3 p-4">
   {{ form.organization_id }}
-  <div class="w-full sm:w-72">
-    {{ renderer.date_range_field(form.start_date, form.end_date, class_="input-sm") }}
+  {% if (show_extra_filters is defined and show_extra_filters) or (show_driver_select is defined and show_driver_select) %}
+  {# dropdown เรียงกริดคอลัมน์เท่ากัน (1 / 2 / 4 คอลัมน์ตามความกว้างจอ) ส่งฟอร์มทันทีเมื่อเลือก #}
+  <div class="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4" data-role="filter-dropdowns">
+    {% if show_extra_filters is defined and show_extra_filters %}
+    <div class="min-w-0">{{ renderer.dropdown_select(form.vehicle_type, size="select-sm", submit_on_change=True, placeholder="ทุกประเภทรถ") }}</div>
+    <div class="min-w-0">{{ renderer.dropdown_select(form.request_type, size="select-sm", submit_on_change=True, placeholder="ทุกประเภทงาน") }}</div>
+    <div class="min-w-0">{{ renderer.dropdown_select(form.availability, size="select-sm", submit_on_change=True, placeholder="ทั้งหมด") }}</div>
+    {% endif %}
+    {% if show_driver_select is defined and show_driver_select %}
+    {# ค้นหาชื่อได้ (dropdown_select แบบ searchable) #}
+    <div class="min-w-0">{{ renderer.dropdown_select(form.driver, size="select-sm", submit_on_change=True, searchable=True, placeholder="พนักงานขับรถทุกคน") }}</div>
+    {% endif %}
   </div>
-  {# รีเซ็ต = ล้างตัวกรองทั้งหมด (ช่วงวันที่ + พขร. + ประเภทรถ/งาน/สถานะ) กลับค่าเริ่มต้น #}
-  {% set reset_args = {} %}
-  {% for key, value in filter_args.items() if key not in ('driver', 'vehicle_type', 'request_type', 'availability') %}{% set _ = reset_args.update({key: value}) %}{% endfor %}
-  <fieldset class="fieldset">
-    <legend class="fieldset-legend">ทางลัด</legend>
-    <div class="flex items-center gap-2">
-      <div class="join" data-role="month-steps">
-        {% for step in steps %}
-        <a class="btn btn-sm join-item" data-step="{{ 'prev' if loop.first else 'next' }}"
-           href="{{ url_for(filter_endpoint, start_date=step.start.isoformat(), end_date=step.end.isoformat(), **filter_args) }}">
-          {% if loop.first %}<i class="ph ph-caret-left"></i>{% endif %}{{ step.label }}{% if loop.last %}<i class="ph ph-caret-right"></i>{% endif %}
-        </a>
-        {% endfor %}
-      </div>
-      <a class="btn btn-sm btn-ghost" data-role="reset-filter" href="{{ url_for(filter_endpoint, **reset_args) }}">
-        <i class="ph ph-arrow-counter-clockwise"></i>รีเซ็ต
-      </a>
+  {% endif %}
+  <div class="grid grid-cols-1 items-start gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4" data-role="date-row">
+    <div class="min-w-0 lg:col-start-3">
+      {{ renderer.date_range_field(form.start_date, form.end_date, class_="input-sm") }}
     </div>
-  </fieldset>
-  {% if show_extra_filters is defined and show_extra_filters %}
-  {# dropdown ธรรมดา (ไม่ค้นหา) ขนาด select-sm เท่ากับช่องอื่นในแถว ส่งฟอร์มทันทีเมื่อเลือก #}
-  <div class="w-full sm:w-40">
-    {{ renderer.dropdown_select(form.vehicle_type, size="select-sm", submit_on_change=True, placeholder="ทุกประเภทรถ") }}
+    {# รีเซ็ต = ล้างตัวกรองทั้งหมด (ช่วงวันที่ + พขร. + ประเภทรถ/งาน/สถานะ) กลับค่าเริ่มต้น #}
+    {% set reset_args = {} %}
+    {% for key, value in filter_args.items() if key not in ('driver', 'vehicle_type', 'request_type', 'availability') %}{% set _ = reset_args.update({key: value}) %}{% endfor %}
+    <fieldset class="fieldset min-w-0">
+      <legend class="fieldset-legend">ทางลัด</legend>
+      <div class="flex items-center gap-2">
+        <div class="join flex-1" data-role="month-steps">
+          {% for step in steps %}
+          <a class="btn btn-sm join-item flex-1" data-step="{{ 'prev' if loop.first else 'next' }}"
+             href="{{ url_for(filter_endpoint, start_date=step.start.isoformat(), end_date=step.end.isoformat(), **filter_args) }}">
+            {% if loop.first %}<i class="ph ph-caret-left"></i>{% endif %}{{ step.label }}{% if loop.last %}<i class="ph ph-caret-right"></i>{% endif %}
+          </a>
+          {% endfor %}
+        </div>
+        <a class="btn btn-sm btn-ghost" data-role="reset-filter" href="{{ url_for(filter_endpoint, **reset_args) }}">
+          <i class="ph ph-arrow-counter-clockwise"></i>รีเซ็ต
+        </a>
+      </div>
+    </fieldset>
   </div>
-  <div class="w-full sm:w-44">
-    {{ renderer.dropdown_select(form.request_type, size="select-sm", submit_on_change=True, placeholder="ทุกประเภทงาน") }}
   </div>
-  <div class="w-full sm:w-40">
-    {{ renderer.dropdown_select(form.availability, size="select-sm", submit_on_change=True, placeholder="ทั้งหมด") }}
-  </div>
-  {% endif %}
-  {% if show_driver_select is defined and show_driver_select %}
-  <div class="w-full sm:w-56 sm:ml-auto">
-    {# ค้นหาชื่อได้ (dropdown_select แบบ searchable) เลือกแล้วส่งฟอร์มทันที #}
-    {{ renderer.dropdown_select(form.driver, size="select-sm", submit_on_change=True, searchable=True, placeholder="พนักงานขับรถทุกคน") }}
-  </div>
-  {% endif %}
   <script>
     (function () {
       const form = document.currentScript.closest("form");
