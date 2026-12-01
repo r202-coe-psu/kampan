@@ -73,6 +73,11 @@
             <div class="text-sm text-base-content/70">{{ label }}</div>
           </div>
           {% endfor %}
+          <div class="rounded-box border border-base-300 bg-base-200/40 p-3">
+            <div class="text-2xl font-bold" data-status="hidden">{{ counts['hidden'] }}</div>
+            {% set tip = 'จะเห็นผลเมื่อเหลือ ' ~ assignment_reveal_business_days ~ ' วันทำการก่อนวันเดินทาง' %}
+            <div class="text-sm text-base-content/70"><span class="tooltip tooltip-bottom cursor-help" data-tip="{{ tip }}" aria-label="{{ tip }}">รอผล</span></div>
+          </div>
         </div>
       </div>
     </section>

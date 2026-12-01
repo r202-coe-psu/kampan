@@ -476,17 +476,10 @@ def test_driver_workload_sums_ot_hours_only_from_overtime_jobs(world):
     assert row.trips == 3
 
 
-def test_driver_workload_counts_weekend_and_org_holiday_jobs(world, create_org):
-    saturday = next_weekday(5)
-    tuesday = next_weekday(1)
-    wednesday = next_weekday(2)
-    world.job(world.driver, saturday, 2)
-    world.job(world.driver, tuesday, 2)
-    world.job(world.driver, wednesday, 2)  # วันธรรมดา แต่เป็นวันหยุดของ org
-    models.CarHoliday(organization=world.org, date=wednesday.date(), name="วันหยุดพิเศษ").save()
-    # วันหยุดของ org อื่นไม่นับ
-    other = create_org("Other Org")
-    models.CarHoliday(organization=other, date=tuesday.date(), name="อื่น").save()
+def test_driver_workload_counts_weekend_jobs(world):
+    world.job(world.driver, next_weekday(5), 2)
+    world.job(world.driver, next_weekday(6), 2)
+    world.job(world.driver, next_weekday(1), 2)
 
     row = workload_of(world, world.driver)
 
@@ -506,24 +499,6 @@ def test_driver_workload_counts_overnight_jobs_by_the_return_date(world):
     row = workload_of(world, world.driver)
 
     assert row.overnight_jobs == 2
-
-
-def test_driver_workload_fetches_holidays_once_for_all_jobs(world, monkeypatch):
-    for offset in range(5):
-        world.job(world.driver, next_weekday(1) - offset * 7 * DAY, 2)
-    calls = []
-    real_objects = models.CarHoliday.__dict__["objects"]
-
-    class Counting:
-        def __get__(self, instance, owner):
-            calls.append(1)
-            return real_objects.__get__(instance, owner)
-
-    monkeypatch.setattr(models.CarHoliday, "objects", Counting())
-
-    workload_of(world, world.driver, days=365)
-
-    assert len(calls) == 1
 
 
 def make_rows(**per_driver):

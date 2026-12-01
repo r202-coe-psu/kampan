@@ -85,6 +85,7 @@ def test_events_list_live_reservations_and_leave_out_denied_and_cancelled(world)
     assert {event["id"] for event in events} == {str(r.id) for r in shown.values()}
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_event_shows_departure_time_destination_and_plate_over_the_whole_trip(world):
     reservation = world.reservation(
         departure=datetime.datetime(2031, 1, 10, 8, 30),
@@ -121,6 +122,7 @@ def test_event_title_has_no_plate_until_a_car_is_assigned(world):
         ("completed", "event-neutral"),
     ],
 )
+@pytest.mark.usefixtures("progress_revealed")
 def test_event_color_follows_the_reservation_status(world, status, tone):
     world.reservation(status=status)
 
@@ -159,6 +161,7 @@ def modal_url(world, reservation, organization=None):
     return f"{BASE}/{reservation.id}/modal?organization_id={organization.id}"
 
 
+@pytest.mark.usefixtures("assignments_revealed", "progress_revealed")
 def test_modal_shows_trip_car_driver_status_stepper_and_link_to_the_request(world):
     reservation = world.reservation(
         departure=datetime.datetime(2031, 1, 10, 8, 30),
@@ -201,6 +204,7 @@ def two_car_reservation(world, create_car, create_user, assign_user_to_org):
     return reservation, second_car, second_driver
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_event_title_lists_the_plates_of_every_assignment(
     world, create_car, create_user, assign_user_to_org
 ):
@@ -213,6 +217,7 @@ def test_event_title_lists_the_plates_of_every_assignment(
     assert titles[str(single.id)] == "08:30 น. ภูเก็ต (กก 1234)"  # คันเดียวหน้าตาเดิม
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_modal_lists_every_assignment_with_its_car_driver_and_overtime(
     world, create_car, create_user, assign_user_to_org
 ):
@@ -238,6 +243,7 @@ def test_modal_of_a_request_without_assignments_has_no_assignment_rows(world):
     assert 'data-role="assignment"' not in html
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_modal_stepper_marks_where_a_pending_request_is_in_its_route(world):
     reservation = world.reservation(status="pending")  # อยู่ขั้นที่สอง (ผู้จัดรถ)
     reservation.step_approvals = [

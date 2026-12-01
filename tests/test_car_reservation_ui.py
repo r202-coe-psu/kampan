@@ -7,6 +7,7 @@ import pytest
 from lxml import html as lxml_html
 
 from kampan import models
+from kampan.web.views.car_reservation import requests as requests_view
 
 BASE = "/car_reservation"
 
@@ -142,6 +143,7 @@ def card_titles(doc):
     return sorted(words(c).split()[0] for c in find(doc, "*", data_role="request-card"))
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_my_requests_filters_by_text_type_status_and_departure_range(world):
     world.reservation(request_reason="ประชุมวิชาการ", location="กรุงเทพฯ")
     world.reservation(
@@ -166,6 +168,50 @@ def test_my_requests_filters_by_text_type_status_and_departure_range(world):
 
     empty = world.page(world.staff, "/requests/", q="ไม่มีแน่นอน")
     assert "ไม่พบคำขอที่ตรงกับตัวกรอง" in words(find(empty, "div", role="status")[0])
+
+
+def pagination_links(doc):
+    """{เลขหน้า: href} ของลิงก์ในแถบแบ่งหน้า (มุมมองจอใหญ่)"""
+    nav = find(doc, "*", data_role="pagination")
+    if not nav:
+        return {}
+    return {
+        words(a): a.get("href")
+        for a in nav[0].xpath(".//div[contains(@class, 'md:flex')]//a")
+        if words(a).isdigit()
+    }
+
+
+def test_my_requests_shows_one_page_of_requests_with_the_total_count_and_page_links(world):
+    per_page = requests_view.REQUESTS_PER_PAGE
+    for index in range(per_page + 1):
+        world.reservation(request_reason=f"คำขอ{index:02d}", created_date=datetime.datetime(2030, 1, 1) + datetime.timedelta(minutes=index))
+
+    first = world.page(world.staff, "/requests/")
+    second = world.page(world.staff, "/requests/", page=2)
+
+    assert "ทั้งหมด %d รายการ" % (per_page + 1) in words(find(first, "*", data_role="list-count")[0])
+    assert len(find(first, "*", data_role="request-card")) == per_page
+    assert card_titles(second) == ["คำขอ00"]
+    assert list(pagination_links(first)) == ["2"]
+    assert "page=2" in pagination_links(first)["2"]
+
+
+def test_my_requests_page_links_keep_the_filters(world):
+    for index in range(requests_view.REQUESTS_PER_PAGE + 1):
+        world.reservation(request_reason=f"ประชุม{index:02d}")
+    world.reservation(request_reason="อื่น")
+
+    href = pagination_links(world.page(world.staff, "/requests/", q="ประชุม"))["2"]
+
+    assert "q=" in href and f"organization_id={world.org.id}" in href
+    assert len(find(world.page(world.staff, "/requests/", q="ประชุม", page=2), "*", data_role="request-card")) == 1
+
+
+def test_my_requests_has_no_page_links_when_everything_fits_on_one_page(world):
+    world.reservation()
+
+    assert pagination_links(world.page(world.staff, "/requests/")) == {}
 
 
 def test_my_requests_date_filter_uses_the_form_date_picker_and_keeps_the_chosen_dates(world):
@@ -316,6 +362,7 @@ def approval(step_key, decision="approved"):
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_summary_shows_the_status_urgent_badge_and_created_date(world):
     reservation = world.reservation(
         is_urgent=True, created_date=datetime.datetime(2030, 12, 25, 10, 30)
@@ -329,6 +376,7 @@ def test_detail_summary_shows_the_status_urgent_badge_and_created_date(world):
     assert "รอผู้จัดรถ" in words(summary)
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_stepper_has_one_step_per_route_step_with_its_state_and_is_responsive(world):
     reservation = world.reservation(step_approvals=[approval("supervisor")])
 
@@ -382,6 +430,7 @@ def test_detail_groups_the_information_into_titled_cards(world):
     assert "10/01/2031 08:30" in sections["การเดินทาง"]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_detail_adds_cards_for_the_assigned_car_and_the_form_details(world):
     reservation = world.reservation(
         status="active",
@@ -405,6 +454,7 @@ def audit(action, **fields):
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_audit_log_is_a_timeline_with_one_entry_per_action(world):
     reservation = world.reservation(
         audit_logs=[
@@ -635,3 +685,51 @@ def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
         assert "badge-solid" in line, name
     css = (templates.parent.parent / "static/css/setup.css").read_text()
     assert ".vehicle-badges .badge:not(.role-badge, .module-badge, .badge-solid)" in css
+
+
+# ---- เตือนรถมินิบัสตอนเลือกประเภทรถ ----------------------------------------------
+
+HOLIDAY_ALERT = "//*[@data-role='holiday-vehicle-alert']"
+
+
+def test_domestic_form_has_a_hidden_holiday_vehicle_alert_tied_to_the_vehicle_kind(world):
+    doc = world.page(world.staff, "/requests/new", type="domestic")
+
+    (alert,) = doc.xpath(HOLIDAY_ALERT)
+    assert alert.get("hidden") is not None  # ยังไม่ได้เลือกมินิบัส
+    assert alert.get("role") == "alert"
+    assert "รถมินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์" in words(alert)
+    assert "ระบบไม่ได้ตรวจวันให้" not in words(alert)
+    assert "กรุณาตรวจสอบวันเดินทางกับวันหยุดจริงก่อนยื่นคำขอ" in words(alert)
+    assert alert.get("data-for") == "vehicle_kind"
+    assert alert.get("data-vehicles").split(",") == ["มินิบัส"]
+
+
+def test_editing_a_minibus_request_shows_the_holiday_vehicle_alert_right_away(world):
+    reservation = world.reservation(
+        current_step=0,
+        details=models.car_reservations.DomesticDetails(
+            vehicle_kind="มินิบัส", vehicle_count=1, district="หาดใหญ่", province="สงขลา"
+        ),
+        pickup_place="หน้าตึก",
+        pickup_time="08:00",
+        passenger_number=3,
+    )
+    doc = world.page(world.staff, f"/requests/{reservation.id}/edit")
+
+    (alert,) = doc.xpath(HOLIDAY_ALERT)
+    assert alert.get("hidden") is None
+
+
+@pytest.mark.parametrize("request_type", ["abroad", "welfare", "airport"])
+def test_other_request_types_have_no_holiday_vehicle_alert(world, request_type):
+    doc = world.page(world.staff, "/requests/new", type=request_type)
+
+    assert doc.xpath(HOLIDAY_ALERT) == []
+
+
+def test_the_dispatchers_urgent_form_has_no_holiday_vehicle_alert(world):
+    # คำขอเร่งด่วนของผู้จัดรถไม่ถูกจำกัดรถมินิบัส
+    doc = world.page(world.dispatcher, "/requests/urgent")
+
+    assert doc.xpath(HOLIDAY_ALERT) == []

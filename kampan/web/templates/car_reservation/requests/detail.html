@@ -46,15 +46,15 @@
 <div class="card bg-base-100 border border-base-300 shadow-sm" data-role="request-summary">
   <div class="card-body gap-2">
     <div class="flex flex-wrap items-center gap-2">
-      {{ status_badge.render(reservation) }}
+      {% if shows_progress %}{{ status_badge.render(reservation) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
       {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
-      {% if reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
+      {% if shows_assignment and reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
       {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
       {% if off_campus %}{{ status_badge.off_campus() }}{% endif %}
-      {% if reservation.status == 'pending' %}
+      {% if shows_progress and reservation.status == 'pending' %}
       <span class="font-medium">รอ{{ current_step_label }}</span>
       {% endif %}
-      {% if reservation.status == 'cancel_requested' %}
+      {% if shows_progress and reservation.status == 'cancel_requested' %}
       <span class="font-medium">ขอยกเลิก — รอผู้จัดรถรับทราบ</span>
       {% endif %}
     </div>
@@ -85,7 +85,7 @@
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">
     <h2 class="card-title text-lg">สถานะการอนุมัติ</h2>
-    {{ ApprovalSteps(steps) }}
+    {% if shows_progress %}{{ ApprovalSteps(steps) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
   </div>
 </div>
 
@@ -107,13 +107,20 @@
   {% call Item('เวลารับ') %}{{ reservation.pickup_time }}{% endcall %}
 {% endcall %}
 
+{% if shows_progress and assignment_reveal_date and reservation.assignments %}
+{% call InfoCard('รถและพนักงานขับรถ', icon='ph-car') %}
+  <div class="md:col-span-2 text-base-content/70" data-role="assignment-hidden">
+    ผู้จัดรถจัดรถให้แล้ว ระบบจะแสดงรถและพนักงานขับรถตั้งแต่วันที่ {{ assignment_reveal_date | format_thai_date }} ({{ assignment_reveal_business_days }} วันทำการก่อนเดินทาง)
+  </div>
+{% endcall %}
+{% endif %}
 {% if assignment_cards %}
 {% for card in assignment_cards %}
 {% set assignment = card.assignment %}
 {% include '/car_reservation/requests/_assignment.html' %}
 {% endfor %}
 {% endif %}
-{% if reservation.extra_travelers %}
+{% if reservation.extra_travelers and shows_assignment %}
 {% call InfoCard('ผู้ร่วมเดินทาง', icon='ph-users') %}
   {% call Item('ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด', role='extra-travelers', wide=True) %}{{ reservation.extra_travelers }}{% endcall %}
 {% endcall %}
@@ -133,7 +140,7 @@
     {# DaisyUI 5.7: timeline-snap-icon ทับ timeline-compact ทำให้ไอคอนไปอยู่กลางและการ์ดชิดขวา: บังคับคอลัมน์ซ้ายเป็น 0 ให้ชิดซ้าย #}
     <style>[data-role="audit-log"].timeline-vertical > li { --timeline-col-start: 0px; }</style>
     <ul class="timeline timeline-vertical timeline-snap-icon timeline-compact" data-role="audit-log">
-      {% for log in reservation.audit_logs %}
+      {% for log in audit_logs %}
       <li>
         {% if not loop.first %}<hr class="bg-base-300" />{% endif %}
         <div class="timeline-middle text-primary"><i class="ph ph-check-circle text-xl"></i></div>
@@ -432,11 +439,14 @@
     <div class="flex items-center justify-between gap-2">
       <h3 class="flex items-center gap-2 text-lg font-bold">ตัวอย่างใบขอใช้รถ (PDF)</h3>
       <div class="flex items-center gap-1">
-        <a class="btn btn-sm btn-ghost btn-circle tooltip tooltip-left" data-tip="ดาวน์โหลด PDF" aria-label="ดาวน์โหลด PDF"
-           data-role="paper-download"
-           href="{{ url_for('car_reservation.requests.paper', request_id=reservation.id, organization_id=organization.id, download=1) }}">
-          <i class="ph ph-download-simple"></i>
-        </a>
+        <form method="post" data-role="paper-download-form"
+              action="{{ paper_urls[0] if paper_urls | length > 1 else url_for('car_reservation.requests.paper', request_id=reservation.id, organization_id=organization.id) }}">
+          {{ post_form.csrf_token }}
+          <button type="submit" class="btn btn-sm btn-ghost btn-circle tooltip tooltip-left" data-tip="ดาวน์โหลด PDF" aria-label="ดาวน์โหลด PDF"
+                  data-role="paper-download">
+            <i class="ph ph-download-simple"></i>
+          </button>
+        </form>
         <form method="dialog"><button class="btn btn-sm btn-ghost btn-circle" aria-label="ปิด"><i class="ph ph-x"></i></button></form>
       </div>
     </div>
@@ -537,7 +547,7 @@
 
     // เลือกใบของรถอีกคัน: โหลดเฉพาะใบที่กดดู และให้ปุ่มดาวน์โหลดตามใบที่เปิดอยู่
     const tabs = modal.querySelectorAll('[data-role="paper-assignment"]');
-    const downloadLink = $('[data-role="paper-download"]');
+    const downloadForm = $('[data-role="paper-download-form"]');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         tabs.forEach((other) => {
@@ -546,7 +556,7 @@
         });
         const src = tab.dataset.src;
         modal.dataset.src = src;
-        downloadLink.href = src + (src.includes('?') ? '&' : '?') + 'download=1';
+        downloadForm.action = src;
         pdf = null;
         canvases = [];
         pagesEl.replaceChildren();

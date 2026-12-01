@@ -426,15 +426,10 @@ def test_the_range_label_and_day_columns_follow_start_and_days(world):
     assert 'data-role="now-line"' not in page
 
 
-def test_holidays_and_weekends_are_flagged_in_the_header(world):
-    models.CarHoliday(
-        organization=world.org, date=datetime.date(2031, 1, 13), name="วันครู <i>"
-    ).save()
-
+def test_weekends_are_flagged_in_the_header(world):
     page = world.text({"start": "2031-01-10", "days": "7"})
 
     assert page.count("is-weekend") >= 4  # เสาร์-อาทิตย์ทั้งหัวและพื้นหลัง
-    assert 'title="วันครู &lt;i&gt;"' in page
 
 
 @pytest.mark.parametrize(

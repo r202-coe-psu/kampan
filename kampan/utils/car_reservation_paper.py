@@ -130,12 +130,15 @@ def _trip_report_context(assignment):
     return context
 
 
-def build_context(reservation, assignment=None):
+def build_context(reservation, assignment=None, hide_assignment=False):
     """ข้อมูลที่เติมลงใบขอ: รถ พขร. และรายงานปิดงานมาจาก assignment ที่ระบุ ที่เหลือมาจากคำขอ
 
     ไม่ระบุ assignment = ชุดแรก (คำขอที่ยังไม่จัดรถไม่มีชุด ช่องรถและ พขร. ว่าง)
+    hide_assignment = ผู้ขอที่ยังไม่ถึงวันเห็นรถ: ช่องรถ พขร. และผู้ร่วมเดินทางว่างเหมือนยังไม่จัดรถ
     """
-    if assignment is None:
+    if hide_assignment:
+        assignment = None
+    elif assignment is None:
         assignment = reservation.first_assignment
     car = assignment.car if assignment else None
     driver = assignment.driver if assignment else None
@@ -157,7 +160,7 @@ def build_context(reservation, assignment=None):
         "car_type_other": car_type if car_type not in AIRPORT_CAR_TYPES else "",
         "car_type_is_other": "other" if car_type not in (*AIRPORT_CAR_TYPES, "") else "",
         "driver_name": _user_name(driver),
-        "extra_travelers": reservation.extra_travelers,
+        "extra_travelers": "" if hide_assignment else reservation.extra_travelers,
         "created": thai_date(reservation.created_date),
         **_date_parts("created", reservation.created_date),
         "dep_time": reservation.departure_datetime.strftime("%H:%M"),
@@ -313,7 +316,7 @@ def _draw_overlay(layout, context, signers, page_width, page_height):
     return PdfReader(buffer).pages[0]
 
 
-def render_pdf(reservation, assignment=None):
+def render_pdf(reservation, assignment=None, hide_assignment=False):
     """PDF ของแบบฟอร์มตามประเภทใบขอ พร้อมข้อมูลคำขอ ชื่อ/ตำแหน่ง/วันที่และลายเซ็นของขั้นที่อนุมัติแล้ว
 
     หนึ่งใบต่อชุด (รถ + พขร.) ไม่ระบุ assignment = ชุดแรก
@@ -323,7 +326,7 @@ def render_pdf(reservation, assignment=None):
     page = PdfReader(str(PAPERS_DIR / layout.filename)).pages[0]
     overlay = _draw_overlay(
         layout,
-        build_context(reservation, assignment),
+        build_context(reservation, assignment, hide_assignment),
         approved_signers(reservation),
         float(page.mediabox.width),
         float(page.mediabox.height),

@@ -101,9 +101,12 @@ def asks_extra_travelers(app):
         app.request_type == "domestic" and app.province_scope == "out_of_province"
     )
 
-HOLIDAY_ONLY_VEHICLES = ("เก๋ง", "มินิบัส")
-HOLIDAY_ONLY_VEHICLE_ERROR = (
-    "รถเก๋ง/มินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์"
+# มินิบัสให้บริการเฉพาะวันหยุด (รถเก๋งจองได้ทุกวัน ตัดสินใจ 2569-12-01)
+# ระบบไม่ตรวจวันให้ เพราะวันหยุดเปลี่ยนทุกปี: ฟอร์มแค่เตือนตอนเลือก ผู้ขอตรวจวันเองก่อนยื่น
+HOLIDAY_ONLY_VEHICLES = ("มินิบัส",)
+HOLIDAY_ONLY_VEHICLE_NOTICE = (
+    "รถมินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์ "
+    "กรุณาตรวจสอบวันเดินทางกับวันหยุดจริงก่อนยื่นคำขอ"
 )
 
 
@@ -157,26 +160,17 @@ def min_business_days(request_type):
     return MIN_BUSINESS_DAYS.get(request_type, DEFAULT_MIN_BUSINESS_DAYS)
 
 
-def is_short_notice(organization, request_type, departure_date, today=None):
+def is_short_notice(request_type, departure_date, today=None):
     today = today or datetime.date.today()
-    lead = utils.business_days.business_days_between(
-        organization, today, departure_date
-    )
+    lead = utils.business_days.business_days_between(today, departure_date)
     return lead < min_business_days(request_type)
 
 
-def earliest_regular_departure(organization, request_type, today=None):
+def earliest_regular_departure(request_type, today=None):
     """วันออกเดินทางวันแรกที่ไม่นับว่ากระชั้นชิด (ก่อนหน้านี้ต้องยืนยันเป็นคำขอเร่งด่วน)"""
     return utils.business_days.nth_business_day_after(
-        organization, today or datetime.date.today(), min_business_days(request_type)
+        today or datetime.date.today(), min_business_days(request_type)
     )
-
-
-def vehicle_allowed_for_trip(organization, vehicle_kind, first_day, last_day):
-    """รถเก๋ง/มินิบัสใช้ได้เฉพาะเมื่อทุกวันของการเดินทางเป็นวันเสาร์-อาทิตย์หรือวันหยุด"""
-    if vehicle_kind not in HOLIDAY_ONLY_VEHICLES:
-        return True
-    return utils.business_days.all_days_off(organization, first_day, last_day)
 
 
 def route_for(request_type, province_scope):
@@ -320,6 +314,16 @@ def _log(app, action, actor, step_key="", comment="", changes=()):
     app.audit_logs.append(_new_log(action, actor, step_key, comment, changes))
 
 
+def log_document_issued(app, user, comment):
+    """บันทึกลงประวัติว่าใครออกเอกสารอะไร แบบ atomic ($push) ไม่ save ทั้งเอกสาร
+
+    ใช้จากเส้นทางดาวน์โหลด (GET/POST) ที่ไม่ควรเขียนทับการแก้ไขของคนอื่นที่เกิดพร้อมกัน
+    """
+    models.CarReservation.objects(id=app.id).update_one(
+        push__audit_logs=_new_log("document_issued", user, comment=comment)
+    )
+
+
 def signature_snapshot(user):
     """bytes ของลายเซ็นปัจจุบันของ user (ไม่มีลายเซ็นคืน None)"""
     if user is None or not user.signature:
@@ -385,6 +389,221 @@ TIMELINE_ROLES = ("dispatcher", "admin")
 def can_view_timeline(organization, user):
     """เปิดหน้าตารางรถได้เมื่อเป็นสมาชิก active ของ org และถือ role ผู้จัดรถหรือ admin ขององค์กร"""
     return any(has_role(organization, user, role) for role in TIMELINE_ROLES)
+
+
+# ผู้ขอเห็นรถและ พขร. ที่จัดให้เมื่อเหลือไม่เกินกี่วันทำการก่อนวันออกเดินทาง
+ASSIGNMENT_REVEAL_BUSINESS_DAYS = 3
+# ฝ่ายจัดรถและผู้อนุมัติของกองเห็นรถและ พขร. ทันที (หัวหน้าฝ่ายของผู้ขอรอเหมือนผู้ขอ)
+FLEET_ROLES = ("admin", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
+# ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
+ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
+ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
+# สถานะที่ซ่อนความคืบหน้าจากผู้ขอจนถึงวันเปิดเผย (ปฏิเสธ/ยกเลิก/เสร็จแล้วเห็นเสมอ)
+HIDDEN_PROGRESS_STATUSES = ("pending", "active", "cancel_requested")
+# คำขอที่จบแล้ว: ไม่มีวันเปิดเผยให้รอ ผู้ขอเห็นรถที่จัดไว้ได้เลย
+FINISHED_STATUSES = ("completed", "cancelled", "denied")
+
+
+def assignment_reveal_date(app: "models.CarReservation") -> datetime.date:
+    """วันแรกที่เหลือไม่เกิน ASSIGNMENT_REVEAL_BUSINESS_DAYS วันทำการถึงวันออกเดินทาง (นับแบบ business_days_between)"""
+    day, counted = app.departure_datetime.date(), 0
+    while True:
+        if utils.business_days.is_business_day(day):
+            counted += 1
+            if counted > ASSIGNMENT_REVEAL_BUSINESS_DAYS:
+                return day
+        day -= datetime.timedelta(days=1)
+
+
+@dataclasses.dataclass(frozen=True)
+class ViewerRoles:
+    """role ของผู้ดูที่กฎการเห็นผลใช้ หน้าที่วนหลายคำขอโหลดครั้งเดียวด้วย viewer_roles แล้วส่งต่อ"""
+
+    fleet_staff: bool = False
+    head_division_ids: frozenset = frozenset()
+
+
+def viewer_roles(organization: "models.Organization", user: "models.User | None") -> ViewerRoles:
+    """role ของ user ใน org ด้วย query เดียว: ผู้จัดรถ/ผู้อนุมัติของกอง และฝ่ายที่เป็นหัวหน้า"""
+    if user is None:
+        return ViewerRoles()
+    fleet_staff = "admin" in user.roles
+    head_division_ids = set()
+    for member in (
+        models.OrganizationUserRole.objects(organization=organization, user=user, status="active")
+        .no_dereference()
+        .only("roles", "division")
+    ):
+        fleet_staff = fleet_staff or any(role in FLEET_ROLES for role in member.roles)
+        if "head" in member.roles and member.division is not None:
+            head_division_ids.add(_ref_id(member.division))
+    return ViewerRoles(fleet_staff, frozenset(head_division_ids))
+
+
+def _is_assigned_driver(app: "models.CarReservation", user: "models.User") -> bool:
+    # เทียบด้วย id: ใช้ได้ทั้งเอกสารปกติและเอกสารที่โหลดแบบ no_dereference (driver เป็น DBRef)
+    return any(_ref_id(assignment.driver) == user.id for assignment in app.assignments)
+
+
+def assignment_hidden_from_requester(
+    app: "models.CarReservation", today: datetime.date | None = None
+) -> bool:
+    """จัดรถแล้วแต่ยังไม่ถึงวันที่ผู้ขอเห็นรถและ พขร.
+
+    เฉพาะคำขอที่ยังดำเนินการ: คำขอที่เสร็จสิ้น ยกเลิก หรือไม่อนุมัติแล้วไม่มีวันเปิดเผยให้รอ
+    """
+    if not app.assignments or app.status in FINISHED_STATUSES:
+        return False
+    return (today or datetime.date.today()) < assignment_reveal_date(app)
+
+
+def can_see_assignment(
+    app: "models.CarReservation",
+    user: "models.User | None",
+    today: datetime.date | None = None,
+    roles: ViewerRoles | None = None,
+) -> bool:
+    """user เห็นรถ/พขร./ผู้ร่วมเดินทางที่ผู้จัดรถจัดให้คำขอนี้ไหม
+
+    roles ส่งมาได้เมื่อโหลด viewer_roles ไว้แล้ว (หน้าที่วนหลายคำขอ เช่นปฏิทิน)
+    """
+    if user is None:
+        return False
+    if not assignment_hidden_from_requester(app, today):
+        return True
+    if _is_assigned_driver(app, user):
+        return True
+    return (roles or viewer_roles(app.organization, user)).fleet_staff
+
+
+def can_see_progress(
+    app: "models.CarReservation",
+    user: "models.User | None",
+    today: datetime.date | None = None,
+    roles: ViewerRoles | None = None,
+) -> bool:
+    """user เห็นความคืบหน้า (สถานะ) ของคำขอนี้ไหม
+
+    ผู้ขอและสมาชิกอื่นไม่เห็นขณะคำขอยังดำเนินการและเหลือเกิน 3 วันทำการก่อนออกเดินทาง
+    ผู้จัดรถ พขร. ของงาน และหัวหน้าฝ่ายของผู้ขอ (อนุมัติขั้นแรก) เห็นทันที
+    roles ส่งมาได้เมื่อโหลด viewer_roles ไว้แล้ว
+    """
+    if user is None:
+        return False
+    if app.status not in HIDDEN_PROGRESS_STATUSES:
+        return True
+    if (today or datetime.date.today()) >= assignment_reveal_date(app):
+        return True
+    if _is_assigned_driver(app, user):
+        return True
+    roles = roles or viewer_roles(app.organization, user)
+    return roles.fleet_staff or (
+        app.division is not None and _ref_id(app.division) in roles.head_division_ids
+    )
+
+
+# ฟิลด์ที่กฎการเห็นผลและใบขอที่ออกได้ของแถวในรายการคำขอใช้ (โหลดแบบ only + no_dereference ทั้งรายการ)
+REQUEST_ROW_FIELDS = (
+    "status",
+    "request_type",
+    "departure_datetime",
+    "division",
+    "creator",
+    "organization",
+    "assignments",
+)
+
+
+def hidden_progress_ids(
+    organization: "models.Organization",
+    user: "models.User",
+    roles: ViewerRoles,
+    today: datetime.date | None = None,
+) -> set:
+    """id คำขอของ user ที่ user ยังไม่เห็นความคืบหน้า (ทุกคำขอ ไม่ใช่เฉพาะหน้าที่แสดง)
+
+    ซ่อนได้เฉพาะคำขอที่ยังดำเนินการและยังไม่ถึงวันเดินทาง จึงโหลดแค่ชุดนั้นแบบเฉพาะฟิลด์และไม่ dereference
+    """
+    today = today or datetime.date.today()
+    candidates = (
+        models.CarReservation.objects(
+            organization=organization,
+            creator=user,
+            status__in=HIDDEN_PROGRESS_STATUSES,
+            departure_datetime__gte=datetime.datetime.combine(today, datetime.time()),
+        )
+        .only(*REQUEST_ROW_FIELDS)
+        .no_dereference()
+    )
+    return {app.id for app in candidates if not can_see_progress(app, user, today, roles=roles)}
+
+
+def car_plates(cars) -> dict:
+    """{id รถ: ทะเบียน} ของ reference รถ (DBRef หรือเอกสาร) ด้วย query เดียว"""
+    ids = {_ref_id(car) for car in cars if car is not None}
+    if not ids:
+        return {}
+    return {car.id: car.license_plate for car in models.Car.objects(id__in=list(ids)).only("license_plate")}
+
+
+@dataclasses.dataclass(frozen=True)
+class PaperToIssue:
+    """ใบขอใช้รถหนึ่งใบที่ผู้ดูออกได้: assignment_id None = ใบของคำขอที่มีรถคันเดียว (หรือยังไม่จัดรถ)"""
+
+    label: str
+    assignment_id: object = None
+
+
+def papers_to_issue(apps, user: "models.User", roles: ViewerRoles) -> dict:
+    """{id คำขอ: [PaperToIssue]} เฉพาะคำขอที่ user ออกใบขอได้ (can_print_paper) หนึ่งใบต่อคัน
+
+    apps โหลดแบบ no_dereference ได้ ทะเบียนรถหาด้วย query เดียวเฉพาะคำขอหลายคันที่ user เห็นรถแล้ว
+    """
+    printable = [app for app in apps if can_print_paper(app, user, roles=roles)]
+    labelled = {
+        app.id
+        for app in printable
+        if len(app.assignments) > 1 and can_see_assignment(app, user, roles=roles)
+    }
+    plates = car_plates(
+        assignment.car for app in printable if app.id in labelled for assignment in app.assignments
+    )
+    papers = {}
+    for app in printable:
+        if len(app.assignments) <= 1:
+            papers[app.id] = [PaperToIssue("ใบขอใช้รถ (PDF)")]
+            continue
+        papers[app.id] = [
+            PaperToIssue(
+                f"ใบขอใช้รถ คันที่ {index}"
+                + (f" ({plates[_ref_id(a.car)]})" if app.id in labelled and _ref_id(a.car) in plates else ""),
+                a.assignment_id,
+            )
+            for index, a in enumerate(app.assignments, start=1)
+        ]
+    return papers
+
+
+def audit_logs_without_assignment(app):
+    """ประวัติสำหรับผู้ที่ยังไม่เห็นรถ: รายการจัดรถยังอยู่ แต่ไม่มีข้อความและข้อมูลรถ/พขร."""
+    logs = []
+    for log in app.audit_logs:
+        if (log.step_key == "dispatcher" and log.action == "approved") or log.action in ASSIGNMENT_LOG_ACTIONS:
+            log = models.car_reservations.ReservationAuditLog(
+                action=log.action,
+                actor=log.actor,
+                created_date=log.created_date,
+                step_key=log.step_key,
+                step_label=log.step_label,
+                comment="",
+                changes=[
+                    change
+                    for change in log.changes
+                    if not change.field.startswith(ASSIGNMENT_CHANGE_PREFIXES)
+                ],
+            )
+        logs.append(log)
+    return logs
 
 
 def can_create_insert(organization, user):
@@ -552,12 +771,20 @@ def can_act(app, user):
     return has_role(app.organization, user, key)
 
 
-def can_print_paper(app, user):
-    """พิมพ์ใบขอใช้รถได้: ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org"""
-    if user is None:
+def can_print_paper(
+    app: "models.CarReservation", user: "models.User | None", roles: ViewerRoles | None = None
+) -> bool:
+    """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
+    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
+
+    คำขอที่อนุมัติแล้วแต่ผู้ดูยังไม่เห็นผล (can_see_progress) ยังออกไม่ได้ เพราะใบขอบอกว่าอนุมัติแล้ว
+    """
+    if user is None or app.status not in ("active", "completed"):
+        return False
+    if app.status == "active" and not can_see_progress(app, user, roles=roles):
         return False
     return (
-        user == app.creator
+        _ref_id(app.creator) == user.id
         or is_approver(app.organization, user)
         or has_role(app.organization, user, "admin")
     )
@@ -848,7 +1075,7 @@ def driver_workload(
     หารถด้วย query เดียวต่อการเรียก ไม่ query ต่องาน
     ot_hours = ผลรวมชั่วโมงทำงาน (worked_hours) ของงานที่ผู้จัดรถติ๊ก OT เป็นค่าประมาณ:
     OT คือเครื่องหมายที่ผู้จัดรถติ๊กต่อชุด ไม่ได้คำนวณจากเวลานอกเวลาราชการ จึงนับทั้งงานเป็นชั่วโมง OT
-    off_day_jobs = งานที่วันออกเดินทางเป็นเสาร์/อาทิตย์ หรือตรงกับวันหยุดของ org (CarHoliday)
+    off_day_jobs = งานที่วันออกเดินทางเป็นเสาร์/อาทิตย์
     overnight_jobs = งานที่วันกลับ (เวลาปิดงานจริง ไม่มีใช้เวลากลับตามใบขอ) เป็นวันที่หลังวันออกเดินทาง
     """
     rows = {
@@ -870,13 +1097,6 @@ def driver_workload(
         filters["assignments__car__in"] = cars
     if request_type:
         filters["request_type"] = request_type
-    # วันหยุดของ org ในช่วงเดียวกัน query ครั้งเดียว ไม่ query ต่องาน
-    holidays = {
-        holiday.date
-        for holiday in models.CarHoliday.objects(
-            organization=organization, date__gte=since.date(), date__lte=counted_until.date()
-        )
-    }
     jobs = models.CarReservation.objects(
         organization=organization,
         assignments__driver__in=drivers,
@@ -896,7 +1116,7 @@ def driver_workload(
         row.hours += hours
         row.km += job.distance_km or 0
         departed = job.departure_datetime.date()
-        if departed.weekday() >= 5 or departed in holidays:
+        if not utils.business_days.is_business_day(departed):
             row.off_day_jobs += 1
         returned = job.completed_at or job.return_datetime
         if returned is not None and returned.date() > departed:

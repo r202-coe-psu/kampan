@@ -57,7 +57,7 @@ def test_request_detail_has_a_preview_button_and_modal_pointing_at_the_paper_pdf
     org, user = world
     reservation = models.CarReservation(
         organization=org, creator=user, request_type="domestic",
-        request_reason="ทดสอบ", status="pending",
+        request_reason="ทดสอบ", status="completed",
     ).save()
     with app.test_client() as client:
         login_as(client, user)

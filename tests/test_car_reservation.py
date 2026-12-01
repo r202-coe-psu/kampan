@@ -211,6 +211,7 @@ def step_data(world, key):
     return {"comment": ""}
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_requester_submits_domestic_request_and_it_waits_for_supervisor(world):
     car_application = world.submit_domestic_request()
 
@@ -597,6 +598,7 @@ def test_a_project_file_that_is_not_really_a_pdf_downloads_as_an_attachment(worl
     "request_type, province_scope",
     [("domestic", "out_of_province"), ("abroad", "in_province")],
 )
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_records_extra_travelers_for_out_of_province_domestic_and_abroad(
     world, request_type, province_scope
 ):
@@ -750,41 +752,29 @@ def trip_on(data, first_day, last_day):
     return data
 
 
-SEDAN_WEEKDAY_ERROR = "รถเก๋ง/มินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์"
-
-
-@pytest.mark.parametrize("vehicle_kind", ["เก๋ง", "มินิบัส"])
-def test_sedan_or_minibus_is_refused_when_the_trip_includes_a_weekday(
-    world, vehicle_kind
-):
-    saturday = upcoming(5)
-    data = trip_on(
-        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=2)
-    )
-    data["vehicle_kind"] = vehicle_kind
-
-    response = post_new(world, data)
-
-    assert response.status_code == 200
-    assert SEDAN_WEEKDAY_ERROR in response.get_data(as_text=True)
-    assert models.CarReservation.objects(creator=world.requester).count() == 0
-
-
-def test_sedan_is_accepted_on_a_weekend_trip(world):
-    saturday = upcoming(5)
-    data = trip_on(
-        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=1)
-    )
-    data["vehicle_kind"] = "เก๋ง"
+def test_minibus_on_a_weekday_is_accepted_and_left_to_the_requester_to_check(world):
+    # วันหยุดเปลี่ยนทุกปี ระบบจึงไม่ตรวจวันให้ ผู้ขอตรวจเองตามข้อความเตือนในฟอร์ม
+    monday = upcoming(0)
+    data = trip_on(world.request_data("domestic"), monday, monday + datetime.timedelta(days=1))
+    data["vehicle_kind"] = "มินิบัส"
 
     assert post_new(world, data).status_code == 302
 
 
-def test_sedan_is_accepted_when_the_weekday_of_the_trip_is_an_org_holiday(world):
-    monday = upcoming(0)
-    models.CarHoliday(organization=world.org, date=monday, name="วันหยุดพิเศษ").save()
-    data = trip_on(world.request_data("domestic"), monday, monday)
+def test_minibus_is_accepted_on_a_weekend_trip(world):
+    saturday = upcoming(5)
+    data = trip_on(
+        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=1)
+    )
     data["vehicle_kind"] = "มินิบัส"
+
+    assert post_new(world, data).status_code == 302
+
+
+def test_sedan_is_accepted_on_a_weekday_trip(world):
+    monday = upcoming(0)
+    data = trip_on(world.request_data("domestic"), monday, monday + datetime.timedelta(days=1))
+    data["vehicle_kind"] = "เก๋ง"
 
     assert post_new(world, data).status_code == 302
 
@@ -795,6 +785,7 @@ def test_submitting_stores_the_requesters_division_on_the_request(world):
     assert car_application.division == world.division
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_supervisor_approval_moves_request_to_dispatcher(world):
     car_application = world.submit_domestic_request()
 
@@ -872,6 +863,7 @@ def test_submission_is_refused_when_the_division_has_no_head(world, create_user)
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_member_who_is_not_the_current_approver_cannot_approve(world):
     car_application = world.submit_domestic_request()
 
@@ -936,6 +928,7 @@ ROUTE_CASES = [
 
 
 @pytest.mark.parametrize("request_type, province_scope, expected_route", ROUTE_CASES)
+@pytest.mark.usefixtures("progress_revealed")
 def test_each_request_type_walks_its_own_route_to_active(
     world, request_type, province_scope, expected_route
 ):
@@ -967,6 +960,7 @@ def test_each_request_type_walks_its_own_route_to_active(
     assert 'data-status="active"' in page.get_data(as_text=True)
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_second_member_with_the_same_role_can_approve_and_audit_log_names_them(
     world, create_user, assign_user_to_org
 ):
@@ -1199,7 +1193,7 @@ def test_new_request_form_knows_the_first_regular_departure_date_to_warn_before_
 
     doc = lxml_html.fromstring(html)
     (form,) = doc.xpath('//form[@id="reservation-form"]')
-    expected = flow.earliest_regular_departure(world.org, "abroad")
+    expected = flow.earliest_regular_departure("abroad")
     assert form.get("data-regular-from") == expected.isoformat()
     (dialog,) = form.xpath('.//dialog[@data-role="short-notice"]')
     assert dialog.get("open") is None
@@ -1459,6 +1453,7 @@ def test_dispatcher_step_logs_overtime_and_extra_travelers_when_set(world):
     assert changes["ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด"] == ("-", "นายสมชาย")
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_assigns_car_and_driver_then_everyone_sees_them_on_the_detail(world):
     car_application = request_at_dispatcher(world)
 
@@ -1477,6 +1472,7 @@ def test_dispatcher_assigns_car_and_driver_then_everyone_sees_them_on_the_detail
     assert "Driver One" in html
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_ticks_overtime_at_the_dispatcher_step_and_the_detail_shows_it(
     world,
 ):
@@ -1896,6 +1892,8 @@ def test_bookings_that_do_not_overlap_or_are_not_live_do_not_block_assignment(
     assert car_application.cars == [world.car]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
+@pytest.mark.usefixtures("progress_revealed")
 def test_assignment_is_recorded_in_the_audit_log_with_plate_and_driver(world):
     car_application = request_at_dispatcher(world)
 
@@ -2132,6 +2130,7 @@ def test_overtime_is_locked_once_the_request_is_fully_approved(world, status):
     assert car_application.has_overtime is False
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_cancelling_after_a_car_is_assigned_asks_the_dispatcher_to_acknowledge(world):
     car_application = request_with_car_assigned(world)
 
@@ -2314,6 +2313,7 @@ def test_acknowledge_button_shows_only_to_the_dispatcher_while_cancel_is_request
 @pytest.mark.parametrize(
     "status, tone", [("cancel_requested", "badge-warning"), ("cancelled", "badge-ghost")]
 )
+@pytest.mark.usefixtures("progress_revealed")
 def test_status_badge_shows_cancel_states_in_their_own_tone(world, status, tone):
     car_application = world.submit_domestic_request()
     car_application.status = status
@@ -2373,6 +2373,8 @@ def test_supervisor_approval_notifies_every_member_with_the_dispatcher_role(
     assert sorted(recipients) == sorted([world.dispatcher.email, delegate.email])
 
 
+@pytest.mark.usefixtures("assignments_revealed")
+@pytest.mark.usefixtures("progress_revealed")
 def test_final_approval_tells_the_requester_and_the_driver_the_request_is_active(
     world, mock_redis_queue
 ):
@@ -2604,6 +2606,7 @@ def test_cancelling_after_assignment_notifies_the_dispatcher_to_acknowledge(
     assert recipients == [world.dispatcher.email]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_direct_cancel_notifies_the_requester_and_confirmed_cancel_adds_the_driver(
     world, mock_redis_queue
 ):

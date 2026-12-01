@@ -135,6 +135,7 @@ def test_a_single_car_request_has_one_slot_and_no_reduce_reason_field(fleet):
     assert not doc.xpath("//textarea[@name='reduce_reason']")
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_assigns_two_cars_and_the_detail_shows_both_cards(fleet):
     reservation = request_at_dispatcher_for(fleet, 2)
 
@@ -223,6 +224,7 @@ def test_the_same_car_or_driver_twice_is_refused_with_a_flash(fleet, slots, mess
     assert message in html
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_dispatcher_reduces_the_car_count_with_a_reason_and_the_requester_is_told(
     fleet, mock_redis_queue
 ):
@@ -379,6 +381,7 @@ def test_urgent_form_caps_the_vehicle_count_at_the_slots_it_shows(fleet):
     assert models.CarReservation.objects(organization=fleet.org).count() == 0
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_insert_job_tells_its_driver_in_the_app_and_by_email(insert_world, mock_redis_queue):
     response = post_insert(insert_world)
 
@@ -498,6 +501,7 @@ def closed_two_car_trip(world, closed_second=True):
     return reservation.save()
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_close_confirmation_cards_exist_only_for_closed_assignments(fleet):
     reservation = closed_two_car_trip(fleet, closed_second=False)
 
@@ -735,6 +739,7 @@ def test_pdf_modal_has_one_button_per_assignment_and_a_single_url_for_one_car(fl
     # ชุดเดียวใช้ URL ใบเดียว (ไม่มีปุ่มเลือก)
     one = request_at_dispatcher_for(fleet, 1)
     dispatch(fleet, one, dispatch_data(fleet.car3, fleet.driver3))
+    one.update(set__status="completed")  # ใบขอออกได้เฉพาะคำขอที่ completed
     one.reload()
     one_doc = lxml_html.fromstring(detail_html(fleet, one))
     (modal,) = one_doc.xpath("//dialog[@id='paper-preview-modal']")

@@ -72,6 +72,10 @@ def _drivers_of(reservation):
     return drivers
 
 
+# เหตุการณ์ที่บอกผลของคำขอที่ยังดำเนินการอยู่ ต้องไม่ถึงผู้ขอก่อนที่เขาจะเห็นความคืบหน้า
+PROGRESS_REVEALING_EVENTS = ("active", "vehicle_count_reduced")
+
+
 def people_for(reservation, event):
     """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (ใช้ทั้งอีเมลและแจ้งเตือนในระบบ)
 
@@ -101,6 +105,11 @@ def people_for(reservation, event):
         people = [reservation.creator]
     else:
         people = []
+    if event in PROGRESS_REVEALING_EVENTS and not car_reservation_flow.can_see_progress(
+        reservation, reservation.creator
+    ):
+        # ผู้ขอยังไม่เห็นความคืบหน้า: เหตุการณ์ที่เปิดเผยผลไม่ถึงผู้ขอ (และผู้ติดต่อ เพราะ recipients_for ตามผู้ขอ)
+        people = [person for person in people if person != reservation.creator]
     return people
 
 
@@ -140,24 +149,50 @@ def notify(reservation, event, actor=None):
     if not recipients:
         return None
     host_url = email_utils.get_host_url(current_app.config)
-    try:
-        # ส่งค่าตัวแปร ณ ตอนเกิดเหตุการณ์ไปด้วย อีเมลจึงไม่เล่าสถานะที่เปลี่ยนไปแล้วตอน worker ทำงาน
-        return redis_rq.redis_queue.queue.enqueue(
-            send_car_reservation_email,
-            args=(
-                str(reservation.id),
-                event,
-                recipients,
-                host_url,
-                template_variables(reservation, host_url),
-            ),
-            timeout=600,
-            job_timeout=600,
-        )
-    except Exception:
-        # การกระทำบันทึกไปแล้ว: คิวอีเมลล่มต้องไม่กลายเป็น 500 ที่ทำให้ผู้ใช้กดซ้ำ
-        logger.exception("cannot enqueue car reservation email %s for %s", event, reservation.id)
-        return None
+    job = None
+    for emails, variables in email_batches(
+        reservation, recipients, template_variables(reservation, host_url)
+    ):
+        try:
+            # ส่งค่าตัวแปร ณ ตอนเกิดเหตุการณ์ไปด้วย อีเมลจึงไม่เล่าสถานะที่เปลี่ยนไปแล้วตอน worker ทำงาน
+            job = redis_rq.redis_queue.queue.enqueue(
+                send_car_reservation_email,
+                args=(str(reservation.id), event, emails, host_url, variables),
+                timeout=600,
+                job_timeout=600,
+            )
+        except Exception:
+            # การกระทำบันทึกไปแล้ว: คิวอีเมลล่มต้องไม่กลายเป็น 500 ที่ทำให้ผู้ใช้กดซ้ำ
+            logger.exception("cannot enqueue car reservation email %s for %s", event, reservation.id)
+    return job
+
+
+def email_batches(reservation, recipients, variables):
+    """[(อีเมลผู้รับ, ตัวแปร)] ของเหตุการณ์หนึ่ง
+
+    ก่อนถึงวันที่ผู้ขอเห็นรถ (car_reservation_flow.assignment_reveal_date) ผู้ขอและผู้ติดต่อได้อีเมลที่ไม่มีทะเบียนรถ
+    และชื่อ พขร. แต่บอกวันที่จะเห็นแทน ส่วนผู้รับอื่น (พขร. ฝ่ายจัดรถ) ได้ข้อมูลครบ
+    """
+    if not car_reservation_flow.assignment_hidden_from_requester(reservation):
+        return [(recipients, variables)]
+    waiting = []
+    creator = reservation.creator
+    if creator is not None and not car_reservation_flow.can_see_assignment(reservation, creator):
+        waiting.append(creator.email)
+    waiting.append(reservation.contact_email)
+    waiting = [email for email in recipients if email in waiting]
+    if not waiting:
+        return [(recipients, variables)]
+    masked = {
+        **variables,
+        "car_plate": "",
+        "driver_name": "",
+        "assignment_reveal_date": template_filters.format_thai_date(
+            car_reservation_flow.assignment_reveal_date(reservation)
+        ),
+    }
+    others = [email for email in recipients if email not in waiting]
+    return [(waiting, masked)] + ([(others, variables)] if others else [])
 
 
 # หัวข้อแจ้งเตือนในระบบของแต่ละเหตุการณ์
@@ -296,6 +331,8 @@ def template_variables(reservation, host_url):
         ),
         "feedback_url": feedback_links[0]["url"] if feedback_links else "",
         "feedback_links": feedback_links,
+        # วันที่ผู้ขอจะเห็นรถและ พขร. ในระบบ: มีค่าเฉพาะอีเมลถึงผู้ขอก่อนวันนั้น (ดู email_batches)
+        "assignment_reveal_date": "",
     }
 
 

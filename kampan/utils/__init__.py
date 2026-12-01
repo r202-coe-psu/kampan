@@ -27,5 +27,6 @@ from . import car_reservation_paper
 from . import car_reservation_email
 from . import campus_network
 from . import car_reservation_finance
+from . import car_reservation_finance_docx
 from . import uploaded_files
 from . import thailand_location

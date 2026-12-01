@@ -15,10 +15,12 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from flask_mongoengine import Pagination
 from markupsafe import Markup, escape
 
 from kampan import models, utils
 from kampan.web import acl, forms
+from kampan.web.views.car_reservation import feedback as feedback_view
 from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("requests", __name__, url_prefix="/requests")
@@ -77,6 +79,10 @@ def get_request_or_404(request_id):
     return reservation
 
 
+# จำนวนคำขอต่อหน้าใน "คำขอของฉัน"
+REQUESTS_PER_PAGE = 30
+
+
 @module.route("/")
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def index():
@@ -90,14 +96,77 @@ def index():
     reservations = models.CarReservation.objects(
         organization=g.organization, creator=user, **filters.query
     ).order_by("-created_date")
+    roles = flow.viewer_roles(g.organization, user)
+    hidden_ids = flow.hidden_progress_ids(g.organization, user, roles)
+    # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
+    # ตัดก่อนแบ่งหน้า จำนวนรวมและจำนวนหน้าจึงไม่นับคำขอที่ซ่อน
+    if filters.status in flow.HIDDEN_PROGRESS_STATUSES and hidden_ids:
+        reservations = reservations.filter(id__nin=list(hidden_ids))
+    pagination = Pagination(
+        reservations, page=request.args.get("page", default=1, type=int), per_page=REQUESTS_PER_PAGE
+    )
+    # เมนูออกเอกสารของแถวในหน้านี้ใช้สำเนาที่โหลดเฉพาะฟิลด์และไม่ dereference: ไม่ query รถ/พขร./ฝ่ายทีละแถว
+    rows = [
+        reservation
+        for reservation in models.CarReservation.objects(
+            organization=g.organization,
+            id__in=[reservation.id for reservation in pagination.items],
+        )
+        .only(*flow.REQUEST_ROW_FIELDS)
+        .no_dereference()
+        if reservation.id not in hidden_ids
+    ]
+    papers = flow.papers_to_issue(rows, user, roles)
+    can_issue_finance = finance.can_issue(g.organization, user)
+    issue_menus = {
+        reservation.id: items
+        for reservation in rows
+        if (items := issue_menu_items(reservation, papers.get(reservation.id, []), can_issue_finance))
+    }
     return render_template(
         "/car_reservation/requests/index.html",
         organization=g.organization,
-        reservations=reservations,
+        reservations=pagination.items,
+        pagination=pagination,
+        total=pagination.total,
+        hidden_progress_ids=hidden_ids,
+        issue_menus=issue_menus,
+        feedback_urls=feedback_view.requester_feedback_urls(rows, user, g.organization),
+        post_form=forms.post_action.PostActionForm(),
         filters=filters,
         request_types=models.car_reservations.RESERVATION_TYPES,
         statuses=models.car_reservations.RESERVATION_STATUS,
     )
+
+
+def issue_menu_items(reservation, papers, can_issue_finance):
+    """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน" (ว่าง = ไม่แสดงเมนู)
+
+    papers = ใบขอใช้รถที่ผู้ดูออกได้ (flow.papers_to_issue) ดาวน์โหลดด้วย POST ที่ action
+    เอกสารเบิกเป็นลิงก์ไปหน้าฟอร์มกรอกเงิน (เฉพาะผู้ที่ออกใบขอได้และมีสิทธิ์ออกใบเบิก)
+    """
+    if not papers:
+        return []
+    common = {"request_id": reservation.id, "organization_id": g.organization.id}
+    items = [
+        {
+            "role": "issue-paper",
+            "label": paper.label,
+            "action": url_for("car_reservation.requests.paper", assignment_id=paper.assignment_id, **common),
+        }
+        for paper in papers
+    ]
+    if can_issue_finance:
+        items += [
+            {
+                "role": "issue-finance",
+                "doc": doc,
+                "label": label,
+                "href": url_for("car_reservation.requests.finance_document", doc=doc, **common),
+            }
+            for doc, label in finance.documents_for_reservation(reservation)
+        ]
+    return items
 
 
 class RequestFilters:
@@ -194,10 +263,10 @@ def inbox():
 DEPARTURE_IN_THE_PAST = "วันออกเดินทางต้องไม่ย้อนหลัง"
 
 
-def validate_submission(form, organization, request_type, urgent_by_dispatcher=False):
-    """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด วันกลับ รถวันหยุด ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
+def validate_submission(form, request_type, urgent_by_dispatcher=False):
+    """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด วันกลับ ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
 
-    urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎรถวันหยุดและขอกะทันหัน (ที่เหลือยังตรวจ)
+    urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎขอกะทันหัน (ที่เหลือยังตรวจ)
 
     คืน (ผ่านหรือไม่, จำนวนวันทำการขั้นต่ำที่ต้องยืนยันเร่งด่วน (None ถ้าไม่ต้อง), เป็นคำขอเร่งด่วนหรือไม่)
     """
@@ -217,25 +286,12 @@ def validate_submission(form, organization, request_type, urgent_by_dispatcher=F
     ) < datetime.datetime.combine(form.departure_date.data, form.departure_time.data):
         form.return_date.errors.append("วันกลับต้องไม่ก่อนวันออกเดินทาง")
         submitted = False
-    if (
-        submitted
-        and not urgent_by_dispatcher
-        and request_type == "domestic"
-        and not flow.vehicle_allowed_for_trip(
-            organization,
-            form.vehicle_kind.data,
-            form.departure_date.data,
-            form.return_date.data,
-        )
-    ):
-        form.vehicle_kind.errors.append(flow.HOLIDAY_ONLY_VEHICLE_ERROR)
-        submitted = False
     short_notice_days = None
     is_urgent = False
     if (
         submitted
         and not urgent_by_dispatcher
-        and flow.is_short_notice(organization, request_type, form.departure_date.data)
+        and flow.is_short_notice(request_type, form.departure_date.data)
     ):
         if form.confirm_urgent.data:
             is_urgent = True
@@ -245,11 +301,11 @@ def validate_submission(form, organization, request_type, urgent_by_dispatcher=F
     return submitted, short_notice_days, is_urgent
 
 
-def short_notice_context(organization, request_type):
+def short_notice_context(request_type):
     """ให้หน้าฟอร์มเตือนวันเดินทางกระชั้นชิดได้ก่อนส่ง (ไฟล์แนบจึงไม่หายไปกับการส่งรอบแรก)"""
     return {
         "min_business_days": flow.min_business_days(request_type),
-        "regular_from": flow.earliest_regular_departure(organization, request_type),
+        "regular_from": flow.earliest_regular_departure(request_type),
     }
 
 
@@ -277,7 +333,7 @@ def create():
         form.contact_email.data = user.email
 
     submitted, short_notice_days, is_urgent = validate_submission(
-        form, organization, request_type
+        form, request_type
     )
     if submitted and not flow.has_division_head(organization, division):
         flash("ฝ่ายของคุณยังไม่มีหัวหน้าฝ่าย กรุณาติดต่อผู้ดูแลระบบ", "error")
@@ -315,7 +371,7 @@ def create():
         organization=organization,
         form=form,
         short_notice_days=short_notice_days,
-        **short_notice_context(organization, request_type),
+        **short_notice_context(request_type),
         request_type=request_type,
         request_type_label=dict(models.car_reservations.RESERVATION_TYPES)[
             request_type
@@ -446,7 +502,7 @@ def create_urgent():
     )
 
     submitted, _, _ = validate_submission(
-        form, organization, request_type, urgent_by_dispatcher=True
+        form, request_type, urgent_by_dispatcher=True
     )
     chosen, half_filled = forms.car_reservation.chosen_assignments(form)
     if submitted and (half_filled or len(chosen) != form.vehicle_count.data):
@@ -667,6 +723,17 @@ def render_detail(reservation, approve_error=None):
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []
     form.step.data = reservation.current_step
+    roles = flow.viewer_roles(g.organization, user)
+    shows_assignment = flow.can_see_assignment(reservation, user, roles=roles)
+    shows_progress = flow.can_see_progress(reservation, user, roles=roles)
+    audit_logs = (
+        reservation.audit_logs
+        if shows_assignment
+        else flow.audit_logs_without_assignment(reservation)
+    )
+    if not shows_progress:
+        # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
+        audit_logs = [log for log in audit_logs if log.actor == user]
     return render_template(
         "/car_reservation/requests/detail.html",
         organization=g.organization,
@@ -675,12 +742,19 @@ def render_detail(reservation, approve_error=None):
         current_step_label=flow.step_label(current_key) if current_key else "",
         can_act=flow.can_act(reservation, user),
         asks_extra_travelers=flow.asks_extra_travelers(reservation),
-        can_print_paper=flow.can_print_paper(reservation, user),
+        can_print_paper=flow.can_print_paper(reservation, user, roles=roles),
+        post_form=forms.post_action.PostActionForm(),
         can_edit=flow.can_edit(reservation, user),
         can_cancel=flow.can_cancel(reservation, user),
         can_confirm_cancel=flow.can_confirm_cancel(reservation, user),
         cancel_form=forms.car_reservation.CancelRequestForm(),
-        assignment_cards=assignment_cards(reservation, user),
+        assignment_cards=assignment_cards(reservation, user) if shows_assignment else [],
+        shows_assignment=shows_assignment,
+        assignment_reveal_date=None
+        if shows_assignment
+        else flow.assignment_reveal_date(reservation),
+        shows_progress=shows_progress,
+        audit_logs=audit_logs,
         required_vehicle_count=required_count,
         requested_vehicle_kind=requested_kind_of(reservation),
         off_campus=any(a.closed_off_campus for a in reservation.assignments),
@@ -715,7 +789,7 @@ def edit(request_id):
         form.prefill(reservation)
 
     submitted, short_notice_days, is_urgent = validate_submission(
-        form, organization, request_type
+        form, request_type
     )
     if submitted:
         before = form.describe(reservation)
@@ -753,7 +827,7 @@ def edit(request_id):
         organization=organization,
         form=form,
         short_notice_days=short_notice_days,
-        **short_notice_context(organization, request_type),
+        **short_notice_context(request_type),
         request_type=request_type,
         request_type_label=dict(models.car_reservations.RESERVATION_TYPES)[
             request_type
@@ -796,28 +870,42 @@ def mileage_photo(request_id, assignment_id, side):
     )
 
 
-@module.route("/<request_id>/paper", defaults={"assignment_id": None})
-@module.route("/<request_id>/paper/<assignment_id>")
+@module.route("/<request_id>/paper", defaults={"assignment_id": None}, methods=["GET", "POST"])
+@module.route("/<request_id>/paper/<assignment_id>", methods=["GET", "POST"])
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def paper(request_id, assignment_id):
-    """ใบขอใช้รถ (PDF) ตามแบบฟอร์มทางการของประเภทใบขอ หนึ่งใบต่อชุด (ไม่ระบุชุด = ชุดแรก)"""
+    """ใบขอใช้รถ (PDF) ตามแบบฟอร์มทางการของประเภทใบขอ หนึ่งใบต่อชุด (ไม่ระบุชุด = ชุดแรก)
+
+    GET = ตัวอย่างในหน้า (inline) · POST = ปุ่มดาวน์โหลด (ไฟล์แนบ) ซึ่งลงประวัติว่าใครออกเอกสาร จึงต้องมี CSRF
+    """
     reservation = get_request_or_404(request_id)
-    if not flow.can_print_paper(reservation, current_user._get_current_object()):
+    user = current_user._get_current_object()
+    if not flow.can_print_paper(reservation, user):
         abort(403)
+    downloading = request.method == "POST"
+    if downloading and not forms.post_action.PostActionForm().validate_on_submit():
+        abort(400)
+    hide_assignment = not flow.can_see_assignment(reservation, user)
     if assignment_id is None:
         assignment = reservation.first_assignment
     else:
         assignment = get_assignment_or_404(reservation, assignment_id)
-    pdf = utils.car_reservation_paper.render_pdf(reservation, assignment)
+    pdf = utils.car_reservation_paper.render_pdf(
+        reservation, assignment, hide_assignment=hide_assignment
+    )
     filename = pdf_filename(PAPER_FILE_LABELS[reservation.request_type], reservation)
     if len(reservation.assignments) > 1 and assignment is not None:
         # หนึ่งใบต่อชุด: ชื่อไฟล์บอกลำดับชุด (คำขอคันเดียวใช้ชื่อเดิม)
         filename = filename.removesuffix(".pdf") + f"_{reservation.assignments.index(assignment) + 1}.pdf"
+    if downloading:
+        comment = "ใบขอใช้รถ (PDF)"
+        if len(reservation.assignments) > 1 and assignment is not None:
+            comment += f" คันที่ {reservation.assignments.index(assignment) + 1}"
+        flow.log_document_issued(reservation, user, comment)
     return send_file(
         io.BytesIO(pdf),
         mimetype="application/pdf",
-        # ปุ่มดาวน์โหลดส่ง download=1 ส่วนตัวอย่างในหน้าเปิดแบบ inline
-        as_attachment=request.args.get("download") == "1",
+        as_attachment=downloading,
         download_name=filename,
     )
 
@@ -1080,6 +1168,9 @@ def close_confirmation(request_id, assignment_id):
     return redirect_to_detail
 
 
+DOCX_MIMETYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
 def finance_filename(reservation, doc):
     return pdf_filename(FINANCE_FILE_LABELS[doc], reservation)
 
@@ -1098,8 +1189,25 @@ def finance_document(request_id, doc):
         saved = finance.save_document(
             reservation, doc, form, current_user._get_current_object()
         )
-        if request.form.get("action") != "save":
+        action = request.form.get("action")
+        user = current_user._get_current_object()
+        if action == "download_docx":
+            data = finance.FinanceData.from_form(form)
+            docx = utils.car_reservation_finance_docx.render(doc, reservation, data)
+            flow.log_document_issued(
+                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (Word)"
+            )
+            return send_file(
+                io.BytesIO(docx),
+                mimetype=DOCX_MIMETYPE,
+                as_attachment=True,
+                download_name=finance_filename(reservation, doc).removesuffix(".pdf") + ".docx",
+            )
+        if action != "save":
             pdf = finance.render(doc, reservation, finance.FinanceData.from_form(form))
+            flow.log_document_issued(
+                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (PDF)"
+            )
             return send_file(
                 io.BytesIO(pdf),
                 mimetype="application/pdf",
