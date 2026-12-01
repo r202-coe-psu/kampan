@@ -3,11 +3,11 @@
 import datetime
 
 
-def is_business_day(day):
+def is_business_day(day: datetime.date) -> bool:
     return day.weekday() < 5
 
 
-def business_days_between(start_date, end_date):
+def business_days_between(start_date: datetime.date, end_date: datetime.date) -> int:
     """จำนวนวันทำการหลัง start_date ถึง end_date (นับ end_date)"""
     count = 0
     day = start_date + datetime.timedelta(days=1)
@@ -18,7 +18,7 @@ def business_days_between(start_date, end_date):
     return count
 
 
-def nth_business_day_after(start_date, n):
+def nth_business_day_after(start_date: datetime.date, n: int) -> datetime.date:
     """วันทำการที่ n หลัง start_date (business_days_between(start, วันนั้น) == n ครั้งแรก)"""
     if n <= 0:
         return start_date

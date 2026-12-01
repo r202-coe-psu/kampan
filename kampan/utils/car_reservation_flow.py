@@ -402,7 +402,7 @@ ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers
 HIDDEN_PROGRESS_STATUSES = ("pending", "active", "cancel_requested")
 
 
-def assignment_reveal_date(app):
+def assignment_reveal_date(app: "models.CarReservation") -> datetime.date:
     """วันแรกที่เหลือไม่เกิน ASSIGNMENT_REVEAL_BUSINESS_DAYS วันทำการถึงวันออกเดินทาง (นับแบบ business_days_between)"""
     day, counted = app.departure_datetime.date(), 0
     while True:
@@ -413,7 +413,7 @@ def assignment_reveal_date(app):
         day -= datetime.timedelta(days=1)
 
 
-def is_fleet_staff(organization, user):
+def is_fleet_staff(organization: "models.Organization", user: "models.User | None") -> bool:
     if user is None:
         return False
     return "admin" in user.roles or (
@@ -424,14 +424,21 @@ def is_fleet_staff(organization, user):
     )
 
 
-def assignment_hidden_from_requester(app, today=None):
+def assignment_hidden_from_requester(
+    app: "models.CarReservation", today: datetime.date | None = None
+) -> bool:
     """จัดรถแล้วแต่ยังไม่ถึงวันที่ผู้ขอเห็นรถและ พขร."""
     if not app.assignments or app.status == "completed":
         return False
     return (today or datetime.date.today()) < assignment_reveal_date(app)
 
 
-def can_see_assignment(app, user, today=None, fleet_staff=None):
+def can_see_assignment(
+    app: "models.CarReservation",
+    user: "models.User | None",
+    today: datetime.date | None = None,
+    fleet_staff: bool | None = None,
+) -> bool:
     """user เห็นรถ/พขร./ผู้ร่วมเดินทางที่ผู้จัดรถจัดให้คำขอนี้ไหม
 
     fleet_staff ส่งมาได้เมื่อตรวจ is_fleet_staff ไว้แล้ว (หน้าที่วนหลายคำขอ เช่นปฏิทิน)
@@ -447,7 +454,12 @@ def can_see_assignment(app, user, today=None, fleet_staff=None):
     return fleet_staff
 
 
-def can_see_progress(app, user, today=None, fleet_staff=None):
+def can_see_progress(
+    app: "models.CarReservation",
+    user: "models.User | None",
+    today: datetime.date | None = None,
+    fleet_staff: bool | None = None,
+) -> bool:
     """user เห็นความคืบหน้า (สถานะ) ของคำขอนี้ไหม
 
     ผู้ขอและสมาชิกอื่นไม่เห็นขณะคำขอยังดำเนินการและเหลือเกิน 3 วันทำการก่อนออกเดินทาง
@@ -656,7 +668,9 @@ def can_act(app, user):
     return has_role(app.organization, user, key)
 
 
-def can_print_paper(app, user, fleet_staff=None):
+def can_print_paper(
+    app: "models.CarReservation", user: "models.User | None", fleet_staff: bool | None = None
+) -> bool:
     """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
     ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
 
