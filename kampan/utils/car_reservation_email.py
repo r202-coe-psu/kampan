@@ -10,6 +10,7 @@ from flask import current_app, has_app_context, has_request_context, url_for
 from flask_login import current_user
 from jinja2 import Environment, FileSystemLoader, TemplateError
 from jinja2.sandbox import SandboxedEnvironment
+from rq import Retry
 
 from kampan import models
 from kampan.web import redis_rq
@@ -99,23 +100,37 @@ def people_for(reservation, event):
         people = _drivers_of(reservation)
     elif event == "vehicle_count_reduced":
         people = [reservation.creator]
+    elif event == "edited":
+        people = _division_heads(reservation)
     else:
         people = []
     return people
 
 
-def recipients_for(reservation, event):
-    """อีเมลผู้รับของเหตุการณ์ (ไม่ซ้ำ ข้ามคนไม่มีอีเมล) เรียงตามลำดับที่พบ"""
+_REQUESTER_EVENTS = ("active", "denied", "cancelled", "completed", "vehicle_count_reduced")
+
+
+def recipients_for(reservation, event, actor=None):
+    """อีเมลผู้รับของเหตุการณ์ (ไม่ซ้ำ ข้ามคนไม่มีอีเมลและคนที่ทำ action เอง) เรียงตามลำดับที่พบ"""
     people = people_for(reservation, event)
-    emails = []
-    for person in people:
-        email = getattr(person, "email", None)
-        if email and email not in emails:
-            emails.append(email)
+    if event in _REQUESTER_EVENTS and car_reservation_flow.created_on_behalf(
+        reservation
+    ):
+        # ผู้จัดรถที่สร้างแทนไม่ใช่ผู้ใช้รถ: ฝั่งผู้ขอส่งหาผู้ติดต่อเท่านั้น
+        people = [person for person in people if person != reservation.creator]
+        requester_told = True
+    else:
+        requester_told = reservation.creator in people
+
+    actor_email = getattr(actor, "email", None)
+    candidates = [getattr(person, "email", None) for person in people]
     # ผู้ติดต่อรับแจ้งสถานะได้รับทุกอีเมลที่ส่งถึงผู้ขอ
-    if reservation.creator in people and reservation.contact_email:
-        if reservation.contact_email not in emails:
-            emails.append(reservation.contact_email)
+    if requester_told:
+        candidates.append(reservation.contact_email)
+    emails = []
+    for email in candidates:
+        if email and email != actor_email and email not in emails:
+            emails.append(email)
     return emails
 
 
@@ -127,37 +142,51 @@ def settle_stuck_completion(reservation):
     if not car_reservation_flow.complete_if_all_closed(reservation):
         return False
     try:
-        notify(reservation, "completed")
+        notify(reservation, "completed", actor=SYSTEM)
     except Exception:
         logger.exception("completed notification failed for reservation %s", reservation.id)
     return True
 
 
-def notify(reservation, event, actor=None):
-    notify_in_app(reservation, event, actor)
+# ระบบทำเอง (เช่นซ่อมคำขอที่ค้างตอนมีคนเปิดหน้า): ผู้ที่เปิดหน้าไม่ใช่คนทำ action
+SYSTEM = object()
 
-    recipients = recipients_for(reservation, event)
-    if not recipients:
+
+def _current_actor(actor):
+    if actor is SYSTEM:
         return None
+    if actor is None and has_request_context() and current_user.is_authenticated:
+        return current_user._get_current_object()
+    return actor
+
+
+def notify(reservation, event, actor=None):
+    actor = _current_actor(actor)
+    _notify_in_app(reservation, event, actor)
+
+    recipients = recipients_for(reservation, event, actor)
+    if not recipients:
+        return []
     host_url = email_utils.get_host_url(current_app.config)
+    # ส่งค่าตัวแปร ณ ตอนเกิดเหตุการณ์ไปด้วย อีเมลจึงไม่เล่าสถานะที่เปลี่ยนไปแล้วตอน worker ทำงาน
+    variables = template_variables(reservation, host_url)
+    jobs = []
     try:
-        # ส่งค่าตัวแปร ณ ตอนเกิดเหตุการณ์ไปด้วย อีเมลจึงไม่เล่าสถานะที่เปลี่ยนไปแล้วตอน worker ทำงาน
-        return redis_rq.redis_queue.queue.enqueue(
-            send_car_reservation_email,
-            args=(
-                str(reservation.id),
-                event,
-                recipients,
-                host_url,
-                template_variables(reservation, host_url),
-            ),
-            timeout=600,
-            job_timeout=600,
-        )
+        # หนึ่ง job ต่อผู้รับ: retry แล้วไม่ส่งซ้ำให้คนที่ได้ไปแล้ว
+        for recipient in recipients:
+            jobs.append(
+                redis_rq.redis_queue.queue.enqueue(
+                    send_car_reservation_email,
+                    args=(str(reservation.id), event, recipient, host_url, variables),
+                    retry=Retry(max=3, interval=RETRY_INTERVALS),
+                    timeout=600,
+                    job_timeout=600,
+                )
+            )
     except Exception:
         # การกระทำบันทึกไปแล้ว: คิวอีเมลล่มต้องไม่กลายเป็น 500 ที่ทำให้ผู้ใช้กดซ้ำ
         logger.exception("cannot enqueue car reservation email %s for %s", event, reservation.id)
-        return None
+    return jobs
 
 
 # หัวข้อแจ้งเตือนในระบบของแต่ละเหตุการณ์
@@ -172,6 +201,7 @@ IN_APP_TITLES = {
     "close_disputed": "ผู้ขอโต้แย้งการปิดงาน",
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
+    "edited": "คำขอใช้รถที่รออนุมัติถูกแก้ไข",
 }
 
 
@@ -191,8 +221,10 @@ OWN_ACTION_TITLES = {
 
 def notify_in_app(reservation, event, actor=None):
     """แจ้งเตือนในระบบอย่างเดียว (driver_assigned ไม่มีอีเมล)"""
-    if actor is None and has_request_context() and current_user.is_authenticated:
-        actor = current_user._get_current_object()
+    _notify_in_app(reservation, event, _current_actor(actor))
+
+
+def _notify_in_app(reservation, event, actor):
     common = dict(
         module="car_reservation",
         event=event,
@@ -211,6 +243,15 @@ def notify_in_app(reservation, event, actor=None):
         actor=actor,
         **common,
     )
+    if event == "approved" and not car_reservation_flow.created_on_behalf(reservation):
+        # ผ่านขั้นกลาง: status ยังไม่เปลี่ยน ผู้ขอจึงรู้ทาง in-app อย่างเดียว ไม่ส่งอีเมล
+        utils_notifications.send(
+            reservation.organization,
+            [reservation.creator],
+            title=f"คำขอใช้รถผ่านขั้น{reservation.step_approvals[-1].label}แล้ว",
+            actor=actor,
+            **{**common, "event": "step_passed"},
+        )
     if actor is not None and event in OWN_ACTION_TITLES:
         utils_notifications.record_own_action(
             reservation.organization, actor, title=OWN_ACTION_TITLES[event], **common
@@ -328,7 +369,14 @@ def _render_file(event, variables):
     return module.subject, str(module).strip()
 
 
-def send_car_reservation_email(request_id, event, recipients, host_url, variables=None):
+class EmailNotSent(Exception):
+    """SMTP ไม่รับอีเมล: ให้ job ล้มเพื่อให้ RQ retry"""
+
+
+RETRY_INTERVALS = [60, 300, 900]
+
+
+def send_car_reservation_email(request_id, event, recipient, host_url, variables=None):
     if event not in EVENTS:
         raise ValueError(f"unknown car reservation email event: {event}")
     reservation = models.CarReservation.objects(id=request_id).first()
@@ -344,12 +392,11 @@ def send_car_reservation_email(request_id, event, recipients, host_url, variable
     setting = current_app.config if has_app_context() else config.get_settings()
     smtp = email_utils.PSUSMTP(setting)
     if not smtp.login():
-        logger.warning("car reservation email cannot login to smtp")
-        return False
-    # PSUSMTP ส่งได้ทีละผู้รับ จึงส่งแยกฉบับต่อคน
-    for recipient in recipients:
-        smtp.send_email(
-            recipient, subject, body, html=True, app_name=APP_NAME
-        )
-    smtp.quit()
+        raise EmailNotSent(f"cannot login to smtp for {event} of {request_id}")
+    try:
+        sent = smtp.send_email(recipient, subject, body, html=True, app_name=APP_NAME)
+    finally:
+        smtp.quit()
+    if not sent:
+        raise EmailNotSent(f"smtp refused {event} of {request_id}")
     return True

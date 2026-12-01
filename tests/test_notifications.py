@@ -35,6 +35,17 @@ def test_own_actions_show_on_the_notifications_page_as_done_by_you(world):
     assert "โดยคุณ" in html
 
 
+def test_a_passed_step_shows_on_the_requesters_notifications_page_with_its_own_icon(world):
+    request_at_dispatcher(world)
+
+    html = world.client_for(world.requester).get(
+        f"{NOTI}?organization_id={world.org.id}"
+    ).get_data(as_text=True)
+
+    assert "คำขอใช้รถผ่านขั้นผู้บังคับบัญชาแล้ว" in html
+    assert 'class="ph ph-check text-xl"' in html
+
+
 def test_dispatcher_assigning_a_driver_notifies_the_driver_and_the_next_approver(world):
     car_application = request_at_dispatcher(world)
 

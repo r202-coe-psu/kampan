@@ -387,6 +387,11 @@ def can_view_timeline(organization, user):
     return any(has_role(organization, user, role) for role in TIMELINE_ROLES)
 
 
+def created_on_behalf(app):
+    """ผู้จัดรถสร้างแทนผู้ใช้รถจริง (เร่งด่วน/งานแทรก): ผู้ใช้รถคือผู้ติดต่อ ไม่ใช่ creator"""
+    return app.is_insert or app.route_snapshot == URGENT_ROUTE
+
+
 def can_create_insert(organization, user):
     """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มงานแทรกได้"""
     return has_role(organization, user, "dispatcher")

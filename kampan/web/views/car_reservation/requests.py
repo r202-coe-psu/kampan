@@ -739,6 +739,7 @@ def edit(request_id):
                 before, form.describe(reservation), form.change_labels()
             ),
         )
+        utils.car_reservation_email.notify_in_app(reservation, "edited")
         flash("แก้ไขคำขอใช้รถเรียบร้อยแล้ว", "success")
         return redirect(
             url_for(
