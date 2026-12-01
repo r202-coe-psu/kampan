@@ -163,7 +163,7 @@ def test_detail_hides_car_driver_and_travelers_from_the_requester_before_the_rev
     assert "กก 1234" not in page and "Driver Reveal" not in page
     assert "นายผู้ร่วม เดินทาง" not in page
     notice = doc.xpath('//*[@data-role="assignment-hidden"]')
-    assert notice and "07/01/2031" in notice[0].text_content()
+    assert notice and "7 ม.ค. 2574" in notice[0].text_content()
 
 
 @pytest.mark.usefixtures("progress_revealed")
