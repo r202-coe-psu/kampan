@@ -439,11 +439,14 @@
     <div class="flex items-center justify-between gap-2">
       <h3 class="flex items-center gap-2 text-lg font-bold">ตัวอย่างใบขอใช้รถ (PDF)</h3>
       <div class="flex items-center gap-1">
-        <a class="btn btn-sm btn-ghost btn-circle tooltip tooltip-left" data-tip="ดาวน์โหลด PDF" aria-label="ดาวน์โหลด PDF"
-           data-role="paper-download"
-           href="{{ url_for('car_reservation.requests.paper', request_id=reservation.id, organization_id=organization.id, download=1) }}">
-          <i class="ph ph-download-simple"></i>
-        </a>
+        <form method="post" data-role="paper-download-form"
+              action="{{ paper_urls[0] if paper_urls | length > 1 else url_for('car_reservation.requests.paper', request_id=reservation.id, organization_id=organization.id) }}">
+          {{ post_form.csrf_token }}
+          <button type="submit" class="btn btn-sm btn-ghost btn-circle tooltip tooltip-left" data-tip="ดาวน์โหลด PDF" aria-label="ดาวน์โหลด PDF"
+                  data-role="paper-download">
+            <i class="ph ph-download-simple"></i>
+          </button>
+        </form>
         <form method="dialog"><button class="btn btn-sm btn-ghost btn-circle" aria-label="ปิด"><i class="ph ph-x"></i></button></form>
       </div>
     </div>
@@ -544,7 +547,7 @@
 
     // เลือกใบของรถอีกคัน: โหลดเฉพาะใบที่กดดู และให้ปุ่มดาวน์โหลดตามใบที่เปิดอยู่
     const tabs = modal.querySelectorAll('[data-role="paper-assignment"]');
-    const downloadLink = $('[data-role="paper-download"]');
+    const downloadForm = $('[data-role="paper-download-form"]');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         tabs.forEach((other) => {
@@ -553,7 +556,7 @@
         });
         const src = tab.dataset.src;
         modal.dataset.src = src;
-        downloadLink.href = src + (src.includes('?') ? '&' : '?') + 'download=1';
+        downloadForm.action = src;
         pdf = null;
         canvases = [];
         pagesEl.replaceChildren();

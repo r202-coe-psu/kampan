@@ -462,6 +462,15 @@ def test_my_requests_page_does_not_query_per_request(world, finds, fields):
     assert finds_for(world, finds, world.staff, "/requests/", reservations=3, **fields) == one
 
 
+def test_my_requests_feedback_links_do_not_query_per_request(world, finds):
+    models.CarFeedbackTemplate(name="แบบประเมิน", organization=world.org, cars=[world.car]).save()
+    one = finds_for(world, finds, world.staff, "/requests/", reservations=1, status="completed")
+
+    assert finds_for(world, finds, world.staff, "/requests/", reservations=3, status="completed") == one
+    links = world.page(world.staff).xpath("//*[@data-role='feedback-link']/@href")
+    assert len(links) == 8 and all(f"/cars/{world.car.id}/" in link for link in links)
+
+
 def test_my_requests_status_filter_drops_hidden_requests_before_paging(world):
     from kampan.web.views.car_reservation import requests as requests_view
 
@@ -486,7 +495,7 @@ def test_my_requests_issue_menu_labels_each_car_with_its_plate_once_revealed(wor
         ],
     )
 
-    labels = [a.text_content().strip() for a in world.page(world.staff).xpath("//ul[contains(@id, 'issue-table-')]//a[@data-role='issue-paper']")]
+    labels = [a.text_content().strip() for a in world.page(world.staff).xpath("//ul[contains(@id, 'issue-table-')]//*[@data-role='issue-paper']")]
 
     assert labels == ["ใบขอใช้รถ คันที่ 1 (กก 1234)", "ใบขอใช้รถ คันที่ 2 (ขข 5678)"]
 

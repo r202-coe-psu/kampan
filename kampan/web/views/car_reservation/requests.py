@@ -20,6 +20,7 @@ from markupsafe import Markup, escape
 
 from kampan import models, utils
 from kampan.web import acl, forms
+from kampan.web.views.car_reservation import feedback as feedback_view
 from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("requests", __name__, url_prefix="/requests")
@@ -78,6 +79,10 @@ def get_request_or_404(request_id):
     return reservation
 
 
+# จำนวนคำขอต่อหน้าใน "คำขอของฉัน"
+REQUESTS_PER_PAGE = 30
+
+
 @module.route("/")
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def index():
@@ -92,7 +97,7 @@ def index():
         organization=g.organization, creator=user, **filters.query
     ).order_by("-created_date")
     roles = flow.viewer_roles(g.organization, user)
-    hidden_ids = hidden_progress_ids(g.organization, user, roles)
+    hidden_ids = flow.hidden_progress_ids(g.organization, user, roles)
     # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
     # ตัดก่อนแบ่งหน้า จำนวนรวมและจำนวนหน้าจึงไม่นับคำขอที่ซ่อน
     if filters.status in flow.HIDDEN_PROGRESS_STATUSES and hidden_ids:
@@ -101,30 +106,22 @@ def index():
         reservations, page=request.args.get("page", default=1, type=int), per_page=REQUESTS_PER_PAGE
     )
     # เมนูออกเอกสารของแถวในหน้านี้ใช้สำเนาที่โหลดเฉพาะฟิลด์และไม่ dereference: ไม่ query รถ/พขร./ฝ่ายทีละแถว
-    shown = [
+    rows = [
         reservation
         for reservation in models.CarReservation.objects(
-            id__in=[reservation.id for reservation in pagination.items]
+            organization=g.organization,
+            id__in=[reservation.id for reservation in pagination.items],
         )
-        .only(*ROW_RULE_FIELDS)
+        .only(*flow.REQUEST_ROW_FIELDS)
         .no_dereference()
         if reservation.id not in hidden_ids
     ]
+    papers = flow.papers_to_issue(rows, user, roles)
     can_issue_finance = finance.can_issue(g.organization, user)
-    plates = car_plates(
-        assignment.car
-        for reservation in shown
-        if len(reservation.assignments) > 1
-        for assignment in reservation.assignments
-    )
     issue_menus = {
         reservation.id: items
-        for reservation in shown
-        if (
-            items := issue_menu_items(
-                reservation, user, can_issue_finance, roles=roles, plates=plates
-            )
-        )
+        for reservation in rows
+        if (items := issue_menu_items(reservation, papers.get(reservation.id, []), can_issue_finance))
     }
     return render_template(
         "/car_reservation/requests/index.html",
@@ -134,109 +131,42 @@ def index():
         total=pagination.total,
         hidden_progress_ids=hidden_ids,
         issue_menus=issue_menus,
+        feedback_urls=feedback_view.requester_feedback_urls(rows, user, g.organization),
+        post_form=forms.post_action.PostActionForm(),
         filters=filters,
         request_types=models.car_reservations.RESERVATION_TYPES,
         statuses=models.car_reservations.RESERVATION_STATUS,
     )
 
 
-REQUESTS_PER_PAGE = 30
+def issue_menu_items(reservation, papers, can_issue_finance):
+    """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน" (ว่าง = ไม่แสดงเมนู)
 
-
-def hidden_progress_ids(organization, user, roles):
-    """id คำขอของ user ที่ user ยังไม่เห็นความคืบหน้า (ทุกหน้า ไม่ใช่เฉพาะหน้าที่แสดง)
-
-    ซ่อนได้เฉพาะคำขอที่ยังดำเนินการและยังไม่ถึงวันเดินทาง จึงโหลดแค่ชุดนั้นแบบเฉพาะฟิลด์และไม่ dereference
+    papers = ใบขอใช้รถที่ผู้ดูออกได้ (flow.papers_to_issue) ดาวน์โหลดด้วย POST ที่ action
+    เอกสารเบิกเป็นลิงก์ไปหน้าฟอร์มกรอกเงิน (เฉพาะผู้ที่ออกใบขอได้และมีสิทธิ์ออกใบเบิก)
     """
-    candidates = (
-        models.CarReservation.objects(
-            organization=organization,
-            creator=user,
-            status__in=flow.HIDDEN_PROGRESS_STATUSES,
-            departure_datetime__gte=datetime.datetime.combine(datetime.date.today(), datetime.time()),
-        )
-        .only(*ROW_RULE_FIELDS)
-        .no_dereference()
-    )
-    return {
-        reservation.id
-        for reservation in candidates
-        if not flow.can_see_progress(reservation, user, roles=roles)
-    }
-
-
-# ฟิลด์ที่กฎการเห็นผลและเมนูออกเอกสารของแถวใน "คำขอของฉัน" ใช้
-ROW_RULE_FIELDS = (
-    "status",
-    "request_type",
-    "departure_datetime",
-    "division",
-    "creator",
-    "organization",
-    "assignments",
-)
-
-
-def car_plates(cars):
-    """{id รถ: ทะเบียน} ของ reference รถ (DBRef หรือเอกสาร) ด้วย query เดียว"""
-    ids = {car.id for car in cars if car is not None}
-    if not ids:
-        return {}
-    return {car.id: car.license_plate for car in models.Car.objects(id__in=list(ids)).only("license_plate")}
-
-
-def issue_menu_items(reservation, user, can_issue_finance, roles=None, plates=None):
-    """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน": เฉพาะเอกสารที่ user ออกได้ (ว่าง = ไม่แสดงเมนู)
-
-    ใบขอใช้รถ (PDF) ดาวน์โหลดตรง (download=1) ส่วนเอกสารเบิกไปหน้าฟอร์มกรอกเงิน
-    can_issue_finance, roles (flow.viewer_roles) และ plates (car_plates) คำนวณครั้งเดียวต่อหน้า
-    reservation อาจเป็นเอกสารที่ไม่ dereference (รถเป็น DBRef) ทะเบียนจึงอ่านจาก plates
-    ป้ายใบขอรายคันไม่บอกทะเบียนจนกว่าผู้ดูจะเห็นรถ (can_see_assignment)
-    """
-    if not flow.can_print_paper(reservation, user, roles=roles):
+    if not papers:
         return []
-    shows_cars = flow.can_see_assignment(reservation, user, roles=roles)
-    if plates is None:
-        plates = car_plates(a.car for a in reservation.assignments)
     common = {"request_id": reservation.id, "organization_id": g.organization.id}
-    assignments = reservation.assignments
-    if len(assignments) > 1:
-        papers = [
-            {
-                "role": "issue-paper",
-                "label": f"ใบขอใช้รถ คันที่ {index}"
-                + (f" ({plates[a.car.id]})" if a.car and shows_cars and a.car.id in plates else ""),
-                "href": url_for(
-                    "car_reservation.requests.paper",
-                    assignment_id=a.assignment_id,
-                    download=1,
-                    **common,
-                ),
-            }
-            for index, a in enumerate(assignments, start=1)
-        ]
-    else:
-        papers = [
-            {
-                "role": "issue-paper",
-                "label": "ใบขอใช้รถ (PDF)",
-                "href": url_for("car_reservation.requests.paper", download=1, **common),
-            }
-        ]
-    documents = []
+    items = [
+        {
+            "role": "issue-paper",
+            "label": paper.label,
+            "action": url_for("car_reservation.requests.paper", assignment_id=paper.assignment_id, **common),
+        }
+        for paper in papers
+    ]
     if can_issue_finance:
-        documents = [
+        items += [
             {
                 "role": "issue-finance",
                 "doc": doc,
                 "label": label,
-                "href": url_for(
-                    "car_reservation.requests.finance_document", doc=doc, **common
-                ),
+                "href": url_for("car_reservation.requests.finance_document", doc=doc, **common),
             }
             for doc, label in finance.documents_for_reservation(reservation)
         ]
-    return papers + documents
+    return items
 
 
 class RequestFilters:
@@ -813,6 +743,7 @@ def render_detail(reservation, approve_error=None):
         can_act=flow.can_act(reservation, user),
         asks_extra_travelers=flow.asks_extra_travelers(reservation),
         can_print_paper=flow.can_print_paper(reservation, user, roles=roles),
+        post_form=forms.post_action.PostActionForm(),
         can_edit=flow.can_edit(reservation, user),
         can_cancel=flow.can_cancel(reservation, user),
         can_confirm_cancel=flow.can_confirm_cancel(reservation, user),
@@ -939,15 +870,21 @@ def mileage_photo(request_id, assignment_id, side):
     )
 
 
-@module.route("/<request_id>/paper", defaults={"assignment_id": None})
-@module.route("/<request_id>/paper/<assignment_id>")
+@module.route("/<request_id>/paper", defaults={"assignment_id": None}, methods=["GET", "POST"])
+@module.route("/<request_id>/paper/<assignment_id>", methods=["GET", "POST"])
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def paper(request_id, assignment_id):
-    """ใบขอใช้รถ (PDF) ตามแบบฟอร์มทางการของประเภทใบขอ หนึ่งใบต่อชุด (ไม่ระบุชุด = ชุดแรก)"""
+    """ใบขอใช้รถ (PDF) ตามแบบฟอร์มทางการของประเภทใบขอ หนึ่งใบต่อชุด (ไม่ระบุชุด = ชุดแรก)
+
+    GET = ตัวอย่างในหน้า (inline) · POST = ปุ่มดาวน์โหลด (ไฟล์แนบ) ซึ่งลงประวัติว่าใครออกเอกสาร จึงต้องมี CSRF
+    """
     reservation = get_request_or_404(request_id)
     user = current_user._get_current_object()
     if not flow.can_print_paper(reservation, user):
         abort(403)
+    downloading = request.method == "POST"
+    if downloading and not forms.post_action.PostActionForm().validate_on_submit():
+        abort(400)
     hide_assignment = not flow.can_see_assignment(reservation, user)
     if assignment_id is None:
         assignment = reservation.first_assignment
@@ -960,7 +897,6 @@ def paper(request_id, assignment_id):
     if len(reservation.assignments) > 1 and assignment is not None:
         # หนึ่งใบต่อชุด: ชื่อไฟล์บอกลำดับชุด (คำขอคันเดียวใช้ชื่อเดิม)
         filename = filename.removesuffix(".pdf") + f"_{reservation.assignments.index(assignment) + 1}.pdf"
-    downloading = request.args.get("download") == "1"
     if downloading:
         comment = "ใบขอใช้รถ (PDF)"
         if len(reservation.assignments) > 1 and assignment is not None:
@@ -969,7 +905,6 @@ def paper(request_id, assignment_id):
     return send_file(
         io.BytesIO(pdf),
         mimetype="application/pdf",
-        # ปุ่มดาวน์โหลดส่ง download=1 ส่วนตัวอย่างในหน้าเปิดแบบ inline
         as_attachment=downloading,
         download_name=filename,
     )

@@ -307,3 +307,16 @@ def test_active_email_is_one_job_within_three_business_days(world, mock_redis_qu
     jobs = email_jobs(mock_redis_queue, "active")
     assert len(jobs) == 1
     assert jobs[0][4]["car_plate"] == "กก 1234"
+
+
+@pytest.mark.parametrize("status", ["cancelled", "denied"])
+def test_finished_request_email_does_not_promise_a_reveal_date(world, mock_redis_queue, status):
+    # คำขอที่ยกเลิก/ไม่อนุมัติแล้วจะไม่มีวันเปิดเผย: อีเมลไม่บอกว่า "จัดให้แล้ว แสดงในระบบตั้งแต่วันที่ ..."
+    reservation = world.reservation(status=status)
+
+    with world.app.test_request_context():
+        utils.car_reservation_email.notify(reservation, status, actor=world.dispatcher)
+
+    jobs = email_jobs(mock_redis_queue, status)
+    assert len(jobs) == 1
+    assert jobs[0][4]["assignment_reveal_date"] == ""

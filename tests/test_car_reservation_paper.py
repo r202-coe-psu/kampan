@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from PIL import Image
+from lxml import html as lxml_html
 from PyPDF2 import PdfReader
 
 from kampan import models
@@ -236,9 +237,7 @@ def test_pdf_is_named_by_type_departure_date_and_short_id(world, request_type, l
 def test_download_button_asks_for_an_attachment(world):
     reservation = mark_completed(world.reservation("domestic"))
 
-    response = world.client_for(world.requester).get(
-        f"{BASE}/{reservation.id}/paper?organization_id={world.org.id}&download=1"
-    )
+    response = world.client_for(world.requester).post(paper_url(world, reservation))
 
     assert response.headers["Content-Disposition"].startswith("attachment;")
 
@@ -591,10 +590,14 @@ def test_a_stranger_is_still_refused_the_form_of_a_completed_request(world):
     assert response.status_code in (302, 403)
 
 
-def paper_url(world, reservation, assignment=None, download=True):
+def paper_url(world, reservation, assignment=None):
     suffix = f"/{assignment.assignment_id}" if assignment else ""
-    query = "&download=1" if download else ""
-    return f"{BASE}/{reservation.id}/paper{suffix}?organization_id={world.org.id}{query}"
+    return f"{BASE}/{reservation.id}/paper{suffix}?organization_id={world.org.id}"
+
+
+def download(world, user, reservation, assignment=None):
+    """ปุ่มดาวน์โหลด: POST (มี CSRF) ส่วน GET คือดูตัวอย่าง"""
+    return world.client_for(user).post(paper_url(world, reservation, assignment))
 
 
 def issued_logs(reservation):
@@ -605,7 +608,7 @@ def issued_logs(reservation):
 def test_downloading_the_form_records_who_issued_it_in_the_history(world):
     reservation = mark_completed(world.reservation("domestic"))
 
-    response = world.client_for(world.requester).get(paper_url(world, reservation))
+    response = download(world, world.requester, reservation)
 
     assert response.status_code == 200
     (log,) = issued_logs(reservation)
@@ -617,9 +620,35 @@ def test_downloading_the_form_records_who_issued_it_in_the_history(world):
 def test_previewing_the_form_does_not_touch_the_history(world):
     reservation = mark_completed(world.reservation("domestic"))
 
-    response = world.client_for(world.requester).get(paper_url(world, reservation, download=False))
+    response = world.client_for(world.requester).get(paper_url(world, reservation))
 
     assert response.status_code == 200
+    assert issued_logs(reservation) == []
+
+
+def test_a_get_with_the_old_download_flag_only_previews_and_leaves_no_history(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = world.client_for(world.requester).get(paper_url(world, reservation) + "&download=1")
+
+    assert response.headers["Content-Disposition"].startswith("inline;")
+    assert issued_logs(reservation) == []
+
+
+@pytest.fixture
+def csrf_enabled(app):
+    app.config["WTF_CSRF_ENABLED"] = True
+    yield
+    app.config["WTF_CSRF_ENABLED"] = False
+
+
+@pytest.mark.usefixtures("csrf_enabled")
+def test_a_download_without_a_csrf_token_is_refused_and_leaves_no_history(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = download(world, world.requester, reservation)
+
+    assert response.status_code == 400
     assert issued_logs(reservation) == []
 
 
@@ -627,8 +656,8 @@ def test_a_refused_download_leaves_no_history(world):
     unfinished = world.reservation("domestic", approved_steps=1)
     completed = mark_completed(world.reservation("domestic", approved_steps=1))
 
-    world.client_for(world.requester).get(paper_url(world, unfinished))
-    world.client_for(world.stranger).get(paper_url(world, completed))
+    download(world, world.requester, unfinished)
+    download(world, world.stranger, completed)
 
     assert issued_logs(unfinished) == []
     assert issued_logs(completed) == []
@@ -640,7 +669,7 @@ def test_downloading_one_cars_form_names_which_car_in_the_history(
     reservation = two_car_trip(world, create_car, create_user, assign_user_to_org)
     second = reservation.assignments[1]
 
-    world.client_for(world.requester).get(paper_url(world, reservation, second))
+    download(world, world.requester, reservation, second)
 
     (log,) = issued_logs(reservation)
     assert log.comment == "ใบขอใช้รถ (PDF) คันที่ 2"
@@ -649,7 +678,7 @@ def test_downloading_one_cars_form_names_which_car_in_the_history(
 def test_detail_page_history_shows_the_document_issue_and_who_issued_it(world):
     reservation = mark_completed(world.reservation("domestic"))
     client = world.client_for(world.requester)
-    client.get(paper_url(world, reservation))
+    client.post(paper_url(world, reservation))
 
     html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
 
@@ -657,3 +686,19 @@ def test_detail_page_history_shows_the_document_issue_and_who_issued_it(world):
     assert "ออกเอกสาร" in entry
     assert "สมชาย ใจดี" in entry
     assert "ใบขอใช้รถ (PDF)" in entry
+
+
+def test_detail_preview_downloads_through_a_post_form(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    html = world.client_for(world.requester).get(
+        f"{BASE}/{reservation.id}?organization_id={world.org.id}"
+    ).get_data(as_text=True)
+    doc = lxml_html.fromstring(html)
+
+    (button,) = doc.xpath("//dialog[@id='paper-preview-modal']//*[@data-role='paper-download']")
+    assert button.tag == "button" and button.get("type") == "submit"
+    (form,) = button.xpath("ancestor::form[1]")
+    assert form.get("method") == "post"
+    assert form.get("action") == paper_url(world, reservation)
+    assert "download=1" not in html

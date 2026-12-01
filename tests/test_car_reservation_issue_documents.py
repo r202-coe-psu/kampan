@@ -90,6 +90,14 @@ def items(control, role):
     return control.xpath(f".//*[@data-role='{role}']")
 
 
+def download_action(item):
+    """ใบขอใช้รถดาวน์โหลดด้วยปุ่ม submit ของฟอร์ม POST (ไม่ใช่ลิงก์ GET) ที่ปุ่มอ้างด้วย form=: คืน action ของฟอร์มนั้น"""
+    assert item.tag == "button" and item.get("type") == "submit"
+    (form,) = item.xpath(f"//form[@id='{item.get('form')}']")
+    assert form.get("method") == "post"
+    return form.get("action")
+
+
 def test_requester_without_finance_role_gets_only_the_paper_on_a_completed_request(world):
     world.reservation(world.requester)
     doc = world.page(world.requester)
@@ -97,8 +105,7 @@ def test_requester_without_finance_role_gets_only_the_paper_on_a_completed_reque
     for where in (ROW, CARD):
         (control,) = controls(doc, where)
         (paper,) = items(control, "issue-paper")
-        assert "/paper" in paper.get("href")
-        assert "download=1" in paper.get("href")
+        assert "/paper" in download_action(paper)
         assert items(control, "issue-finance") == []
 
 
@@ -156,9 +163,8 @@ def test_two_car_request_lists_one_paper_per_car_with_its_assignment_id(world):
             "ใบขอใช้รถ คันที่ 1 (กก 1234)",
             "ใบขอใช้รถ คันที่ 2 (ขข 5678)",
         ]
-        assert f"/paper/{first.assignment_id}" in papers[0].get("href")
-        assert f"/paper/{second.assignment_id}" in papers[1].get("href")
-        assert all("download=1" in p.get("href") for p in papers)
+        assert f"/paper/{first.assignment_id}" in download_action(papers[0])
+        assert f"/paper/{second.assignment_id}" in download_action(papers[1])
 
 
 def test_division_head_who_requested_two_cars_does_not_see_plates_before_the_reveal_date(

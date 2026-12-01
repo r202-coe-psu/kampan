@@ -400,6 +400,8 @@ ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
 ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
 # สถานะที่ซ่อนความคืบหน้าจากผู้ขอจนถึงวันเปิดเผย (ปฏิเสธ/ยกเลิก/เสร็จแล้วเห็นเสมอ)
 HIDDEN_PROGRESS_STATUSES = ("pending", "active", "cancel_requested")
+# คำขอที่จบแล้ว: ไม่มีวันเปิดเผยให้รอ ผู้ขอเห็นรถที่จัดไว้ได้เลย
+FINISHED_STATUSES = ("completed", "cancelled", "denied")
 
 
 def assignment_reveal_date(app: "models.CarReservation") -> datetime.date:
@@ -446,8 +448,11 @@ def _is_assigned_driver(app: "models.CarReservation", user: "models.User") -> bo
 def assignment_hidden_from_requester(
     app: "models.CarReservation", today: datetime.date | None = None
 ) -> bool:
-    """จัดรถแล้วแต่ยังไม่ถึงวันที่ผู้ขอเห็นรถและ พขร."""
-    if not app.assignments or app.status == "completed":
+    """จัดรถแล้วแต่ยังไม่ถึงวันที่ผู้ขอเห็นรถและ พขร.
+
+    เฉพาะคำขอที่ยังดำเนินการ: คำขอที่เสร็จสิ้น ยกเลิก หรือไม่อนุมัติแล้วไม่มีวันเปิดเผยให้รอ
+    """
+    if not app.assignments or app.status in FINISHED_STATUSES:
         return False
     return (today or datetime.date.today()) < assignment_reveal_date(app)
 
@@ -495,6 +500,88 @@ def can_see_progress(
     return roles.fleet_staff or (
         app.division is not None and _ref_id(app.division) in roles.head_division_ids
     )
+
+
+# ฟิลด์ที่กฎการเห็นผลและใบขอที่ออกได้ของแถวในรายการคำขอใช้ (โหลดแบบ only + no_dereference ทั้งรายการ)
+REQUEST_ROW_FIELDS = (
+    "status",
+    "request_type",
+    "departure_datetime",
+    "division",
+    "creator",
+    "organization",
+    "assignments",
+)
+
+
+def hidden_progress_ids(
+    organization: "models.Organization",
+    user: "models.User",
+    roles: ViewerRoles,
+    today: datetime.date | None = None,
+) -> set:
+    """id คำขอของ user ที่ user ยังไม่เห็นความคืบหน้า (ทุกคำขอ ไม่ใช่เฉพาะหน้าที่แสดง)
+
+    ซ่อนได้เฉพาะคำขอที่ยังดำเนินการและยังไม่ถึงวันเดินทาง จึงโหลดแค่ชุดนั้นแบบเฉพาะฟิลด์และไม่ dereference
+    """
+    today = today or datetime.date.today()
+    candidates = (
+        models.CarReservation.objects(
+            organization=organization,
+            creator=user,
+            status__in=HIDDEN_PROGRESS_STATUSES,
+            departure_datetime__gte=datetime.datetime.combine(today, datetime.time()),
+        )
+        .only(*REQUEST_ROW_FIELDS)
+        .no_dereference()
+    )
+    return {app.id for app in candidates if not can_see_progress(app, user, today, roles=roles)}
+
+
+def car_plates(cars) -> dict:
+    """{id รถ: ทะเบียน} ของ reference รถ (DBRef หรือเอกสาร) ด้วย query เดียว"""
+    ids = {_ref_id(car) for car in cars if car is not None}
+    if not ids:
+        return {}
+    return {car.id: car.license_plate for car in models.Car.objects(id__in=list(ids)).only("license_plate")}
+
+
+@dataclasses.dataclass(frozen=True)
+class PaperToIssue:
+    """ใบขอใช้รถหนึ่งใบที่ผู้ดูออกได้: assignment_id None = ใบของคำขอที่มีรถคันเดียว (หรือยังไม่จัดรถ)"""
+
+    label: str
+    assignment_id: object = None
+
+
+def papers_to_issue(apps, user: "models.User", roles: ViewerRoles) -> dict:
+    """{id คำขอ: [PaperToIssue]} เฉพาะคำขอที่ user ออกใบขอได้ (can_print_paper) หนึ่งใบต่อคัน
+
+    apps โหลดแบบ no_dereference ได้ ทะเบียนรถหาด้วย query เดียวเฉพาะคำขอหลายคันที่ user เห็นรถแล้ว
+    """
+    printable = [app for app in apps if can_print_paper(app, user, roles=roles)]
+    labelled = {
+        app.id
+        for app in printable
+        if len(app.assignments) > 1 and can_see_assignment(app, user, roles=roles)
+    }
+    plates = car_plates(
+        assignment.car for app in printable if app.id in labelled for assignment in app.assignments
+    )
+    papers = {}
+    for app in printable:
+        if len(app.assignments) <= 1:
+            papers[app.id] = [PaperToIssue("ใบขอใช้รถ (PDF)")]
+            continue
+        papers[app.id] = [
+            PaperToIssue(
+                f"ใบขอใช้รถ คันที่ {index}"
+                + (f" ({plates[_ref_id(a.car)]})" if app.id in labelled and _ref_id(a.car) in plates else ""),
+                a.assignment_id,
+            )
+            for index, a in enumerate(app.assignments, start=1)
+        ]
+    return papers
 
 
 def audit_logs_without_assignment(app):

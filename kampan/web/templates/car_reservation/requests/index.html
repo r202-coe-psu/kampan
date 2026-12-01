@@ -104,11 +104,12 @@
               {% if reservation.id in hidden_progress_ids %}
               {{ status_badge.hidden_progress() }}
               {% else %}
+              {% set feedback_url = feedback_urls.get(reservation.id) %}
               {{ status_badge.render(reservation) }} {% include '/car_reservation/feedback/_link.html' %}
               {% endif %}
             </td>
             <td class="whitespace-nowrap text-right">
-              {{ IssueDocuments(reservation, issue_menus.get(reservation.id), 'table') }}
+              {{ IssueDocuments(reservation, issue_menus.get(reservation.id), 'table', csrf_token=post_form.csrf_token) }}
               <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูรายละเอียด" aria-label="ดูรายละเอียด" data-role="view-request"
                  href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">
                 <i class="ph ph-eye text-lg"></i>
@@ -140,14 +141,14 @@
             <span class="inline-flex items-center gap-1"><i class="ph ph-tag"></i> {{ reservation.get_request_type_display() }}</span>
             <span class="inline-flex items-center gap-1"><i class="ph ph-calendar-blank"></i> {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</span>
           </div>
-          {% set feedback_url = feedback_link(reservation) if feedback_link is defined else None %}
+          {% set feedback_url = feedback_urls.get(reservation.id) %}
           {% set issue_items = issue_menus.get(reservation.id) %}
           {% if reservation.is_urgent or reservation.is_insert or feedback_url or issue_items %}
           <div class="relative z-10 flex flex-wrap items-center gap-2 border-t border-base-200 pt-2">
             {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
             {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
             {% if feedback_url %}<span class="ml-auto">{% include '/car_reservation/feedback/_link.html' %}</span>{% endif %}
-            {{ IssueDocuments(reservation, issue_items, 'card', class='ml-auto') }}
+            {{ IssueDocuments(reservation, issue_items, 'card', csrf_token=post_form.csrf_token, class='ml-auto') }}
           </div>
           {% endif %}
         </div>

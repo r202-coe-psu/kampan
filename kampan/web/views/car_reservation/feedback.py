@@ -336,6 +336,51 @@ def get_requester_feedback_links(reservation, user):
     return links
 
 
+def requester_feedback_urls(reservations, user, organization):
+    """{id คำขอ: ลิงก์ประเมินของรถคันแรกที่มีแบบประเมิน} ของหลายคำขอ (หน้า "คำขอของฉัน")
+
+    กฎเดียวกับ get_requester_feedback_url แต่หาแบบประเมินของทุกคันด้วย query เดียว
+    reservations โหลดแบบ no_dereference ได้ (รถ/ผู้ขอเป็น DBRef)
+    """
+    finished = [
+        reservation
+        for reservation in reservations
+        if reservation.status == "completed" and getattr(reservation.creator, "id", None) == user.id
+    ]
+    car_ids = {
+        assignment.car.id
+        for reservation in finished
+        for assignment in reservation.assignments
+        if assignment.car is not None
+    }
+    if not car_ids:
+        return {}
+    with_template = {
+        car_id
+        for template in models.CarFeedbackTemplate.objects(
+            organization=organization, cars__in=list(car_ids)
+        )
+        .only("cars")
+        .no_dereference()
+        for car_id in (getattr(car, "id", car) for car in template.cars)
+    }
+    urls = {}
+    for reservation in finished:
+        car_id = next(
+            (
+                assignment.car.id
+                for assignment in reservation.assignments
+                if assignment.car is not None and assignment.car.id in with_template
+            ),
+            None,
+        )
+        if car_id is not None:
+            urls[reservation.id] = url_for(
+                "car_reservation.cars.feedback", car_id=car_id, reservation_id=reservation.id
+            )
+    return urls
+
+
 def get_requester_feedback_url(reservation, user):
     """ลิงก์ประเมินของรถคันแรกที่มีแบบประเมิน หรือ ``None`` (ไว้ใช้กับโค้ดที่ยังรับลิงก์เดียว)"""
     links = get_requester_feedback_links(reservation, user)
