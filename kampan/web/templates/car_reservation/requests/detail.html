@@ -110,7 +110,7 @@
 {% if shows_progress and assignment_reveal_date and reservation.assignments %}
 {% call InfoCard('รถและพนักงานขับรถ', icon='ph-car') %}
   <div class="md:col-span-2 text-base-content/70" data-role="assignment-hidden">
-    ผู้จัดรถจัดรถให้แล้ว ระบบจะแสดงรถและพนักงานขับรถตั้งแต่วันที่ {{ assignment_reveal_date.strftime('%d/%m/%Y') }} (3 วันทำการก่อนเดินทาง)
+    ผู้จัดรถจัดรถให้แล้ว ระบบจะแสดงรถและพนักงานขับรถตั้งแต่วันที่ {{ assignment_reveal_date.strftime('%d/%m/%Y') }} ({{ assignment_reveal_business_days }} วันทำการก่อนเดินทาง)
   </div>
 {% endcall %}
 {% endif %}

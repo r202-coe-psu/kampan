@@ -34,6 +34,17 @@ def inject_holiday_only_vehicles():
     }
 
 
+@module.record_once
+def register_assignment_reveal_business_days(state):
+    """จำนวนวันทำการก่อนเดินทางที่ผู้ขอเริ่มเห็นผล: ข้อความในเทมเพลตใช้ตัวเลขเดียวกับกติกา
+
+    เป็น Jinja global (ไม่ใช่ context processor) เพราะ macro ที่ import แบบไม่มี context ต้องเห็นด้วย
+    """
+    state.app.jinja_env.globals["assignment_reveal_business_days"] = (
+        utils.car_reservation_flow.ASSIGNMENT_REVEAL_BUSINESS_DAYS
+    )
+
+
 @module.context_processor
 def inject_is_driver():
     """เห็นเมนูรายการงานไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
