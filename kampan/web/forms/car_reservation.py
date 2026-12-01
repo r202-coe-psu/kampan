@@ -976,7 +976,8 @@ class SettingsForm(ThaiFlaskForm):
 
 
 class DriverStatsFilterForm(ThaiFlaskForm):
-    """ตัวกรอง dashboard ภาระงาน พขร. (GET จึงไม่มี CSRF) ช่วงเวลาเป็น hidden (ค่าที่ไม่รู้จักถูกแทนด้วยค่าเริ่มต้นใน view)
+    """ตัวกรอง dashboard ภาระงาน พขร. (GET จึงไม่มี CSRF) ช่วงวันที่ start_date/end_date
+    (ขาด/ผิด/ยาวเกินถูกแทนด้วยเดือนนี้ใน view)
 
     organization_id ต้องติดไปกับ query ทุกครั้งที่ส่งฟอร์ม; driver choices ตั้งจาก พขร. ของ org ใน view
     """
@@ -985,12 +986,14 @@ class DriverStatsFilterForm(ThaiFlaskForm):
         csrf = False
 
     organization_id = fields.HiddenField()
-    period = fields.HiddenField("ช่วงเวลา")
-    driver = fields.SelectField(
-        "พนักงานขับรถ",
-        choices=[],
-        render_kw={"onchange": "this.form.submit()"},
-    )
+    start_date = fields.DateField("ตั้งแต่วันที่", validators=[validators.Optional()])
+    end_date = fields.DateField("ถึงวันที่", validators=[validators.Optional()])
+    # แสดงด้วย renderer.dropdown_select (ค้นหาได้ ส่งฟอร์มเองเมื่อเลือก) ไม่ต้องมี onchange
+    driver = fields.SelectField("พนักงานขับรถ", choices=[])
+    # ตัวกรองเพิ่มเติมของหน้ารวม (choices ตั้งใน view; ค่าที่ไม่รู้จักถูกมองเป็น "ทั้งหมด")
+    vehicle_type = fields.SelectField("ประเภทรถ", choices=[], validators=[validators.Optional()])
+    request_type = fields.SelectField("ประเภทงาน", choices=[], validators=[validators.Optional()])
+    availability = fields.SelectField("สถานะตอนนี้", choices=[], validators=[validators.Optional()])
 
 
 class TimelineFilterForm(ThaiFlaskForm):
