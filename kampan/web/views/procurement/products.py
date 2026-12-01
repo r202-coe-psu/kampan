@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 module = Blueprint("products", __name__, url_prefix="/products")
 
 NO_EDIT_PERMISSION_MESSAGE = "คุณไม่มีสิทธิ์แก้ไข MA รายการนี้"
+NON_RENEWED_LOCKED_MESSAGE = "MA รายการนี้อนุมัติไม่ต่ออายุแล้ว ไม่สามารถแก้ไขได้"
 NO_RENEW_PERMISSION_MESSAGE = "คุณไม่มีสิทธิ์ต่ออายุ MA รายการนี้"
 ALREADY_RENEWED_MESSAGE = "MA รายการนี้ต่ออายุไปแล้ว"
 NOT_RENEWAL_APPROVER_MESSAGE = "เฉพาะเจ้าหน้าที่พัสดุ (admin) เท่านั้นที่อนุมัติการต่ออายุได้"
@@ -186,8 +187,10 @@ def index():
         upload_success=upload_success,
         status_count=status_count,
         can_edit=can_edit,
+        can_edit_details=ma_permissions.detail_edit_checker(organization),
         can_request_renewal=ma_permissions.renewal_request_checker(organization),
         can_renew=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "renew"),
+        can_approve_stop=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "stop"),
         drafts=drafts,
         my_division=ma_permissions.my_division_filter(organization),
         only_my_division=only_my_division,
@@ -802,6 +805,11 @@ def edit(procurement_id):
         return redirect(
             url_for("procurement.payment.index", procurement_id=procurement.id, organization_id=organization.id)
         )
+    if not ma_permissions.can_edit_procurement_details(procurement, organization):
+        flash(NON_RENEWED_LOCKED_MESSAGE, "error")
+        return redirect(
+            url_for("procurement.payment.index", procurement_id=procurement.id, organization_id=organization.id)
+        )
 
     member = ma_permissions.get_member(organization)
     # ผู้รับผิดชอบก่อนแก้ ใช้หาผู้ที่ถูกเพิ่มใหม่ (ต้องเก็บก่อนฟอร์มแก้ object ของรายการย่อย)
@@ -866,6 +874,9 @@ def delete_item(procurement_id, item_id):
 
     if not ma_permissions.can_edit_procurement(procurement, organization):
         flash(NO_EDIT_PERMISSION_MESSAGE, "error")
+        return redirect(detail_url)
+    if not ma_permissions.can_edit_procurement_details(procurement, organization):
+        flash(NON_RENEWED_LOCKED_MESSAGE, "error")
         return redirect(detail_url)
 
     item = _find_item_or_404(procurement, item_id)

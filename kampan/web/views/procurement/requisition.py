@@ -155,7 +155,12 @@ def non_renewal_action(requisition_procurement_id):
         abort(404)
 
     procurement = ma_permissions.get_visible_procurement_or_404(requisition_procurement_id, organization)
-    detail_url = _detail_url(procurement, organization)
+    # ปุ่มที่หน้ารายการ MA ส่ง return_to=list เพื่อกลับไปหน้ารายการ (รวมตัวกรอง) นอกนั้นกลับหน้ารายละเอียด
+    detail_url = (
+        _back_to_list_url(organization)
+        if request.form.get("return_to") == "list"
+        else _detail_url(procurement, organization)
+    )
     if not ma_permissions.can_approve_renewal(organization):
         flash(PROCUREMENT_APPROVE_FORBIDDEN_MESSAGE, "error")
         return redirect(detail_url)
