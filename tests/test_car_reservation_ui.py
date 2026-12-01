@@ -654,7 +654,7 @@ def test_domestic_form_has_a_hidden_holiday_vehicle_alert_tied_to_the_vehicle_ki
     assert alert.get("hidden") is not None  # ยังไม่ได้เลือกมินิบัส
     assert alert.get("role") == "alert"
     assert "รถมินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์" in words(alert)
-    assert "ระบบไม่ได้ตรวจวันให้" in words(alert)
+    assert "ระบบไม่ได้ตรวจวันให้" not in words(alert)
     assert "กรุณาตรวจสอบวันเดินทางกับวันหยุดจริงก่อนยื่นคำขอ" in words(alert)
     assert alert.get("data-for") == "vehicle_kind"
     assert alert.get("data-vehicles").split(",") == ["มินิบัส"]
