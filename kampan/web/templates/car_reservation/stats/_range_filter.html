@@ -57,7 +57,8 @@
       // เลือกช่วงครบทั้งสองวันในปฏิทินแล้วใช้ทันที (ปฏิทินยิง change จากข้อความบนปุ่ม)
       form.addEventListener("change", function (event) {
         if (!event.target.id || event.target.id.indexOf("cally-data-") !== 0) return;
-        if (form.elements["start_date"].value && form.elements["end_date"].value) form.requestSubmit();
+        const start = form.elements["start_date"], end = form.elements["end_date"];
+        if (start && end && start.value && end.value) form.requestSubmit();
       });
     })();
   </script>

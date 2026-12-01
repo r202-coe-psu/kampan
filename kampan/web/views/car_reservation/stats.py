@@ -18,20 +18,6 @@ flow = utils.car_reservation_flow
 MAX_RANGE_DAYS = 366
 
 
-# ตัวกรองเพิ่มเติมของหน้ารวม: (key, ป้าย) ตัวแรกที่ key ว่าง = ทั้งหมด (ใช้เมื่อค่าที่ส่งมาไม่รู้จัก)
-VEHICLE_TYPE_CHOICES = [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
-# ป้ายสั้นของประเภทใบขอ (ป้ายใน RESERVATION_TYPES เป็นชื่อเอกสารยาว ไม่เหมาะกับตัวเลือกในแถบกรอง)
-_JOB_TYPE_LABELS = {
-    "domestic": "ในประเทศ",
-    "airport": "รับ-ส่งสนามบิน",
-    "welfare": "สวัสดิการ",
-    "abroad": "ต่างประเทศ",
-}
-JOB_TYPE_CHOICES = [("", "ทุกประเภทงาน")] + [
-    (key, _JOB_TYPE_LABELS.get(key, label)) for key, label in models.car_reservations.RESERVATION_TYPES
-]
-AVAILABILITY_CHOICES = [("", "ทั้งหมด"), ("free", "ว่างตอนนี้"), ("busy", "ติดงานอยู่ตอนนี้")]
-
 @dataclasses.dataclass
 class MatrixRow:
     """แถวของ Unified Matrix: rank = ลำดับ (1 = คิวงานน้อยสุด) ในทีมทั้งหมด ไม่ใช่ในแถวที่แสดง
@@ -307,9 +293,9 @@ def drivers():
     form = forms.car_reservation.DriverStatsFilterForm(formdata=request.args)
     now = _now()
     selected = range_context(now.date(), request.args)
-    vehicle_type = chosen_option(request.args.get("vehicle_type"), VEHICLE_TYPE_CHOICES)
-    request_type = chosen_option(request.args.get("request_type"), JOB_TYPE_CHOICES)
-    availability = chosen_option(request.args.get("availability"), AVAILABILITY_CHOICES)
+    vehicle_type = chosen_option(request.args.get("vehicle_type"), flow.VEHICLE_TYPE_CHOICES)
+    request_type = chosen_option(request.args.get("request_type"), flow.JOB_TYPE_CHOICES)
+    availability = chosen_option(request.args.get("availability"), flow.AVAILABILITY_CHOICES)
     rows = flow.driver_workload(
         g.organization,
         now=now,
@@ -335,9 +321,9 @@ def drivers():
     form.start_date.data = selected["start"]
     form.end_date.data = selected["end"]
     for field, choices, value in (
-        (form.vehicle_type, VEHICLE_TYPE_CHOICES, vehicle_type),
-        (form.request_type, JOB_TYPE_CHOICES, request_type),
-        (form.availability, AVAILABILITY_CHOICES, availability),
+        (form.vehicle_type, flow.VEHICLE_TYPE_CHOICES, vehicle_type),
+        (form.request_type, flow.JOB_TYPE_CHOICES, request_type),
+        (form.availability, flow.AVAILABILITY_CHOICES, availability),
     ):
         field.choices = choices
         field.data = value

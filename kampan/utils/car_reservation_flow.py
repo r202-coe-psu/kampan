@@ -670,6 +670,21 @@ STATS_ROLES = (
 )
 
 
+# ตัวกรองเพิ่มเติมของหน้ารวม: (key, ป้าย) ตัวแรกที่ key ว่าง = ทั้งหมด (ใช้เมื่อค่าที่ส่งมาไม่รู้จัก)
+VEHICLE_TYPE_CHOICES = [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
+# ป้ายสั้นของประเภทใบขอ (ป้ายใน RESERVATION_TYPES เป็นชื่อเอกสารยาว ไม่เหมาะกับตัวเลือกในแถบกรอง)
+_JOB_TYPE_LABELS = {
+    "domestic": "ในประเทศ",
+    "airport": "รับ-ส่งสนามบิน",
+    "welfare": "สวัสดิการ",
+    "abroad": "ต่างประเทศ",
+}
+JOB_TYPE_CHOICES = [("", "ทุกประเภทงาน")] + [
+    (key, _JOB_TYPE_LABELS.get(key, label)) for key, label in models.car_reservations.RESERVATION_TYPES
+]
+AVAILABILITY_CHOICES = [("", "ทั้งหมด"), ("free", "ว่างตอนนี้"), ("busy", "ติดงานอยู่ตอนนี้")]
+
+
 @dataclasses.dataclass
 class DriverWorkload:
     """ภาระงานของ พขร. หนึ่งคนช่วง `days` วันล่าสุด (งานที่นับ = เสร็จสิ้นหรือ active)"""
@@ -846,7 +861,11 @@ def driver_workload(
     filters = {}
     car_ids = None
     if vehicle_type:
-        cars = list(models.Car.objects(organization=organization, vehicle_type=vehicle_type))
+        cars = list(
+            models.Car.objects(
+                organization=organization, vehicle_type=vehicle_type
+            ).only("id")
+        )
         car_ids = {car.id for car in cars}
         filters["assignments__car__in"] = cars
     if request_type:

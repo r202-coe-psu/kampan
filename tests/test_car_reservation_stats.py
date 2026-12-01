@@ -1045,9 +1045,9 @@ def workload_at(world, driver, **filters):
 
 def test_chosen_option_keeps_known_values_and_treats_anything_else_as_all():
     for choices, value in (
-        (stats_view.VEHICLE_TYPE_CHOICES, "ตู้"),
-        (stats_view.JOB_TYPE_CHOICES, "airport"),
-        (stats_view.AVAILABILITY_CHOICES, "busy"),
+        (flow.VEHICLE_TYPE_CHOICES, "ตู้"),
+        (flow.JOB_TYPE_CHOICES, "airport"),
+        (flow.AVAILABILITY_CHOICES, "busy"),
     ):
         assert stats_view.chosen_option(value, choices) == value
         for bad in (None, "", "bogus", "ALL", value + " "):
@@ -1055,16 +1055,16 @@ def test_chosen_option_keeps_known_values_and_treats_anything_else_as_all():
 
 
 def test_the_filter_choices_start_with_all_and_follow_the_models():
-    assert stats_view.VEHICLE_TYPE_CHOICES == [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
-    assert [key for key, _ in stats_view.VEHICLE_TYPE_CHOICES[1:]] == ["บัส", "ตู้", "เก๋ง", "มินิบัส"]
-    assert dict(stats_view.JOB_TYPE_CHOICES) == {
+    assert flow.VEHICLE_TYPE_CHOICES == [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
+    assert [key for key, _ in flow.VEHICLE_TYPE_CHOICES[1:]] == ["บัส", "ตู้", "เก๋ง", "มินิบัส"]
+    assert dict(flow.JOB_TYPE_CHOICES) == {
         "": "ทุกประเภทงาน", "domestic": "ในประเทศ", "airport": "รับ-ส่งสนามบิน",
         "welfare": "สวัสดิการ", "abroad": "ต่างประเทศ",
     }
-    assert [key for key, _ in stats_view.JOB_TYPE_CHOICES[1:]] == [
+    assert [key for key, _ in flow.JOB_TYPE_CHOICES[1:]] == [
         key for key, _ in models.car_reservations.RESERVATION_TYPES
     ]
-    assert stats_view.AVAILABILITY_CHOICES == [("", "ทั้งหมด"), ("free", "ว่างตอนนี้"), ("busy", "ติดงานอยู่ตอนนี้")]
+    assert flow.AVAILABILITY_CHOICES == [("", "ทั้งหมด"), ("free", "ว่างตอนนี้"), ("busy", "ติดงานอยู่ตอนนี้")]
 
 
 def test_availability_filter_narrows_to_free_or_busy_drivers_only_for_display():
