@@ -843,11 +843,17 @@ def paper(request_id, assignment_id):
     if len(reservation.assignments) > 1 and assignment is not None:
         # หนึ่งใบต่อชุด: ชื่อไฟล์บอกลำดับชุด (คำขอคันเดียวใช้ชื่อเดิม)
         filename = filename.removesuffix(".pdf") + f"_{reservation.assignments.index(assignment) + 1}.pdf"
+    downloading = request.args.get("download") == "1"
+    if downloading:
+        comment = "ใบขอใช้รถ (PDF)"
+        if len(reservation.assignments) > 1 and assignment is not None:
+            comment += f" คันที่ {reservation.assignments.index(assignment) + 1}"
+        flow.log_document_issued(reservation, user, comment)
     return send_file(
         io.BytesIO(pdf),
         mimetype="application/pdf",
         # ปุ่มดาวน์โหลดส่ง download=1 ส่วนตัวอย่างในหน้าเปิดแบบ inline
-        as_attachment=request.args.get("download") == "1",
+        as_attachment=downloading,
         download_name=filename,
     )
 
@@ -1132,16 +1138,24 @@ def finance_document(request_id, doc):
             reservation, doc, form, current_user._get_current_object()
         )
         action = request.form.get("action")
+        user = current_user._get_current_object()
         if action == "download_docx":
             data = finance.FinanceData.from_form(form)
+            docx = utils.car_reservation_finance_docx.render(doc, reservation, data)
+            flow.log_document_issued(
+                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (Word)"
+            )
             return send_file(
-                io.BytesIO(utils.car_reservation_finance_docx.render(doc, reservation, data)),
+                io.BytesIO(docx),
                 mimetype=DOCX_MIMETYPE,
                 as_attachment=True,
                 download_name=finance_filename(reservation, doc).removesuffix(".pdf") + ".docx",
             )
         if action != "save":
             pdf = finance.render(doc, reservation, finance.FinanceData.from_form(form))
+            flow.log_document_issued(
+                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (PDF)"
+            )
             return send_file(
                 io.BytesIO(pdf),
                 mimetype="application/pdf",

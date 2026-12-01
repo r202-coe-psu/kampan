@@ -550,3 +550,71 @@ def test_a_stranger_is_still_refused_the_form_of_a_completed_request(world):
     response = world.paper(world.stranger, reservation)
 
     assert response.status_code in (302, 403)
+
+
+def paper_url(world, reservation, assignment=None, download=True):
+    suffix = f"/{assignment.assignment_id}" if assignment else ""
+    query = "&download=1" if download else ""
+    return f"{BASE}/{reservation.id}/paper{suffix}?organization_id={world.org.id}{query}"
+
+
+def issued_logs(reservation):
+    reservation.reload()
+    return [log for log in reservation.audit_logs if log.action == "document_issued"]
+
+
+def test_downloading_the_form_records_who_issued_it_in_the_history(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = world.client_for(world.requester).get(paper_url(world, reservation))
+
+    assert response.status_code == 200
+    (log,) = issued_logs(reservation)
+    assert log.actor == world.requester
+    assert log.comment == "ใบขอใช้รถ (PDF)"
+    assert log.get_action_display() == "ออกเอกสาร"
+
+
+def test_previewing_the_form_does_not_touch_the_history(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = world.client_for(world.requester).get(paper_url(world, reservation, download=False))
+
+    assert response.status_code == 200
+    assert issued_logs(reservation) == []
+
+
+def test_a_refused_download_leaves_no_history(world):
+    unfinished = world.reservation("domestic", approved_steps=1)
+    completed = mark_completed(world.reservation("domestic", approved_steps=1))
+
+    world.client_for(world.requester).get(paper_url(world, unfinished))
+    world.client_for(world.stranger).get(paper_url(world, completed))
+
+    assert issued_logs(unfinished) == []
+    assert issued_logs(completed) == []
+
+
+def test_downloading_one_cars_form_names_which_car_in_the_history(
+    world, create_car, create_user, assign_user_to_org
+):
+    reservation = two_car_trip(world, create_car, create_user, assign_user_to_org)
+    second = reservation.assignments[1]
+
+    world.client_for(world.requester).get(paper_url(world, reservation, second))
+
+    (log,) = issued_logs(reservation)
+    assert log.comment == "ใบขอใช้รถ (PDF) คันที่ 2"
+
+
+def test_detail_page_history_shows_the_document_issue_and_who_issued_it(world):
+    reservation = mark_completed(world.reservation("domestic"))
+    client = world.client_for(world.requester)
+    client.get(paper_url(world, reservation))
+
+    html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
+
+    entry = html.split('data-role="audit-log"', 1)[1].split("</ul>", 1)[0]
+    assert "ออกเอกสาร" in entry
+    assert "สมชาย ใจดี" in entry
+    assert "ใบขอใช้รถ (PDF)" in entry

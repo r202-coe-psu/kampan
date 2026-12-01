@@ -93,6 +93,7 @@ AUDIT_ACTIONS = [
     ("vehicle_count_reduced", "ลดจำนวนรถ"),
     ("close_confirmed", "ผู้ขอยืนยันเวลาปิดงาน"),
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
+    ("document_issued", "ออกเอกสาร"),
 ]
 
 

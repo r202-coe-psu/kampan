@@ -320,6 +320,16 @@ def _log(app, action, actor, step_key="", comment="", changes=()):
     app.audit_logs.append(_new_log(action, actor, step_key, comment, changes))
 
 
+def log_document_issued(app, user, comment):
+    """บันทึกลงประวัติว่าใครออกเอกสารอะไร แบบ atomic ($push) ไม่ save ทั้งเอกสาร
+
+    ใช้จากเส้นทางดาวน์โหลด (GET/POST) ที่ไม่ควรเขียนทับการแก้ไขของคนอื่นที่เกิดพร้อมกัน
+    """
+    models.CarReservation.objects(id=app.id).update_one(
+        push__audit_logs=_new_log("document_issued", user, comment=comment)
+    )
+
+
 def signature_snapshot(user):
     """bytes ของลายเซ็นปัจจุบันของ user (ไม่มีลายเซ็นคืน None)"""
     if user is None or not user.signature:

@@ -600,3 +600,87 @@ def test_finance_form_offers_pdf_and_word_downloads(world):
 
     assert 'value="download"' in html
     assert 'value="download_docx"' in html
+
+
+def issued_logs(reservation):
+    reservation.reload()
+    return [log for log in reservation.audit_logs if log.action == "document_issued"]
+
+
+def post_finance(world, reservation, doc, action):
+    return world.client_for(world.head).post(
+        finance_url(world, reservation, doc), data={**finance_data(), "action": action}
+    )
+
+
+def test_downloading_a_finance_pdf_records_who_issued_it_in_the_history(world):
+    reservation = world.reservation()
+
+    response = post_finance(world, reservation, "travel", "download")
+
+    assert response.status_code == 200
+    (log,) = issued_logs(reservation)
+    assert log.actor == world.head
+    assert log.comment == "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน (PDF)"
+    assert log.get_action_display() == "ออกเอกสาร"
+
+
+def test_downloading_a_finance_word_file_records_it_in_the_history(world):
+    reservation = world.reservation()
+
+    post_finance(world, reservation, "allowance", "download_docx")
+
+    (log,) = issued_logs(reservation)
+    assert log.actor == world.head
+    assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (Word)"
+
+
+def test_downloading_without_an_action_counts_as_a_pdf_download(world):
+    reservation = world.reservation()
+
+    world.client_for(world.head).post(finance_url(world, reservation, "allowance"), data=finance_data())
+
+    (log,) = issued_logs(reservation)
+    assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (PDF)"
+
+
+def test_saving_the_numbers_does_not_record_an_issue(world):
+    reservation = world.reservation()
+
+    post_finance(world, reservation, "travel", "save")
+
+    assert issued_logs(reservation) == []
+
+
+def test_a_refused_or_invalid_finance_download_leaves_no_history(world):
+    reservation = world.reservation()
+    pending = world.reservation(status="active")
+
+    world.client_for(world.requester).post(
+        finance_url(world, reservation, "travel"), data={**finance_data(), "action": "download"}
+    )
+    post_finance(world, pending, "travel", "download")
+    world.client_for(world.head).post(
+        finance_url(world, reservation, "travel"),
+        data={**finance_data(memo_date="not-a-date"), "action": "download"},
+    )
+
+    assert issued_logs(reservation) == []
+    assert issued_logs(pending) == []
+
+
+def test_detail_page_history_shows_the_finance_document_issue_and_who_issued_it(world):
+    reservation = world.reservation()
+    client = world.client_for(world.head)
+    client.post(
+        finance_url(world, reservation, "travel"), data={**finance_data(), "action": "download_docx"}
+    )
+
+    html = client.get(
+        f"{BASE}/{reservation.id}?organization_id={world.org.id}"
+    ).get_data(as_text=True)
+
+    entry = html.split('data-role="audit-log"', 1)[1].split("</ul>", 1)[0]
+    assert "ออกเอกสาร" in entry
+    assert "Head Finance" in entry
+    assert "(Word)" in entry
