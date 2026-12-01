@@ -99,15 +99,71 @@ def index():
     ]
     if filters.status in flow.HIDDEN_PROGRESS_STATUSES:
         reservations = reservations.filter(id__nin=hidden_ids)
+    can_issue_finance = finance.can_issue(g.organization, user)
+    issue_menus = {
+        reservation.id: items
+        for reservation in reservations
+        if (items := issue_menu_items(reservation, user, can_issue_finance))
+    }
     return render_template(
         "/car_reservation/requests/index.html",
         organization=g.organization,
         reservations=reservations,
         hidden_progress_ids=set(hidden_ids),
+        issue_menus=issue_menus,
         filters=filters,
         request_types=models.car_reservations.RESERVATION_TYPES,
         statuses=models.car_reservations.RESERVATION_STATUS,
     )
+
+
+def issue_menu_items(reservation, user, can_issue_finance):
+    """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน": เฉพาะเอกสารที่ user ออกได้ (ว่าง = ไม่แสดงเมนู)
+
+    ใบขอใช้รถ (PDF) ดาวน์โหลดตรง (download=1) ส่วนเอกสารเบิกไปหน้าฟอร์มกรอกเงิน
+    can_issue_finance คำนวณครั้งเดียวต่อหน้า (สิทธิ์การเงินไม่ขึ้นกับคำขอ)
+    """
+    if not flow.can_print_paper(reservation, user):
+        return []
+    common = {"request_id": reservation.id, "organization_id": g.organization.id}
+    assignments = reservation.assignments
+    if len(assignments) > 1:
+        papers = [
+            {
+                "role": "issue-paper",
+                "label": f"ใบขอใช้รถ คันที่ {index}"
+                + (f" ({a.car.license_plate})" if a.car else ""),
+                "href": url_for(
+                    "car_reservation.requests.paper",
+                    assignment_id=a.assignment_id,
+                    download=1,
+                    **common,
+                ),
+            }
+            for index, a in enumerate(assignments, start=1)
+        ]
+    else:
+        papers = [
+            {
+                "role": "issue-paper",
+                "label": "ใบขอใช้รถ (PDF)",
+                "href": url_for("car_reservation.requests.paper", download=1, **common),
+            }
+        ]
+    documents = []
+    if can_issue_finance:
+        documents = [
+            {
+                "role": "issue-finance",
+                "doc": doc,
+                "label": label,
+                "href": url_for(
+                    "car_reservation.requests.finance_document", doc=doc, **common
+                ),
+            }
+            for doc, label in finance.documents_for_reservation(reservation)
+        ]
+    return papers + documents
 
 
 class RequestFilters:

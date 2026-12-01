@@ -1,0 +1,151 @@
+"""หน้า "คำขอของฉัน": แถว/การ์ดของคำขอที่ผู้ดูออกเอกสารได้ มีเมนู "ออกเอกสาร" ที่ลิสต์เฉพาะเอกสารที่ผู้ดูออกได้"""
+
+import datetime
+from unittest.mock import MagicMock, patch
+
+import pytest
+from lxml import html as lxml_html
+
+from kampan import models
+from kampan.web import redis_rq
+
+BASE = "/car_reservation/requests"
+
+
+@pytest.fixture(autouse=True)
+def mock_redis_queue():
+    with patch.object(redis_rq.redis_queue, "queue", MagicMock(), create=True):
+        yield
+
+
+@pytest.fixture
+def world(app, create_org, create_user, assign_user_to_org, login_as, create_car):
+    org = create_org("Issue Org")
+    org.enabled_modules = ["car_reservation"]
+    org.save()
+
+    class Setup:
+        pass
+
+    s = Setup()
+    s.org = org
+    s.requester = create_user("Requester", "Issue")
+    assign_user_to_org(s.requester, org, roles=["staff"])
+    s.head = create_user("Head", "Issue")
+    assign_user_to_org(s.head, org, roles=["head"])
+    s.driver = create_user("สมชาย", "ใจดี")
+    assign_user_to_org(s.driver, org, roles=["driver"])
+    s.car = create_car(org, "กก 1234", vehicle_type="เก๋ง")
+    s.car2 = create_car(org, "ขข 5678", vehicle_type="เก๋ง")
+
+    def assignment(car):
+        return models.CarAssignment(
+            car=car,
+            driver=s.driver,
+            started_at=datetime.datetime(2026, 11, 20, 8, 40),
+            completed_at=datetime.datetime(2026, 11, 20, 16, 10),
+        )
+
+    def reservation(creator, request_type="domestic", status="completed", cars=None):
+        cars = [s.car] if cars is None else cars
+        return models.CarReservation(
+            organization=org,
+            creator=creator,
+            requester_unit="คณะวิศวกรรมศาสตร์",
+            phone="081-234-5678",
+            request_type=request_type,
+            province_scope="in_province" if request_type == "domestic" else None,
+            location="กรุงเทพฯ",
+            request_reason="ประชุม",
+            departure_datetime=datetime.datetime(2026, 11, 20, 8, 30),
+            return_datetime=datetime.datetime(2026, 11, 20, 16, 30),
+            status=status,
+            route_snapshot=["supervisor", "dispatcher"],
+            current_step=2,
+            assignments=[assignment(car) for car in cars],
+        ).save()
+
+    s.reservation = reservation
+
+    def page(user):
+        client = login_as(app.test_client(), user)
+        response = client.get(f"{BASE}/?organization_id={org.id}")
+        assert response.status_code == 200
+        return lxml_html.fromstring(response.data)
+
+    s.page = page
+    return s
+
+
+def controls(doc, within):
+    """เมนูออกเอกสารใน within (tr ของตาราง หรือการ์ดมือถือ)"""
+    return doc.xpath(f"{within}//*[@data-role='issue-documents']")
+
+
+ROW = "//tr[.//*[@data-role='view-request']]"
+CARD = "//*[@data-role='request-card']"
+
+
+def items(control, role):
+    return control.xpath(f".//*[@data-role='{role}']")
+
+
+def test_requester_without_finance_role_gets_only_the_paper_on_a_completed_request(world):
+    world.reservation(world.requester)
+    doc = world.page(world.requester)
+
+    for where in (ROW, CARD):
+        (control,) = controls(doc, where)
+        (paper,) = items(control, "issue-paper")
+        assert "/paper" in paper.get("href")
+        assert "download=1" in paper.get("href")
+        assert items(control, "issue-finance") == []
+
+
+def test_head_who_created_a_domestic_request_gets_paper_and_both_finance_forms(world):
+    reservation = world.reservation(world.head)
+    doc = world.page(world.head)
+
+    for where in (ROW, CARD):
+        (control,) = controls(doc, where)
+        assert len(items(control, "issue-paper")) == 1
+        finance = items(control, "issue-finance")
+        assert [item.get("data-doc") for item in finance] == ["travel", "allowance"]
+        assert f"/{reservation.id}/finance/travel" in finance[0].get("href")
+        assert f"/{reservation.id}/finance/allowance" in finance[1].get("href")
+        assert "download" not in finance[0].get("href")
+
+
+def test_airport_request_offers_only_the_paper_even_to_a_head(world):
+    world.reservation(world.head, request_type="airport")
+    doc = world.page(world.head)
+
+    (control,) = controls(doc, ROW)
+    assert len(items(control, "issue-paper")) == 1
+    assert items(control, "issue-finance") == []
+
+
+@pytest.mark.parametrize("status", ["pending", "active"])
+def test_request_that_is_not_completed_has_no_issue_documents_control(world, status):
+    world.reservation(world.head, status=status)
+    doc = world.page(world.head)
+
+    assert controls(doc, ROW) == []
+    assert controls(doc, CARD) == []
+
+
+def test_two_car_request_lists_one_paper_per_car_with_its_assignment_id(world):
+    reservation = world.reservation(world.requester, cars=[world.car, world.car2])
+    first, second = reservation.assignments
+    doc = world.page(world.requester)
+
+    for where in (ROW, CARD):
+        (control,) = controls(doc, where)
+        papers = items(control, "issue-paper")
+        assert [" ".join(p.text_content().split()) for p in papers] == [
+            "ใบขอใช้รถ คันที่ 1 (กก 1234)",
+            "ใบขอใช้รถ คันที่ 2 (ขข 5678)",
+        ]
+        assert f"/paper/{first.assignment_id}" in papers[0].get("href")
+        assert f"/paper/{second.assignment_id}" in papers[1].get("href")
+        assert all("download=1" in p.get("href") for p in papers)

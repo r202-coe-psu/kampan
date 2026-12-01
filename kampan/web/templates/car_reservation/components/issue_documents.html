@@ -1,0 +1,26 @@
+{# เมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน" (items จาก issue_menu_items ในวิว: role/label/href/doc)
+
+   ใช้ DaisyUI 5 dropdown แบบ popover + anchor positioning: เมนูเป็น [popover] จึงอยู่ชั้นบนสุด (top layer)
+   ไม่ถูก overflow-x-auto ของตารางตัดทิ้ง และไม่ต้องคำนวณตำแหน่งด้วย JS; dropdown-end ชิดขอบขวาของปุ่ม
+   ไม่ให้เมนูล้นจอ ส่วน id/anchor ต้องไม่ซ้ำต่อ reservation และต่อมุมมอง (prefix: table / card) #}
+{% macro IssueDocuments(reservation, items, prefix, class='') %}
+{% if items %}
+{% set menu_id = 'issue-' ~ prefix ~ '-' ~ reservation.id %}
+<div class="inline-block {{ class }}" data-role="issue-documents">
+  <button type="button" class="btn btn-ghost btn-sm" popovertarget="{{ menu_id }}" style="anchor-name: --{{ menu_id }}"
+          aria-label="ออกเอกสาร" data-role="issue-documents-toggle">
+    <i class="ph ph-file-arrow-down text-lg"></i> ออกเอกสาร
+  </button>
+  <ul id="{{ menu_id }}" popover class="dropdown dropdown-end menu w-max max-w-xs rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
+      style="position-anchor: --{{ menu_id }}">
+    {% for item in items %}
+    <li>
+      <a href="{{ item.href }}" data-role="{{ item.role }}"{% if item.doc %} data-doc="{{ item.doc }}"{% endif %}>
+        <i class="ph {{ 'ph-file-pdf' if item.role == 'issue-paper' else 'ph-money' }}"></i> {{ item.label }}
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endmacro %}
