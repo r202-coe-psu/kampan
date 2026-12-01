@@ -7,6 +7,7 @@ import pytest
 from lxml import html as lxml_html
 
 from kampan import models
+from kampan.web.views.car_reservation import requests as requests_view
 
 BASE = "/car_reservation"
 
@@ -167,6 +168,50 @@ def test_my_requests_filters_by_text_type_status_and_departure_range(world):
 
     empty = world.page(world.staff, "/requests/", q="ไม่มีแน่นอน")
     assert "ไม่พบคำขอที่ตรงกับตัวกรอง" in words(find(empty, "div", role="status")[0])
+
+
+def pagination_links(doc):
+    """{เลขหน้า: href} ของลิงก์ในแถบแบ่งหน้า (มุมมองจอใหญ่)"""
+    nav = find(doc, "*", data_role="pagination")
+    if not nav:
+        return {}
+    return {
+        words(a): a.get("href")
+        for a in nav[0].xpath(".//div[contains(@class, 'md:flex')]//a")
+        if words(a).isdigit()
+    }
+
+
+def test_my_requests_shows_one_page_of_requests_with_the_total_count_and_page_links(world):
+    per_page = requests_view.REQUESTS_PER_PAGE
+    for index in range(per_page + 1):
+        world.reservation(request_reason=f"คำขอ{index:02d}", created_date=datetime.datetime(2030, 1, 1) + datetime.timedelta(minutes=index))
+
+    first = world.page(world.staff, "/requests/")
+    second = world.page(world.staff, "/requests/", page=2)
+
+    assert "ทั้งหมด %d รายการ" % (per_page + 1) in words(find(first, "*", data_role="list-count")[0])
+    assert len(find(first, "*", data_role="request-card")) == per_page
+    assert card_titles(second) == ["คำขอ00"]
+    assert list(pagination_links(first)) == ["2"]
+    assert "page=2" in pagination_links(first)["2"]
+
+
+def test_my_requests_page_links_keep_the_filters(world):
+    for index in range(requests_view.REQUESTS_PER_PAGE + 1):
+        world.reservation(request_reason=f"ประชุม{index:02d}")
+    world.reservation(request_reason="อื่น")
+
+    href = pagination_links(world.page(world.staff, "/requests/", q="ประชุม"))["2"]
+
+    assert "q=" in href and f"organization_id={world.org.id}" in href
+    assert len(find(world.page(world.staff, "/requests/", q="ประชุม", page=2), "*", data_role="request-card")) == 1
+
+
+def test_my_requests_has_no_page_links_when_everything_fits_on_one_page(world):
+    world.reservation()
+
+    assert pagination_links(world.page(world.staff, "/requests/")) == {}
 
 
 def test_my_requests_date_filter_uses_the_form_date_picker_and_keeps_the_chosen_dates(world):

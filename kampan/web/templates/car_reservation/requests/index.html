@@ -3,6 +3,7 @@
 {% from '/car_reservation/components/list_header.html' import ListHeader %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% import '/base/html-renderer.html' as renderer %}
+{% import '/base/components/paginations/pagination.html' as paginated %}
 {% from '/car_reservation/components/issue_documents.html' import IssueDocuments %}
 
 {% block title %}คำขอของฉัน{% endblock %}
@@ -16,7 +17,6 @@
 {% endblock %}
 
 {% block content %}
-{% set total = reservations | length %}
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">
     {{ ListHeader('รายการคำขอ', total, icon='ph-list-bullets') }}
@@ -154,6 +154,11 @@
       </div>
       {% endfor %}
     </div>
+    {% if pagination.pages > 1 %}
+    <nav aria-label="แบ่งหน้า" data-role="pagination">
+      {{ paginated.render_pagination(pagination, 'car_reservation.requests.index', request.args) }}
+    </nav>
+    {% endif %}
     {% elif filters.active %}
     {{ EmptyState('ph-magnifying-glass', 'ไม่พบคำขอที่ตรงกับตัวกรอง', description='ลองเปลี่ยนคำค้นหรือล้างตัวกรอง') }}
     {% else %}

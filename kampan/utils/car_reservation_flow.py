@@ -439,8 +439,8 @@ def viewer_roles(organization: "models.Organization", user: "models.User | None"
 
 
 def _is_assigned_driver(app: "models.CarReservation", user: "models.User") -> bool:
-    # อ่าน id จากข้อมูลดิบ ไม่ dereference พขร. ทีละชุด
-    return any(_ref_id(assignment._data.get("driver")) == user.id for assignment in app.assignments)
+    # เทียบด้วย id: ใช้ได้ทั้งเอกสารปกติและเอกสารที่โหลดแบบ no_dereference (driver เป็น DBRef)
+    return any(_ref_id(assignment.driver) == user.id for assignment in app.assignments)
 
 
 def assignment_hidden_from_requester(
@@ -697,7 +697,7 @@ def can_print_paper(
     if app.status == "active" and not can_see_progress(app, user, roles=roles):
         return False
     return (
-        user == app.creator
+        _ref_id(app.creator) == user.id
         or is_approver(app.organization, user)
         or has_role(app.organization, user, "admin")
     )

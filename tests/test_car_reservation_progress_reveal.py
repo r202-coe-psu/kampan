@@ -430,9 +430,9 @@ def finds(monkeypatch):
     return calls
 
 
-def finds_for(world, finds, user, path, reservations):
+def finds_for(world, finds, user, path, reservations, **fields):
     for _ in range(reservations):
-        world.reservation()
+        world.reservation(**fields)
     finds.clear()
     assert world.get(user, path).status_code == 200
     return len(finds)
@@ -445,6 +445,50 @@ def test_hidden_progress_checks_do_not_query_per_request(world, finds, who, path
     one = finds_for(world, finds, user, path, reservations=1)
 
     assert finds_for(world, finds, user, path, reservations=3) == one
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"departure": tomorrow()},
+        {"status": "pending", "current_step": 1, "assignments": []},
+    ],
+    ids=["hidden", "revealed", "pending-undispatched"],
+)
+def test_my_requests_page_does_not_query_per_request(world, finds, fields):
+    one = finds_for(world, finds, world.staff, "/requests/", reservations=1, **fields)
+
+    assert finds_for(world, finds, world.staff, "/requests/", reservations=3, **fields) == one
+
+
+def test_my_requests_status_filter_drops_hidden_requests_before_paging(world):
+    from kampan.web.views.car_reservation import requests as requests_view
+
+    for _ in range(requests_view.REQUESTS_PER_PAGE):
+        world.reservation(status="pending", current_step=1, assignments=[])
+    world.reservation(status="pending", current_step=1, assignments=[], departure=tomorrow(), request_reason="เห็นได้")
+
+    doc = world.page(world.staff, status="pending")
+
+    assert [c.xpath("string(.//a)").strip() for c in doc.xpath("//*[@data-role='request-card']")] == ["เห็นได้"]
+    assert "ทั้งหมด 1 รายการ" in doc.xpath("string(//*[@data-role='list-count'])")
+    assert not doc.xpath("//*[@data-role='pagination']")
+
+
+def test_my_requests_issue_menu_labels_each_car_with_its_plate_once_revealed(world, create_car):
+    second = create_car(world.org, "ขข 5678", vehicle_type="ตู้")
+    world.reservation(
+        departure=tomorrow(),
+        assignments=[
+            models.CarAssignment(car=world.car, driver=world.driver),
+            models.CarAssignment(car=second, driver=world.driver),
+        ],
+    )
+
+    labels = [a.text_content().strip() for a in world.page(world.staff).xpath("//ul[contains(@id, 'issue-table-')]//a[@data-role='issue-paper']")]
+
+    assert labels == ["ใบขอใช้รถ คันที่ 1 (กก 1234)", "ใบขอใช้รถ คันที่ 2 (ขข 5678)"]
 
 
 # ---------- แจ้งเตือน ----------

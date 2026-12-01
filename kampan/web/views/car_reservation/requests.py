@@ -15,6 +15,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from flask_mongoengine import Pagination
 from markupsafe import Markup, escape
 
 from kampan import models, utils
@@ -90,31 +91,47 @@ def index():
     reservations = models.CarReservation.objects(
         organization=g.organization, creator=user, **filters.query
     ).order_by("-created_date")
-    # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
     roles = flow.viewer_roles(g.organization, user)
-    reservations = list(reservations)
-    hidden_ids = {
-        reservation.id
-        for reservation in reservations
-        if not flow.can_see_progress(reservation, user, roles=roles)
-    }
-    if filters.status in flow.HIDDEN_PROGRESS_STATUSES:
-        reservations = [r for r in reservations if r.id not in hidden_ids]
+    hidden_ids = hidden_progress_ids(g.organization, user, roles)
+    # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
+    # ตัดก่อนแบ่งหน้า จำนวนรวมและจำนวนหน้าจึงไม่นับคำขอที่ซ่อน
+    if filters.status in flow.HIDDEN_PROGRESS_STATUSES and hidden_ids:
+        reservations = reservations.filter(id__nin=list(hidden_ids))
+    pagination = Pagination(
+        reservations, page=request.args.get("page", default=1, type=int), per_page=REQUESTS_PER_PAGE
+    )
+    # เมนูออกเอกสารของแถวในหน้านี้ใช้สำเนาที่โหลดเฉพาะฟิลด์และไม่ dereference: ไม่ query รถ/พขร./ฝ่ายทีละแถว
+    shown = [
+        reservation
+        for reservation in models.CarReservation.objects(
+            id__in=[reservation.id for reservation in pagination.items]
+        )
+        .only(*ROW_RULE_FIELDS)
+        .no_dereference()
+        if reservation.id not in hidden_ids
+    ]
     can_issue_finance = finance.can_issue(g.organization, user)
+    plates = car_plates(
+        assignment.car
+        for reservation in shown
+        if len(reservation.assignments) > 1
+        for assignment in reservation.assignments
+    )
     issue_menus = {
         reservation.id: items
-        for reservation in reservations
-        if reservation.id not in hidden_ids
-        and (
+        for reservation in shown
+        if (
             items := issue_menu_items(
-                reservation, user, can_issue_finance, roles=roles
+                reservation, user, can_issue_finance, roles=roles, plates=plates
             )
         )
     }
     return render_template(
         "/car_reservation/requests/index.html",
         organization=g.organization,
-        reservations=reservations,
+        reservations=pagination.items,
+        pagination=pagination,
+        total=pagination.total,
         hidden_progress_ids=hidden_ids,
         issue_menus=issue_menus,
         filters=filters,
@@ -123,16 +140,64 @@ def index():
     )
 
 
-def issue_menu_items(reservation, user, can_issue_finance, roles=None):
+REQUESTS_PER_PAGE = 30
+
+
+def hidden_progress_ids(organization, user, roles):
+    """id คำขอของ user ที่ user ยังไม่เห็นความคืบหน้า (ทุกหน้า ไม่ใช่เฉพาะหน้าที่แสดง)
+
+    ซ่อนได้เฉพาะคำขอที่ยังดำเนินการและยังไม่ถึงวันเดินทาง จึงโหลดแค่ชุดนั้นแบบเฉพาะฟิลด์และไม่ dereference
+    """
+    candidates = (
+        models.CarReservation.objects(
+            organization=organization,
+            creator=user,
+            status__in=flow.HIDDEN_PROGRESS_STATUSES,
+            departure_datetime__gte=datetime.datetime.combine(datetime.date.today(), datetime.time()),
+        )
+        .only(*ROW_RULE_FIELDS)
+        .no_dereference()
+    )
+    return {
+        reservation.id
+        for reservation in candidates
+        if not flow.can_see_progress(reservation, user, roles=roles)
+    }
+
+
+# ฟิลด์ที่กฎการเห็นผลและเมนูออกเอกสารของแถวใน "คำขอของฉัน" ใช้
+ROW_RULE_FIELDS = (
+    "status",
+    "request_type",
+    "departure_datetime",
+    "division",
+    "creator",
+    "organization",
+    "assignments",
+)
+
+
+def car_plates(cars):
+    """{id รถ: ทะเบียน} ของ reference รถ (DBRef หรือเอกสาร) ด้วย query เดียว"""
+    ids = {car.id for car in cars if car is not None}
+    if not ids:
+        return {}
+    return {car.id: car.license_plate for car in models.Car.objects(id__in=list(ids)).only("license_plate")}
+
+
+def issue_menu_items(reservation, user, can_issue_finance, roles=None, plates=None):
     """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน": เฉพาะเอกสารที่ user ออกได้ (ว่าง = ไม่แสดงเมนู)
 
     ใบขอใช้รถ (PDF) ดาวน์โหลดตรง (download=1) ส่วนเอกสารเบิกไปหน้าฟอร์มกรอกเงิน
-    can_issue_finance และ roles (flow.viewer_roles) คำนวณครั้งเดียวต่อหน้า (ไม่ขึ้นกับคำขอ)
+    can_issue_finance, roles (flow.viewer_roles) และ plates (car_plates) คำนวณครั้งเดียวต่อหน้า
+    reservation อาจเป็นเอกสารที่ไม่ dereference (รถเป็น DBRef) ทะเบียนจึงอ่านจาก plates
     ป้ายใบขอรายคันไม่บอกทะเบียนจนกว่าผู้ดูจะเห็นรถ (can_see_assignment)
     """
     if not flow.can_print_paper(reservation, user, roles=roles):
         return []
     shows_cars = flow.can_see_assignment(reservation, user, roles=roles)
+    if plates is None:
+        plates = car_plates(a.car for a in reservation.assignments)
     common = {"request_id": reservation.id, "organization_id": g.organization.id}
     assignments = reservation.assignments
     if len(assignments) > 1:
@@ -140,7 +205,7 @@ def issue_menu_items(reservation, user, can_issue_finance, roles=None):
             {
                 "role": "issue-paper",
                 "label": f"ใบขอใช้รถ คันที่ {index}"
-                + (f" ({a.car.license_plate})" if a.car and shows_cars else ""),
+                + (f" ({plates[a.car.id]})" if a.car and shows_cars and a.car.id in plates else ""),
                 "href": url_for(
                     "car_reservation.requests.paper",
                     assignment_id=a.assignment_id,
