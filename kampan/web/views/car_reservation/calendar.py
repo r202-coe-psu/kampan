@@ -24,12 +24,22 @@ EVENT_TONES = {
 
 
 PLATE_SEPARATOR = ", "
+# ฟิลด์ที่ event และกฎการเห็นผลใช้ (ไม่ดึงรายงานปิดงาน ประวัติ และรายละเอียดคำขอ)
+EVENT_FIELDS = (
+    "status",
+    "location",
+    "departure_datetime",
+    "return_datetime",
+    "division",
+    "organization",
+    "assignments",
+)
 
 
-def event_title(reservation, shows_assignment=True):
+def event_title(reservation, plates=()):
+    """plates = ทะเบียนรถของคำขอที่ผู้ดูเห็นได้ (ว่างถ้ายังไม่จัดรถหรือยังไม่ถึงวันที่ผู้ดูเห็นรถ)"""
     time = reservation.departure_datetime.strftime("%H:%M")
     title = f"{time} น. {reservation.location or '-'}"
-    plates = [car.license_plate for car in reservation.cars] if shows_assignment else []
     if plates:
         # คำขอหลายคันแสดงทะเบียนทุกคัน คันเดียวหน้าตาเดิม
         title += f" ({PLATE_SEPARATOR.join(plates)})"
@@ -40,12 +50,12 @@ def event_title(reservation, shows_assignment=True):
 HIDDEN_EVENT_CLASS = "event-hidden"
 
 
-def event_of(reservation, shows_assignment=True, shows_progress=True):
+def event_of(reservation, plates=(), shows_progress=True):
     departure = reservation.departure_datetime
     return_ = reservation.return_datetime or departure + datetime.timedelta(hours=1)
     return {
         "id": str(reservation.id),
-        "title": event_title(reservation, shows_assignment),
+        "title": event_title(reservation, plates),
         "start": departure.isoformat(timespec="seconds"),
         "end": return_.isoformat(timespec="seconds"),
         "allDay": False,
@@ -85,14 +95,29 @@ def events():
         reservations = reservations.filter(return_datetime__gte=range_start)
     if range_end:
         reservations = reservations.filter(departure_datetime__lt=range_end)
+    # ไม่ dereference รถ/พขร./ผู้ขอทีละคำขอ: role ของผู้ดูโหลดครั้งเดียว ทะเบียนรถหาด้วย query เดียว
+    reservations = list(reservations.only(*EVENT_FIELDS).no_dereference())
     user = current_user._get_current_object()
-    fleet_staff = flow.is_fleet_staff(g.organization, user)
+    roles = flow.viewer_roles(g.organization, user)
+    shown_car_ids = {
+        reservation.id: [
+            assignment.car.id for assignment in reservation.assignments if assignment.car is not None
+        ]
+        for reservation in reservations
+        if flow.can_see_assignment(reservation, user, roles=roles)
+    }
+    plates = {
+        car.id: car.license_plate
+        for car in models.Car.objects(
+            id__in=[car_id for ids in shown_car_ids.values() for car_id in ids]
+        ).only("license_plate")
+    }
     return jsonify(
         [
             event_of(
                 reservation,
-                flow.can_see_assignment(reservation, user, fleet_staff=fleet_staff),
-                flow.can_see_progress(reservation, user, fleet_staff=fleet_staff),
+                [plates[car_id] for car_id in shown_car_ids.get(reservation.id, []) if car_id in plates],
+                flow.can_see_progress(reservation, user, roles=roles),
             )
             for reservation in reservations
         ]
@@ -110,15 +135,13 @@ def event_modal(reservation_id):
         reservation = None
     if reservation is None:
         abort(404)
+    user = current_user._get_current_object()
+    roles = flow.viewer_roles(g.organization, user)
     return render_template(
         "/car_reservation/calendar/event_modal.html",
         organization=g.organization,
         reservation=reservation,
         steps=stepper(reservation),
-        shows_progress=flow.can_see_progress(
-            reservation, current_user._get_current_object()
-        ),
-        shows_assignment=flow.can_see_assignment(
-            reservation, current_user._get_current_object()
-        ),
+        shows_progress=flow.can_see_progress(reservation, user, roles=roles),
+        shows_assignment=flow.can_see_assignment(reservation, user, roles=roles),
     )

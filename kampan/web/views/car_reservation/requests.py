@@ -91,12 +91,12 @@ def index():
         organization=g.organization, creator=user, **filters.query
     ).order_by("-created_date")
     # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
-    fleet_staff = flow.is_fleet_staff(g.organization, user)
+    roles = flow.viewer_roles(g.organization, user)
     reservations = list(reservations)
     hidden_ids = {
         reservation.id
         for reservation in reservations
-        if not flow.can_see_progress(reservation, user, fleet_staff=fleet_staff)
+        if not flow.can_see_progress(reservation, user, roles=roles)
     }
     if filters.status in flow.HIDDEN_PROGRESS_STATUSES:
         reservations = [r for r in reservations if r.id not in hidden_ids]
@@ -107,7 +107,7 @@ def index():
         if reservation.id not in hidden_ids
         and (
             items := issue_menu_items(
-                reservation, user, can_issue_finance, fleet_staff=fleet_staff
+                reservation, user, can_issue_finance, roles=roles
             )
         )
     }
@@ -123,16 +123,16 @@ def index():
     )
 
 
-def issue_menu_items(reservation, user, can_issue_finance, fleet_staff=None):
+def issue_menu_items(reservation, user, can_issue_finance, roles=None):
     """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน": เฉพาะเอกสารที่ user ออกได้ (ว่าง = ไม่แสดงเมนู)
 
     ใบขอใช้รถ (PDF) ดาวน์โหลดตรง (download=1) ส่วนเอกสารเบิกไปหน้าฟอร์มกรอกเงิน
-    can_issue_finance และ fleet_staff คำนวณครั้งเดียวต่อหน้า (ไม่ขึ้นกับคำขอ)
+    can_issue_finance และ roles (flow.viewer_roles) คำนวณครั้งเดียวต่อหน้า (ไม่ขึ้นกับคำขอ)
     ป้ายใบขอรายคันไม่บอกทะเบียนจนกว่าผู้ดูจะเห็นรถ (can_see_assignment)
     """
-    if not flow.can_print_paper(reservation, user, fleet_staff=fleet_staff):
+    if not flow.can_print_paper(reservation, user, roles=roles):
         return []
-    shows_cars = flow.can_see_assignment(reservation, user, fleet_staff=fleet_staff)
+    shows_cars = flow.can_see_assignment(reservation, user, roles=roles)
     common = {"request_id": reservation.id, "organization_id": g.organization.id}
     assignments = reservation.assignments
     if len(assignments) > 1:
@@ -728,8 +728,9 @@ def render_detail(reservation, approve_error=None):
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []
     form.step.data = reservation.current_step
-    shows_assignment = flow.can_see_assignment(reservation, user)
-    shows_progress = flow.can_see_progress(reservation, user)
+    roles = flow.viewer_roles(g.organization, user)
+    shows_assignment = flow.can_see_assignment(reservation, user, roles=roles)
+    shows_progress = flow.can_see_progress(reservation, user, roles=roles)
     audit_logs = (
         reservation.audit_logs
         if shows_assignment
@@ -746,7 +747,7 @@ def render_detail(reservation, approve_error=None):
         current_step_label=flow.step_label(current_key) if current_key else "",
         can_act=flow.can_act(reservation, user),
         asks_extra_travelers=flow.asks_extra_travelers(reservation),
-        can_print_paper=flow.can_print_paper(reservation, user),
+        can_print_paper=flow.can_print_paper(reservation, user, roles=roles),
         can_edit=flow.can_edit(reservation, user),
         can_cancel=flow.can_cancel(reservation, user),
         can_confirm_cancel=flow.can_confirm_cancel(reservation, user),

@@ -413,15 +413,34 @@ def assignment_reveal_date(app: "models.CarReservation") -> datetime.date:
         day -= datetime.timedelta(days=1)
 
 
-def is_fleet_staff(organization: "models.Organization", user: "models.User | None") -> bool:
+@dataclasses.dataclass(frozen=True)
+class ViewerRoles:
+    """role ของผู้ดูที่กฎการเห็นผลใช้ หน้าที่วนหลายคำขอโหลดครั้งเดียวด้วย viewer_roles แล้วส่งต่อ"""
+
+    fleet_staff: bool = False
+    head_division_ids: frozenset = frozenset()
+
+
+def viewer_roles(organization: "models.Organization", user: "models.User | None") -> ViewerRoles:
+    """role ของ user ใน org ด้วย query เดียว: ผู้จัดรถ/ผู้อนุมัติของกอง และฝ่ายที่เป็นหัวหน้า"""
     if user is None:
-        return False
-    return "admin" in user.roles or (
-        models.OrganizationUserRole.objects(
-            organization=organization, user=user, status="active", roles__in=list(FLEET_ROLES)
-        ).first()
-        is not None
-    )
+        return ViewerRoles()
+    fleet_staff = "admin" in user.roles
+    head_division_ids = set()
+    for member in (
+        models.OrganizationUserRole.objects(organization=organization, user=user, status="active")
+        .no_dereference()
+        .only("roles", "division")
+    ):
+        fleet_staff = fleet_staff or any(role in FLEET_ROLES for role in member.roles)
+        if "head" in member.roles and member.division is not None:
+            head_division_ids.add(_ref_id(member.division))
+    return ViewerRoles(fleet_staff, frozenset(head_division_ids))
+
+
+def _is_assigned_driver(app: "models.CarReservation", user: "models.User") -> bool:
+    # อ่าน id จากข้อมูลดิบ ไม่ dereference พขร. ทีละชุด
+    return any(_ref_id(assignment._data.get("driver")) == user.id for assignment in app.assignments)
 
 
 def assignment_hidden_from_requester(
@@ -437,34 +456,32 @@ def can_see_assignment(
     app: "models.CarReservation",
     user: "models.User | None",
     today: datetime.date | None = None,
-    fleet_staff: bool | None = None,
+    roles: ViewerRoles | None = None,
 ) -> bool:
     """user เห็นรถ/พขร./ผู้ร่วมเดินทางที่ผู้จัดรถจัดให้คำขอนี้ไหม
 
-    fleet_staff ส่งมาได้เมื่อตรวจ is_fleet_staff ไว้แล้ว (หน้าที่วนหลายคำขอ เช่นปฏิทิน)
+    roles ส่งมาได้เมื่อโหลด viewer_roles ไว้แล้ว (หน้าที่วนหลายคำขอ เช่นปฏิทิน)
     """
     if user is None:
         return False
     if not assignment_hidden_from_requester(app, today):
         return True
-    if any(assignment.driver == user for assignment in app.assignments):
+    if _is_assigned_driver(app, user):
         return True
-    if fleet_staff is None:
-        fleet_staff = is_fleet_staff(app.organization, user)
-    return fleet_staff
+    return (roles or viewer_roles(app.organization, user)).fleet_staff
 
 
 def can_see_progress(
     app: "models.CarReservation",
     user: "models.User | None",
     today: datetime.date | None = None,
-    fleet_staff: bool | None = None,
+    roles: ViewerRoles | None = None,
 ) -> bool:
     """user เห็นความคืบหน้า (สถานะ) ของคำขอนี้ไหม
 
     ผู้ขอและสมาชิกอื่นไม่เห็นขณะคำขอยังดำเนินการและเหลือเกิน 3 วันทำการก่อนออกเดินทาง
     ผู้จัดรถ พขร. ของงาน และหัวหน้าฝ่ายของผู้ขอ (อนุมัติขั้นแรก) เห็นทันที
-    fleet_staff ส่งมาได้เมื่อตรวจ is_fleet_staff ไว้แล้ว
+    roles ส่งมาได้เมื่อโหลด viewer_roles ไว้แล้ว
     """
     if user is None:
         return False
@@ -472,13 +489,12 @@ def can_see_progress(
         return True
     if (today or datetime.date.today()) >= assignment_reveal_date(app):
         return True
-    if fleet_staff is None:
-        fleet_staff = is_fleet_staff(app.organization, user)
-    if fleet_staff:
+    if _is_assigned_driver(app, user):
         return True
-    if any(assignment.driver == user for assignment in app.assignments):
-        return True
-    return _is_division_head(app, user)
+    roles = roles or viewer_roles(app.organization, user)
+    return roles.fleet_staff or (
+        app.division is not None and _ref_id(app.division) in roles.head_division_ids
+    )
 
 
 def audit_logs_without_assignment(app):
@@ -669,7 +685,7 @@ def can_act(app, user):
 
 
 def can_print_paper(
-    app: "models.CarReservation", user: "models.User | None", fleet_staff: bool | None = None
+    app: "models.CarReservation", user: "models.User | None", roles: ViewerRoles | None = None
 ) -> bool:
     """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
     ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
@@ -678,7 +694,7 @@ def can_print_paper(
     """
     if user is None or app.status not in ("active", "completed"):
         return False
-    if app.status == "active" and not can_see_progress(app, user, fleet_staff=fleet_staff):
+    if app.status == "active" and not can_see_progress(app, user, roles=roles):
         return False
     return (
         user == app.creator

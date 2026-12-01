@@ -7,6 +7,7 @@
 import datetime
 from unittest.mock import MagicMock, patch
 
+import mongomock
 import pytest
 from lxml import html as lxml_html
 
@@ -403,6 +404,47 @@ def test_profile_counts_hidden_requests_in_one_separate_tile_not_in_their_status
     tile = doc.xpath("//*[@data-status='hidden']/..")[0]
     assert "รอผล" in tile.text_content()
     assert tile.xpath(".//*[@data-tip]/@data-tip") == [HIDDEN_TIP]
+
+
+def test_calendar_shows_the_tone_to_the_head_of_the_requesters_division_only(world):
+    reservation = world.reservation()
+
+    assert event_classes(world, world.head)[str(reservation.id)] == ["event-success"]
+    assert event_classes(world, world.other_head)[str(reservation.id)] == ["event-hidden"]
+
+
+# ---------- จำนวน query ไม่โตตามจำนวนคำขอ ----------
+
+
+@pytest.fixture
+def finds(monkeypatch):
+    """ชื่อ collection ของทุก find (รวม find_one และการ dereference) ที่เกิดขึ้น"""
+    calls = []
+    original = mongomock.collection.Collection.find
+
+    def find(self, *args, **kwargs):
+        calls.append(self.name)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(mongomock.collection.Collection, "find", find)
+    return calls
+
+
+def finds_for(world, finds, user, path, reservations):
+    for _ in range(reservations):
+        world.reservation()
+    finds.clear()
+    assert world.get(user, path).status_code == 200
+    return len(finds)
+
+
+@pytest.mark.parametrize("who", ["staff", "head", "other_head"])
+@pytest.mark.parametrize("path", ["/calendar/events", "/profile"])
+def test_hidden_progress_checks_do_not_query_per_request(world, finds, who, path):
+    user = getattr(world, who)
+    one = finds_for(world, finds, user, path, reservations=1)
+
+    assert finds_for(world, finds, user, path, reservations=3) == one
 
 
 # ---------- แจ้งเตือน ----------

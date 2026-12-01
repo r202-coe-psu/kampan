@@ -16,13 +16,18 @@ module = Blueprint("profile", __name__, url_prefix="/profile")
 def index():
     organization = g.organization
     user = current_user._get_current_object()
-    mine = models.CarReservation.objects(organization=organization, creator=user)
-    fleet_staff = flow.is_fleet_staff(organization, user)
+    # โหลดเฉพาะฟิลด์ที่นับและกฎการเห็นผลใช้ ไม่ dereference ทีละคำขอ
+    mine = (
+        models.CarReservation.objects(organization=organization, creator=user)
+        .only("status", "departure_datetime", "division", "assignments")
+        .no_dereference()
+    )
+    roles = flow.viewer_roles(organization, user)
     counts = {status: 0 for status, _ in models.car_reservations.RESERVATION_STATUS}
     # คำขอที่ยังไม่เห็นความคืบหน้านับรวมเป็นช่อง "รอผล" ไม่นับตามสถานะจริง
     counts["hidden"] = 0
     for reservation in mine:
-        if flow.can_see_progress(reservation, user, fleet_staff=fleet_staff):
+        if flow.can_see_progress(reservation, user, roles=roles):
             counts[reservation.status] += 1
         else:
             counts["hidden"] += 1
