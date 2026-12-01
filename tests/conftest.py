@@ -318,3 +318,16 @@ def create_ma():
         return procurement
 
     return _create_ma
+
+
+@pytest.fixture
+def assignments_revealed(monkeypatch):
+    """ผู้ขอเห็นรถ/พขร. ทันที สำหรับเทสต์ที่ใช้วันเดินทางไกลในอนาคตแต่ไม่ได้ทดสอบการซ่อนผลการจัดรถ
+
+    การซ่อนจนเหลือ 3 วันทำการทดสอบที่ test_car_reservation_assignment_reveal.py
+    """
+    from kampan.utils import car_reservation_flow
+
+    monkeypatch.setattr(
+        car_reservation_flow, "assignment_hidden_from_requester", lambda app, today=None: False
+    )

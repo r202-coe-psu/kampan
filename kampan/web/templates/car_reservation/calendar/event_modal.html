@@ -32,7 +32,7 @@
     </div>
 
     {# หนึ่งชุด (รถ + พขร. + OT) ต่อรถหนึ่งคันที่ผู้จัดรถจัดให้ #}
-    {% if reservation.assignments %}
+    {% if reservation.assignments and shows_assignment %}
     <div class="mt-3 grid grid-cols-1 gap-3" data-role="assignments">
       {% for assignment in reservation.assignments %}
       <div class="grid grid-cols-1 gap-3 md:grid-cols-2" data-role="assignment">

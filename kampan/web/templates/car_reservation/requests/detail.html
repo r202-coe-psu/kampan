@@ -107,13 +107,20 @@
   {% call Item('เวลารับ') %}{{ reservation.pickup_time }}{% endcall %}
 {% endcall %}
 
+{% if assignment_reveal_date and reservation.assignments %}
+{% call InfoCard('รถและพนักงานขับรถ', icon='ph-car') %}
+  <div class="md:col-span-2 text-base-content/70" data-role="assignment-hidden">
+    ผู้จัดรถจัดรถให้แล้ว ระบบจะแสดงรถและพนักงานขับรถตั้งแต่วันที่ {{ assignment_reveal_date.strftime('%d/%m/%Y') }} (3 วันทำการก่อนเดินทาง)
+  </div>
+{% endcall %}
+{% endif %}
 {% if assignment_cards %}
 {% for card in assignment_cards %}
 {% set assignment = card.assignment %}
 {% include '/car_reservation/requests/_assignment.html' %}
 {% endfor %}
 {% endif %}
-{% if reservation.extra_travelers %}
+{% if reservation.extra_travelers and shows_assignment %}
 {% call InfoCard('ผู้ร่วมเดินทาง', icon='ph-users') %}
   {% call Item('ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด', role='extra-travelers', wide=True) %}{{ reservation.extra_travelers }}{% endcall %}
 {% endcall %}
@@ -133,7 +140,7 @@
     {# DaisyUI 5.7: timeline-snap-icon ทับ timeline-compact ทำให้ไอคอนไปอยู่กลางและการ์ดชิดขวา: บังคับคอลัมน์ซ้ายเป็น 0 ให้ชิดซ้าย #}
     <style>[data-role="audit-log"].timeline-vertical > li { --timeline-col-start: 0px; }</style>
     <ul class="timeline timeline-vertical timeline-snap-icon timeline-compact" data-role="audit-log">
-      {% for log in reservation.audit_logs %}
+      {% for log in audit_logs %}
       <li>
         {% if not loop.first %}<hr class="bg-base-300" />{% endif %}
         <div class="timeline-middle text-primary"><i class="ph ph-check-circle text-xl"></i></div>

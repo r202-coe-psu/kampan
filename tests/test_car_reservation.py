@@ -597,6 +597,7 @@ def test_a_project_file_that_is_not_really_a_pdf_downloads_as_an_attachment(worl
     "request_type, province_scope",
     [("domestic", "out_of_province"), ("abroad", "in_province")],
 )
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_records_extra_travelers_for_out_of_province_domestic_and_abroad(
     world, request_type, province_scope
 ):
@@ -1459,6 +1460,7 @@ def test_dispatcher_step_logs_overtime_and_extra_travelers_when_set(world):
     assert changes["ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด"] == ("-", "นายสมชาย")
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_assigns_car_and_driver_then_everyone_sees_them_on_the_detail(world):
     car_application = request_at_dispatcher(world)
 
@@ -1896,6 +1898,7 @@ def test_bookings_that_do_not_overlap_or_are_not_live_do_not_block_assignment(
     assert car_application.cars == [world.car]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_assignment_is_recorded_in_the_audit_log_with_plate_and_driver(world):
     car_application = request_at_dispatcher(world)
 
@@ -2373,6 +2376,7 @@ def test_supervisor_approval_notifies_every_member_with_the_dispatcher_role(
     assert sorted(recipients) == sorted([world.dispatcher.email, delegate.email])
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_final_approval_tells_the_requester_and_the_driver_the_request_is_active(
     world, mock_redis_queue
 ):
@@ -2604,6 +2608,7 @@ def test_cancelling_after_assignment_notifies_the_dispatcher_to_acknowledge(
     assert recipients == [world.dispatcher.email]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_direct_cancel_notifies_the_requester_and_confirmed_cancel_adds_the_driver(
     world, mock_redis_queue
 ):

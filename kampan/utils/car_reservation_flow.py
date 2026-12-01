@@ -387,6 +387,91 @@ def can_view_timeline(organization, user):
     return any(has_role(organization, user, role) for role in TIMELINE_ROLES)
 
 
+# ผู้ขอเห็นรถและ พขร. ที่จัดให้เมื่อเหลือไม่เกินกี่วันทำการก่อนวันออกเดินทาง
+ASSIGNMENT_REVEAL_BUSINESS_DAYS = 3
+# ฝ่ายจัดรถและผู้อนุมัติของกองเห็นรถและ พขร. ทันที (หัวหน้าฝ่ายของผู้ขอรอเหมือนผู้ขอ)
+FLEET_ROLES = ("admin", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
+# ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
+ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
+ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
+
+
+def assignment_reveal_date(app):
+    """วันแรกที่เหลือไม่เกิน ASSIGNMENT_REVEAL_BUSINESS_DAYS วันทำการถึงวันออกเดินทาง (นับแบบ business_days_between)"""
+    departure = app.departure_datetime.date()
+    holidays = {
+        h.date
+        for h in models.CarHoliday.objects(
+            organization=app.organization,
+            date__gte=departure - datetime.timedelta(days=90),
+            date__lte=departure,
+        )
+    }
+    day, counted = departure, 0
+    while True:
+        if day.weekday() < 5 and day not in holidays:
+            counted += 1
+            if counted > ASSIGNMENT_REVEAL_BUSINESS_DAYS:
+                return day
+        day -= datetime.timedelta(days=1)
+
+
+def is_fleet_staff(organization, user):
+    if user is None:
+        return False
+    return "admin" in user.roles or (
+        models.OrganizationUserRole.objects(
+            organization=organization, user=user, status="active", roles__in=list(FLEET_ROLES)
+        ).first()
+        is not None
+    )
+
+
+def assignment_hidden_from_requester(app, today=None):
+    """จัดรถแล้วแต่ยังไม่ถึงวันที่ผู้ขอเห็นรถและ พขร."""
+    if not app.assignments or app.status == "completed":
+        return False
+    return (today or datetime.date.today()) < assignment_reveal_date(app)
+
+
+def can_see_assignment(app, user, today=None, fleet_staff=None):
+    """user เห็นรถ/พขร./ผู้ร่วมเดินทางที่ผู้จัดรถจัดให้คำขอนี้ไหม
+
+    fleet_staff ส่งมาได้เมื่อตรวจ is_fleet_staff ไว้แล้ว (หน้าที่วนหลายคำขอ เช่นปฏิทิน)
+    """
+    if user is None:
+        return False
+    if not assignment_hidden_from_requester(app, today):
+        return True
+    if any(assignment.driver == user for assignment in app.assignments):
+        return True
+    if fleet_staff is None:
+        fleet_staff = is_fleet_staff(app.organization, user)
+    return fleet_staff
+
+
+def audit_logs_without_assignment(app):
+    """ประวัติสำหรับผู้ที่ยังไม่เห็นรถ: รายการจัดรถยังอยู่ แต่ไม่มีข้อความและข้อมูลรถ/พขร."""
+    logs = []
+    for log in app.audit_logs:
+        if log.step_key == "dispatcher" and log.action == "approved" or log.action in ASSIGNMENT_LOG_ACTIONS:
+            log = models.car_reservations.ReservationAuditLog(
+                action=log.action,
+                actor=log.actor,
+                created_date=log.created_date,
+                step_key=log.step_key,
+                step_label=log.step_label,
+                comment="",
+                changes=[
+                    change
+                    for change in log.changes
+                    if not change.field.startswith(ASSIGNMENT_CHANGE_PREFIXES)
+                ],
+            )
+        logs.append(log)
+    return logs
+
+
 def can_create_insert(organization, user):
     """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มงานแทรกได้"""
     return has_role(organization, user, "dispatcher")

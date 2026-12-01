@@ -85,6 +85,7 @@ def test_events_list_live_reservations_and_leave_out_denied_and_cancelled(world)
     assert {event["id"] for event in events} == {str(r.id) for r in shown.values()}
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_event_shows_departure_time_destination_and_plate_over_the_whole_trip(world):
     reservation = world.reservation(
         departure=datetime.datetime(2031, 1, 10, 8, 30),
@@ -159,6 +160,7 @@ def modal_url(world, reservation, organization=None):
     return f"{BASE}/{reservation.id}/modal?organization_id={organization.id}"
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_modal_shows_trip_car_driver_status_stepper_and_link_to_the_request(world):
     reservation = world.reservation(
         departure=datetime.datetime(2031, 1, 10, 8, 30),
@@ -201,6 +203,7 @@ def two_car_reservation(world, create_car, create_user, assign_user_to_org):
     return reservation, second_car, second_driver
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_event_title_lists_the_plates_of_every_assignment(
     world, create_car, create_user, assign_user_to_org
 ):
@@ -213,6 +216,7 @@ def test_event_title_lists_the_plates_of_every_assignment(
     assert titles[str(single.id)] == "08:30 น. ภูเก็ต (กก 1234)"  # คันเดียวหน้าตาเดิม
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_modal_lists_every_assignment_with_its_car_driver_and_overtime(
     world, create_car, create_user, assign_user_to_org
 ):

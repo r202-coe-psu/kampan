@@ -382,6 +382,7 @@ def test_detail_groups_the_information_into_titled_cards(world):
     assert "10/01/2031 08:30" in sections["การเดินทาง"]
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_detail_adds_cards_for_the_assigned_car_and_the_form_details(world):
     reservation = world.reservation(
         status="active",

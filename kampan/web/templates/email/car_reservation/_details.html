@@ -10,5 +10,8 @@
 {% if driver_name %}
 พนักงานขับรถ: {{ driver_name }}
 {% endif %}
+{% if assignment_reveal_date %}
+รถและพนักงานขับรถ: จัดให้แล้ว แสดงในระบบตั้งแต่วันที่ {{ assignment_reveal_date }}
+{% endif %}
 
 ลิงก์: {{ request_url }}

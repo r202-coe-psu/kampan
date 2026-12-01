@@ -667,6 +667,7 @@ def render_detail(reservation, approve_error=None):
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []
     form.step.data = reservation.current_step
+    shows_assignment = flow.can_see_assignment(reservation, user)
     return render_template(
         "/car_reservation/requests/detail.html",
         organization=g.organization,
@@ -680,7 +681,14 @@ def render_detail(reservation, approve_error=None):
         can_cancel=flow.can_cancel(reservation, user),
         can_confirm_cancel=flow.can_confirm_cancel(reservation, user),
         cancel_form=forms.car_reservation.CancelRequestForm(),
-        assignment_cards=assignment_cards(reservation, user),
+        assignment_cards=assignment_cards(reservation, user) if shows_assignment else [],
+        shows_assignment=shows_assignment,
+        assignment_reveal_date=None
+        if shows_assignment
+        else flow.assignment_reveal_date(reservation),
+        audit_logs=reservation.audit_logs
+        if shows_assignment
+        else flow.audit_logs_without_assignment(reservation),
         required_vehicle_count=required_count,
         requested_vehicle_kind=requested_kind_of(reservation),
         off_campus=any(a.closed_off_campus for a in reservation.assignments),
@@ -802,13 +810,17 @@ def mileage_photo(request_id, assignment_id, side):
 def paper(request_id, assignment_id):
     """ใบขอใช้รถ (PDF) ตามแบบฟอร์มทางการของประเภทใบขอ หนึ่งใบต่อชุด (ไม่ระบุชุด = ชุดแรก)"""
     reservation = get_request_or_404(request_id)
-    if not flow.can_print_paper(reservation, current_user._get_current_object()):
+    user = current_user._get_current_object()
+    if not flow.can_print_paper(reservation, user):
         abort(403)
+    hide_assignment = not flow.can_see_assignment(reservation, user)
     if assignment_id is None:
         assignment = reservation.first_assignment
     else:
         assignment = get_assignment_or_404(reservation, assignment_id)
-    pdf = utils.car_reservation_paper.render_pdf(reservation, assignment)
+    pdf = utils.car_reservation_paper.render_pdf(
+        reservation, assignment, hide_assignment=hide_assignment
+    )
     filename = pdf_filename(PAPER_FILE_LABELS[reservation.request_type], reservation)
     if len(reservation.assignments) > 1 and assignment is not None:
         # หนึ่งใบต่อชุด: ชื่อไฟล์บอกลำดับชุด (คำขอคันเดียวใช้ชื่อเดิม)

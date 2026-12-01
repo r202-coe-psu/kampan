@@ -1,8 +1,10 @@
 import datetime
 
 from flask import Blueprint, abort, g, jsonify, render_template, request
+from flask_login import current_user
 
 from kampan import models
+from kampan.utils import car_reservation_flow as flow
 from kampan.web import acl
 from kampan.web.views.car_reservation.requests import stepper
 
@@ -24,22 +26,22 @@ EVENT_TONES = {
 PLATE_SEPARATOR = ", "
 
 
-def event_title(reservation):
+def event_title(reservation, shows_assignment=True):
     time = reservation.departure_datetime.strftime("%H:%M")
     title = f"{time} น. {reservation.location or '-'}"
-    plates = [car.license_plate for car in reservation.cars]
+    plates = [car.license_plate for car in reservation.cars] if shows_assignment else []
     if plates:
         # คำขอหลายคันแสดงทะเบียนทุกคัน คันเดียวหน้าตาเดิม
         title += f" ({PLATE_SEPARATOR.join(plates)})"
     return title
 
 
-def event_of(reservation):
+def event_of(reservation, shows_assignment=True):
     departure = reservation.departure_datetime
     return_ = reservation.return_datetime or departure + datetime.timedelta(hours=1)
     return {
         "id": str(reservation.id),
-        "title": event_title(reservation),
+        "title": event_title(reservation, shows_assignment),
         "start": departure.isoformat(timespec="seconds"),
         "end": return_.isoformat(timespec="seconds"),
         "allDay": False,
@@ -75,7 +77,17 @@ def events():
         reservations = reservations.filter(return_datetime__gte=range_start)
     if range_end:
         reservations = reservations.filter(departure_datetime__lt=range_end)
-    return jsonify([event_of(reservation) for reservation in reservations])
+    user = current_user._get_current_object()
+    fleet_staff = flow.is_fleet_staff(g.organization, user)
+    return jsonify(
+        [
+            event_of(
+                reservation,
+                flow.can_see_assignment(reservation, user, fleet_staff=fleet_staff),
+            )
+            for reservation in reservations
+        ]
+    )
 
 
 @module.route("/<reservation_id>/modal")
@@ -94,4 +106,7 @@ def event_modal(reservation_id):
         organization=g.organization,
         reservation=reservation,
         steps=stepper(reservation),
+        shows_assignment=flow.can_see_assignment(
+            reservation, current_user._get_current_object()
+        ),
     )
