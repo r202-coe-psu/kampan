@@ -19,6 +19,8 @@
     background: var(--color-base-100);
   }
   .tl-flush .tl-scroll { max-height: none; border: 0; border-radius: 0; }
+  .tl-flush .tl-head { will-change: transform; }
+  .tl-flush .tl-head.is-pinned { box-shadow: 0 6px 8px -6px color-mix(in oklab, var(--color-base-content) 25%, transparent); }
   .tl-inner { position: relative; min-width: calc(var(--tl-car-col) + var(--tl-days) * var(--tl-day-min)); }
 
   /* ส่วนหัว: เดือน, วัน, (ชั่วโมง เฉพาะมุมมอง 1 วัน) ติดบนเมื่อเลื่อนลง และมุมซ้ายติดทั้งบนและซ้าย */

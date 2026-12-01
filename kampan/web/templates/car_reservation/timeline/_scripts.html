@@ -20,4 +20,30 @@
     });
     document.body.addEventListener('htmx:afterSwap', apply);
   })();
+
+  // หน้าตารางรถยาวตามจำนวนรถ (ไม่มีกล่อง scroll แนวตั้ง) หัวตารางจึง sticky เองไม่ได้
+  // เลื่อนหัวตารางลงตามหน้าจอแทน แต่ไม่ให้เลยแถวสุดท้าย
+  (function () {
+    var queued = false;
+    function pin() {
+      queued = false;
+      document.querySelectorAll('.tl-flush .tl-scroll').forEach(function (box) {
+        var head = box.querySelector('.tl-head');
+        if (!head) return;
+        var room = box.offsetHeight - head.offsetHeight;
+        var shift = Math.min(Math.max(0, -box.getBoundingClientRect().top), Math.max(0, room));
+        head.style.transform = shift ? 'translateY(' + shift + 'px)' : '';
+        head.classList.toggle('is-pinned', shift > 0);
+      });
+    }
+    function schedule() {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(pin);
+    }
+    document.addEventListener('scroll', schedule, { capture: true, passive: true });
+    window.addEventListener('resize', schedule);
+    document.body.addEventListener('htmx:afterSwap', schedule);
+    schedule();
+  })();
 </script>
