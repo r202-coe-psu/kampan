@@ -640,3 +640,51 @@ def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
         assert "badge-solid" in line, name
     css = (templates.parent.parent / "static/css/setup.css").read_text()
     assert ".vehicle-badges .badge:not(.role-badge, .module-badge, .badge-solid)" in css
+
+
+# ---- เตือนรถมินิบัสตอนเลือกประเภทรถ ----------------------------------------------
+
+HOLIDAY_ALERT = "//*[@data-role='holiday-vehicle-alert']"
+
+
+def test_domestic_form_has_a_hidden_holiday_vehicle_alert_tied_to_the_vehicle_kind(world):
+    doc = world.page(world.staff, "/requests/new", type="domestic")
+
+    (alert,) = doc.xpath(HOLIDAY_ALERT)
+    assert alert.get("hidden") is not None  # ยังไม่ได้เลือกมินิบัส
+    assert alert.get("role") == "alert"
+    assert "รถมินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์" in words(alert)
+    assert "ระบบไม่ได้ตรวจวันให้" in words(alert)
+    assert "กรุณาตรวจสอบวันเดินทางกับวันหยุดจริงก่อนยื่นคำขอ" in words(alert)
+    assert alert.get("data-for") == "vehicle_kind"
+    assert alert.get("data-vehicles").split(",") == ["มินิบัส"]
+
+
+def test_editing_a_minibus_request_shows_the_holiday_vehicle_alert_right_away(world):
+    reservation = world.reservation(
+        current_step=0,
+        details=models.car_reservations.DomesticDetails(
+            vehicle_kind="มินิบัส", vehicle_count=1, district="หาดใหญ่", province="สงขลา"
+        ),
+        pickup_place="หน้าตึก",
+        pickup_time="08:00",
+        passenger_number=3,
+    )
+    doc = world.page(world.staff, f"/requests/{reservation.id}/edit")
+
+    (alert,) = doc.xpath(HOLIDAY_ALERT)
+    assert alert.get("hidden") is None
+
+
+@pytest.mark.parametrize("request_type", ["abroad", "welfare", "airport"])
+def test_other_request_types_have_no_holiday_vehicle_alert(world, request_type):
+    doc = world.page(world.staff, "/requests/new", type=request_type)
+
+    assert doc.xpath(HOLIDAY_ALERT) == []
+
+
+def test_the_dispatchers_urgent_form_has_no_holiday_vehicle_alert(world):
+    # คำขอเร่งด่วนของผู้จัดรถไม่ถูกจำกัดรถมินิบัส
+    doc = world.page(world.dispatcher, "/requests/urgent")
+
+    assert doc.xpath(HOLIDAY_ALERT) == []

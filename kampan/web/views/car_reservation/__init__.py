@@ -25,6 +25,16 @@ def inject_inbox():
 
 
 @module.context_processor
+def inject_holiday_only_vehicles():
+    """รถที่ให้บริการเฉพาะวันหยุดและข้อความเตือน: ฟอร์มคำขอเตือนตอนเลือก (ระบบไม่ตรวจวันให้ ผู้ขอตรวจเอง)"""
+    flow = utils.car_reservation_flow
+    return {
+        "holiday_only_vehicles": flow.HOLIDAY_ONLY_VEHICLES,
+        "holiday_only_vehicle_notice": flow.HOLIDAY_ONLY_VEHICLE_NOTICE,
+    }
+
+
+@module.context_processor
 def inject_is_driver():
     """เห็นเมนูรายการงานไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)

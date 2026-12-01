@@ -101,9 +101,12 @@ def asks_extra_travelers(app):
         app.request_type == "domestic" and app.province_scope == "out_of_province"
     )
 
-HOLIDAY_ONLY_VEHICLES = ("เก๋ง", "มินิบัส")
-HOLIDAY_ONLY_VEHICLE_ERROR = (
-    "รถเก๋ง/มินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์"
+# มินิบัสให้บริการเฉพาะวันหยุด (รถเก๋งจองได้ทุกวัน ตัดสินใจ 2569-12-01)
+# ระบบไม่ตรวจวันให้ เพราะวันหยุดเปลี่ยนทุกปี: ฟอร์มแค่เตือนตอนเลือก ผู้ขอตรวจวันเองก่อนยื่น
+HOLIDAY_ONLY_VEHICLES = ("มินิบัส",)
+HOLIDAY_ONLY_VEHICLE_NOTICE = (
+    "รถมินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์ "
+    "ระบบไม่ได้ตรวจวันให้ กรุณาตรวจสอบวันเดินทางกับวันหยุดจริงก่อนยื่นคำขอ"
 )
 
 
@@ -170,13 +173,6 @@ def earliest_regular_departure(organization, request_type, today=None):
     return utils.business_days.nth_business_day_after(
         organization, today or datetime.date.today(), min_business_days(request_type)
     )
-
-
-def vehicle_allowed_for_trip(organization, vehicle_kind, first_day, last_day):
-    """รถเก๋ง/มินิบัสใช้ได้เฉพาะเมื่อทุกวันของการเดินทางเป็นวันเสาร์-อาทิตย์หรือวันหยุด"""
-    if vehicle_kind not in HOLIDAY_ONLY_VEHICLES:
-        return True
-    return utils.business_days.all_days_off(organization, first_day, last_day)
 
 
 def route_for(request_type, province_scope):

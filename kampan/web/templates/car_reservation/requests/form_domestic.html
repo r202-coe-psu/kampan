@@ -5,6 +5,28 @@
   {{ renderer.render_field(form.vehicle_count) }}
   {{ renderer.render_field(form.passenger_number) }}
 </div>
+{% if urgent_by_dispatcher is not defined %}
+{# เตือนทันทีที่เลือกรถมินิบัส ระบบไม่ตรวจวันให้ ผู้ขอตรวจกับวันหยุดจริงเอง (ไม่แสดงในคำขอเร่งด่วนของผู้จัดรถ)
+   hidden อยู่ที่ div ครอบ เพราะ .alert ตั้ง display เองจนทับ attribute hidden #}
+<div role="alert" data-role="holiday-vehicle-alert" data-for="{{ form.vehicle_kind.id }}"
+     data-vehicles="{{ holiday_only_vehicles | join(',') }}"
+     {% if form.vehicle_kind.data not in holiday_only_vehicles %}hidden{% endif %}>
+  <div class="alert alert-warning alert-soft border-2 border-warning">
+    <i class="ph ph-warning text-lg text-warning"></i>
+    <span class="font-medium text-base-content">{{ holiday_only_vehicle_notice }}</span>
+  </div>
+</div>
+<script>
+  (function () {
+    var alertBox = document.querySelector('[data-role="holiday-vehicle-alert"]');
+    var select = document.getElementById(alertBox.dataset.for);
+    var vehicles = alertBox.dataset.vehicles.split(",");
+    select.addEventListener("change", function () {
+      alertBox.hidden = vehicles.indexOf(select.value) === -1;
+    });
+  })();
+</script>
+{% endif %}
 {% endcall %}
 
 {% call FormSection('จุดหมายและวัตถุประสงค์', icon='ph-flag') %}

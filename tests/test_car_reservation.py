@@ -752,41 +752,29 @@ def trip_on(data, first_day, last_day):
     return data
 
 
-SEDAN_WEEKDAY_ERROR = "รถเก๋ง/มินิบัสให้บริการเฉพาะวันเสาร์-อาทิตย์และวันหยุดนักขัตฤกษ์"
-
-
-@pytest.mark.parametrize("vehicle_kind", ["เก๋ง", "มินิบัส"])
-def test_sedan_or_minibus_is_refused_when_the_trip_includes_a_weekday(
-    world, vehicle_kind
-):
-    saturday = upcoming(5)
-    data = trip_on(
-        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=2)
-    )
-    data["vehicle_kind"] = vehicle_kind
-
-    response = post_new(world, data)
-
-    assert response.status_code == 200
-    assert SEDAN_WEEKDAY_ERROR in response.get_data(as_text=True)
-    assert models.CarReservation.objects(creator=world.requester).count() == 0
-
-
-def test_sedan_is_accepted_on_a_weekend_trip(world):
-    saturday = upcoming(5)
-    data = trip_on(
-        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=1)
-    )
-    data["vehicle_kind"] = "เก๋ง"
+def test_minibus_on_a_weekday_is_accepted_and_left_to_the_requester_to_check(world):
+    # วันหยุดเปลี่ยนทุกปี ระบบจึงไม่ตรวจวันให้ ผู้ขอตรวจเองตามข้อความเตือนในฟอร์ม
+    monday = upcoming(0)
+    data = trip_on(world.request_data("domestic"), monday, monday + datetime.timedelta(days=1))
+    data["vehicle_kind"] = "มินิบัส"
 
     assert post_new(world, data).status_code == 302
 
 
-def test_sedan_is_accepted_when_the_weekday_of_the_trip_is_an_org_holiday(world):
-    monday = upcoming(0)
-    models.CarHoliday(organization=world.org, date=monday, name="วันหยุดพิเศษ").save()
-    data = trip_on(world.request_data("domestic"), monday, monday)
+def test_minibus_is_accepted_on_a_weekend_trip(world):
+    saturday = upcoming(5)
+    data = trip_on(
+        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=1)
+    )
     data["vehicle_kind"] = "มินิบัส"
+
+    assert post_new(world, data).status_code == 302
+
+
+def test_sedan_is_accepted_on_a_weekday_trip(world):
+    monday = upcoming(0)
+    data = trip_on(world.request_data("domestic"), monday, monday + datetime.timedelta(days=1))
+    data["vehicle_kind"] = "เก๋ง"
 
     assert post_new(world, data).status_code == 302
 
