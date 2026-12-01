@@ -92,18 +92,20 @@ def index():
     ).order_by("-created_date")
     # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
     fleet_staff = flow.is_fleet_staff(g.organization, user)
-    hidden_ids = [
+    reservations = list(reservations)
+    hidden_ids = {
         reservation.id
         for reservation in reservations
         if not flow.can_see_progress(reservation, user, fleet_staff=fleet_staff)
-    ]
+    }
     if filters.status in flow.HIDDEN_PROGRESS_STATUSES:
-        reservations = reservations.filter(id__nin=hidden_ids)
+        reservations = [r for r in reservations if r.id not in hidden_ids]
     can_issue_finance = finance.can_issue(g.organization, user)
     issue_menus = {
         reservation.id: items
         for reservation in reservations
-        if (
+        if reservation.id not in hidden_ids
+        and (
             items := issue_menu_items(
                 reservation, user, can_issue_finance, fleet_staff=fleet_staff
             )
@@ -113,7 +115,7 @@ def index():
         "/car_reservation/requests/index.html",
         organization=g.organization,
         reservations=reservations,
-        hidden_progress_ids=set(hidden_ids),
+        hidden_progress_ids=hidden_ids,
         issue_menus=issue_menus,
         filters=filters,
         request_types=models.car_reservations.RESERVATION_TYPES,
