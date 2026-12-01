@@ -159,3 +159,31 @@ def test_two_car_request_lists_one_paper_per_car_with_its_assignment_id(world):
         assert f"/paper/{first.assignment_id}" in papers[0].get("href")
         assert f"/paper/{second.assignment_id}" in papers[1].get("href")
         assert all("download=1" in p.get("href") for p in papers)
+
+
+def test_division_head_who_requested_two_cars_does_not_see_plates_before_the_reveal_date(
+    world,
+):
+    # หัวหน้าฝ่ายเห็นความคืบหน้าของคำขอฝ่ายตัวเองทันที แต่ยังไม่เห็นรถจนถึงวันเปิดเผย
+    division = models.Division(name="ฝ่ายบริการ", organization=world.org).save()
+    member = models.OrganizationUserRole.objects(
+        organization=world.org, user=world.head
+    ).first()
+    member.division = division
+    member.save()
+    reservation = world.reservation(
+        world.head, status="active", cars=[world.car, world.car2]
+    )
+    reservation.division = division
+    reservation.departure_datetime = datetime.datetime(2031, 1, 10, 8, 30)
+    reservation.return_datetime = datetime.datetime(2031, 1, 10, 16, 30)
+    reservation.save()
+    doc = world.page(world.head)
+
+    for where in (ROW, CARD):
+        (control,) = controls(doc, where)
+        papers = items(control, "issue-paper")
+        assert [" ".join(p.text_content().split()) for p in papers] == [
+            "ใบขอใช้รถ คันที่ 1",
+            "ใบขอใช้รถ คันที่ 2",
+        ]

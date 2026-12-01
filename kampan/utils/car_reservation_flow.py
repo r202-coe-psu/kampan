@@ -656,7 +656,7 @@ def can_act(app, user):
     return has_role(app.organization, user, key)
 
 
-def can_print_paper(app, user):
+def can_print_paper(app, user, fleet_staff=None):
     """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
     ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
 
@@ -664,7 +664,7 @@ def can_print_paper(app, user):
     """
     if user is None or app.status not in ("active", "completed"):
         return False
-    if app.status == "active" and not can_see_progress(app, user):
+    if app.status == "active" and not can_see_progress(app, user, fleet_staff=fleet_staff):
         return False
     return (
         user == app.creator

@@ -103,7 +103,11 @@ def index():
     issue_menus = {
         reservation.id: items
         for reservation in reservations
-        if (items := issue_menu_items(reservation, user, can_issue_finance))
+        if (
+            items := issue_menu_items(
+                reservation, user, can_issue_finance, fleet_staff=fleet_staff
+            )
+        )
     }
     return render_template(
         "/car_reservation/requests/index.html",
@@ -117,14 +121,16 @@ def index():
     )
 
 
-def issue_menu_items(reservation, user, can_issue_finance):
+def issue_menu_items(reservation, user, can_issue_finance, fleet_staff=None):
     """รายการในเมนู "ออกเอกสาร" ของแถวใน "คำขอของฉัน": เฉพาะเอกสารที่ user ออกได้ (ว่าง = ไม่แสดงเมนู)
 
     ใบขอใช้รถ (PDF) ดาวน์โหลดตรง (download=1) ส่วนเอกสารเบิกไปหน้าฟอร์มกรอกเงิน
-    can_issue_finance คำนวณครั้งเดียวต่อหน้า (สิทธิ์การเงินไม่ขึ้นกับคำขอ)
+    can_issue_finance และ fleet_staff คำนวณครั้งเดียวต่อหน้า (ไม่ขึ้นกับคำขอ)
+    ป้ายใบขอรายคันไม่บอกทะเบียนจนกว่าผู้ดูจะเห็นรถ (can_see_assignment)
     """
-    if not flow.can_print_paper(reservation, user):
+    if not flow.can_print_paper(reservation, user, fleet_staff=fleet_staff):
         return []
+    shows_cars = flow.can_see_assignment(reservation, user, fleet_staff=fleet_staff)
     common = {"request_id": reservation.id, "organization_id": g.organization.id}
     assignments = reservation.assignments
     if len(assignments) > 1:
@@ -132,7 +138,7 @@ def issue_menu_items(reservation, user, can_issue_finance):
             {
                 "role": "issue-paper",
                 "label": f"ใบขอใช้รถ คันที่ {index}"
-                + (f" ({a.car.license_plate})" if a.car else ""),
+                + (f" ({a.car.license_plate})" if a.car and shows_cars else ""),
                 "href": url_for(
                     "car_reservation.requests.paper",
                     assignment_id=a.assignment_id,
