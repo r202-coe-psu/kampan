@@ -473,7 +473,7 @@ def audit_logs_without_assignment(app):
     """ประวัติสำหรับผู้ที่ยังไม่เห็นรถ: รายการจัดรถยังอยู่ แต่ไม่มีข้อความและข้อมูลรถ/พขร."""
     logs = []
     for log in app.audit_logs:
-        if log.step_key == "dispatcher" and log.action == "approved" or log.action in ASSIGNMENT_LOG_ACTIONS:
+        if (log.step_key == "dispatcher" and log.action == "approved") or log.action in ASSIGNMENT_LOG_ACTIONS:
             log = models.car_reservations.ReservationAuditLog(
                 action=log.action,
                 actor=log.actor,
