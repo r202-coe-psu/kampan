@@ -15,8 +15,8 @@ staging และ production **ไม่เคย deploy POC car form templates 
 | 4 | ฝ่าย (division) + head ของทุกฝ่ายที่มีผู้ขอ | **ต้องทำ** (ตั้งค่า) | ผู้ขอต้องมีฝ่าย, ฝ่ายต้องมี `head` ไม่งั้นยื่นไม่ได้ |
 | 5 | `Car.seat_count` (field ใหม่, ไม่บังคับใน model) | **ควรทำ** | กรอกที่นั่งของรถในหน้า "จัดการรถ" ของระบบจองรถ (ฟอร์มนี้บังคับกรอก) รถ DIIS ไม่ต้อง |
 | 6 | `Car.vehicle_type` (field ใหม่) | ควรทำสำหรับรถของระบบจองรถ | กรอกในหน้าจัดการรถ |
-| 7 | collection ใหม่ `car_reservations`, `car_holidays` | ไม่ต้อง | สร้างเองตอนใช้งาน |
-| 8 | วันหยุด (`car_holidays`) | ควรทำ | กรอกวันหยุดของปี (หน้า settings ยังไม่ทำ) ไม่กรอก = นับแค่เสาร์-อาทิตย์ |
+| 7 | collection ใหม่ `car_reservations` | ไม่ต้อง | สร้างเองตอนใช้งาน |
+| 8 | ~~วันหยุด (`car_holidays`)~~ | ไม่ต้อง | ถอดออกแล้ว (2569-12-01) วันทำการ = จันทร์-ศุกร์ ถ้ามี collection `car_holidays` ค้างใน DB ลบทิ้งได้ |
 | 9 | email template ของระบบจองรถ (6 ประเภทใหม่) | ไม่บังคับ | ไม่ตั้ง = ใช้ข้อความมาตรฐานของระบบ ตั้งได้ในหน้า email template กลุ่ม "ระบบจองรถ" |
 | 10 | `User.picture` เปลี่ยนขนาดเก็บ (512px, thumbnail 128px) | ไม่ต้อง | รูปเดิมยังอ่านได้ รูปใหม่ถูกย่อตอนบันทึก |
 | 11 | Index | **ควรทำ** | ดูข้อ 4 |
@@ -54,7 +54,6 @@ db.car_reservations.createIndex({organization: 1, status: 1, current_step: 1})  
 db.car_reservations.createIndex({organization: 1, creator: 1, created_date: -1})  // คำขอของฉัน
 db.car_reservations.createIndex({organization: 1, car: 1, departure_datetime: 1}) // รถชนเวลา + สถิติ
 db.car_reservations.createIndex({organization: 1, driver: 1, departure_datetime: 1})
-db.car_holidays.createIndex({organization: 1, date: 1}, {unique: true})
 ```
 
 ## 5. รายการที่จะเปลี่ยนต่อ (จะอัปเดต log นี้)

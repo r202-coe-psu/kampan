@@ -119,7 +119,7 @@ class Organization:
 - ขอรถล่วงหน้า **อย่างน้อย 3 วันทำการ** และ **ไม่เกิน 30 วัน** นับจากวันยื่นถึงวันเดินทาง
 - น้อยกว่า 3 วันทำการ (เร่งด่วน): **ยื่นได้** แต่แสดง modal เตือนก่อนยืนยัน และติดป้าย "เร่งด่วน" ในคำขอ
 - เกิน 30 วัน: ยื่นไม่ได้ (validation error)
-- วันทำการ = จันทร์-ศุกร์ ที่ไม่อยู่ในรายการวันหยุดของ org (ตาราง `CarHoliday` ที่ admin เพิ่มได้) ดู Q6
+- วันทำการ = จันทร์-ศุกร์ (ไม่นับวันหยุดนักขัตฤกษ์: ถอด `CarHoliday` ออกแล้ว 2569-12-01 ดูข้อ 24 ใน `car_reservation_questions_2569-12-01.md`)
 
 กฎเพิ่มจากหมายเหตุบนแบบฟอร์มจริง (ขัดหรือเพิ่มจาก PDF สไลด์ ต้องยืนยัน Q11):
 
@@ -259,7 +259,6 @@ PDF บอกว่า "สีสถานะให้แสดงตามท�
 |---|---|
 | `Organization` | `enabled_modules` (ข้อ 0.3) |
 | collection ใหม่ `car_flow_positions` | `CarFlowPosition`: `organization`, `position_key`, `user`, `delegates[User]` (เลขา) |
-| collection ใหม่ `car_holidays` | `organization`, `date`, `name` |
 | `Car` | `vehicle_type` (จาก POC), `seat_count` |
 | collection ใหม่ `snor_car_requests` | `SnorCarRequest`: organization, creator, division, ฟิลด์ร่วมของคำขอ (สถานที่, เวลาไป-กลับ, ผู้โดยสาร, เหตุผล, โทร, car, driver, เลขไมล์), `request_type`, `province_scope`, `supervisor`, `on_behalf_of_club` (ชื่อชมรม), `is_urgent`, `route_snapshot[str]`, `current_step`, `step_approvals[StepApproval]`, `audit_logs[CarApplicationAuditLog]`, `details` (ฟิลด์เฉพาะประเภท), `schedule_change` (เวลาที่ผู้จัดรถเสนอ + สถานะยืนยัน), `fuel_liters`, `expense_case` |
 | `SnorCarRequest.status` | `pending`, `active`, `completed`, `denied`, `cancel_requested`, `cancelled` (DIIS ไม่เปลี่ยน) |
@@ -294,7 +293,6 @@ PDF บอกว่า "สีสถานะให้แสดงตามท�
 | `/stats` | ผู้จัดรถ, หัวหน้า, admin | สัปดาห์/เดือน/ปี (D4, S1) |
 | `/vehicles` | ทุกคน | ข้อมูลรถ + พขร. + เบอร์โทร (R5) |
 | `/settings/positions` | admin | ตั้งค่าตำแหน่ง → ผู้ใช้ + เลขา |
-| `/settings/holidays` | admin | วันหยุด |
 
 หน้าของโมดูลนี้เอง (ไม่ใช้ร่วมกับ DIIS): ปฏิทิน, งานคนขับ (ปิดงาน + เลขไมล์/น้ำมัน/กรณีค่าใช้จ่าย), ประวัติการใช้รถ, จัดการรถ (ใช้ model `Car` ร่วม), แบบประเมิน (ใช้ model `CarFeedbackTemplate/Response` ร่วม) เริ่มจาก copy UI ปัจจุบันแล้วปรับตามที่ สนอ. ขอ
 

@@ -75,7 +75,7 @@
 - [ ] การ์ด "ระบบที่เปิดใช้" ในหน้าแก้ org ของ admin ระบบ (checkbox + radio flow), ห้ามเปลี่ยน flow เมื่อมีคำขอค้าง, audit การเปลี่ยน
 - [ ] org ใหม่เริ่มที่ `[]`
 - [ ] `CarFlowPosition` + หน้า `/settings/positions` (เลือกผู้ใช้ต่อตำแหน่ง, เลขา, ห้าม พขร.)
-- [ ] `CarHoliday` + หน้า `/settings/holidays` + `business_days_between()`
+- [x] `business_days_between()` (จันทร์-ศุกร์) · ~~`CarHoliday` + หน้า `/settings/holidays`~~ ถอดออก 2569-12-01
 - [ ] `Car.seat_count` ในฟอร์มรถ
 
 ### Phase 2: ยื่นและอนุมัติ (3 วัน) — แกนหลัก
@@ -108,7 +108,7 @@
 ### Phase 6: สถิติและ deploy (1.5 วัน)
 - [ ] หน้าสถิติ สัปดาห์/เดือน/ปี (S1): จำนวนงาน, งานต่อ พขร., ไมล์ต่อรถ (aggregation pipeline)
 - [ ] index ตาม spec ข้อ 7.3
-- [ ] staging: สร้าง org สนอ. (`car_flow="snor"`), ตั้งตำแหน่ง 6 ตำแหน่ง, รถ + ที่นั่ง, วันหยุด, pilot กับกอง
+- [ ] staging: สร้าง org สนอ. (`car_flow="snor"`), ตั้งตำแหน่ง 6 ตำแหน่ง, รถ + ที่นั่ง, pilot กับกอง
 - [ ] backup ก่อน deploy (staging ไม่มี NTP นาฬิกาอาจเพี้ยน)
 
 รวมประมาณ **12–13 วันทำงาน** ไม่รวมเวลารอคำตอบ Q1–Q10
