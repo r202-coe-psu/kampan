@@ -257,7 +257,7 @@ def test_responsible_cannot_change_the_request_after_admin_confirms(world, clien
 
 
 @pytest.mark.parametrize("who", ["responsible", "creator"])
-def test_editors_can_still_edit_and_pay_a_confirmed_ma(world, client_for, existing_ma, who):
+def test_editors_cannot_edit_but_can_still_pay_a_non_renewed_ma(world, client_for, existing_ma, who):
     _set(existing_ma, "disactive", "stop")
     item = existing_ma.get_items()[0]
     pay = f"/procurement/payment/{existing_ma.id}/items/{item.id}/installments/{item.installments[0]._id}/pay?{_q(world.org)}"
@@ -269,8 +269,10 @@ def test_editors_can_still_edit_and_pay_a_confirmed_ma(world, client_for, existi
     client.post(pay, data={"paid_date": "2026-11-01", "payment_number": "PAY-OK"})
 
     assert models.ProcurementItem.objects.get(id=item.id).installments[0].paid_date is not None
+    # ไม่ต่ออายุแล้ว: แก้ข้อมูลไม่ได้ (redirect ไปหน้ารายละเอียด ชื่อไม่เปลี่ยน) แต่บันทึกจ่ายงวดได้
     assert edit.status_code == 302
-    assert models.Procurement.objects.get(id=existing_ma.id).name == "[TEST] แก้หลังยืนยัน"
+    assert f"/procurement/payment/{existing_ma.id}" in edit.headers["Location"]
+    assert models.Procurement.objects.get(id=existing_ma.id).name != "[TEST] แก้หลังยืนยัน"
     assert _state(existing_ma) == ("disactive", "stop")
 
 
