@@ -70,6 +70,17 @@ def can_edit_procurement(procurement, organization, user=None) -> bool:
     return edit_checker(organization, user)(procurement)
 
 
+def detail_edit_checker(organization, user=None) -> Callable[[models.Procurement], bool]:
+    """แก้ข้อมูล MA (หัว / รายการย่อย / ลบรายการย่อย) ได้ไหม = แก้ MA ได้ และ MA ยังไม่ถูกอนุมัติไม่ต่ออายุ
+    MA ที่ไม่ต่ออายุแล้ว (disactive) ล็อกการแก้ข้อมูลทุกคน รวม admin · บันทึกจ่ายงวด / log แจ้งเตือนยังใช้ ``edit_checker``"""
+    can_edit = edit_checker(organization, user)
+    return lambda procurement: procurement.status != "disactive" and can_edit(procurement)
+
+
+def can_edit_procurement_details(procurement, organization, user=None) -> bool:
+    return detail_edit_checker(organization, user)(procurement)
+
+
 def renewal_request_checker(organization, user=None) -> Callable[[models.Procurement], bool]:
     """คืนฟังก์ชันตรวจว่าขอต่ออายุ / ไม่ต่ออายุได้ไหม (ค้นสมาชิกครั้งเดียว ใช้ซ้ำได้ทั้งหน้ารายการ)
     ผู้รับผิดชอบรายการย่อยของ MA นี้เท่านั้นที่ขอได้ (ผู้สร้าง, คนอื่นที่แก้ได้ไม่ใช่ · admin ที่เป็นผู้รับผิดชอบรายการขอได้

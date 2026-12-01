@@ -1,5 +1,6 @@
 {% from "procurement/macros/status_badges.html" import usage_badge, renewal_badge %}
-{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none) %}
+{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_approve_stop=none, can_edit_details=none) %}
+{% set can_edit_info = can_edit_details or can_edit %}
 {% set status_badges = {
   "overdue": ("badge-outline badge-error", "border-l-error"),
   "upcoming": ("badge-outline badge-warning", "border-l-warning"),
@@ -40,7 +41,7 @@
           {% endif %}
         </div>
         {% if is_draft %}
-          {% if can_edit(item) %}
+          {% if can_edit_info(item) %}
             <a href="{{ url_for('procurement.products.edit', procurement_id=item.id, organization_id=organization.id) }}"
                class="font-semibold text-base text-base-content hover:text-warning leading-snug link link-hover block mt-0.5">
               {{ item.name }}
@@ -75,7 +76,7 @@
             {% if sub_items_list|length > 2 %}<span class="badge badge-ghost badge-sm">+{{ sub_items_list|length - 2 }} รายการ</span>{% endif %}
           {% else %}
             {% if is_draft %}
-              {% if can_edit(item) %}
+              {% if can_edit_info(item) %}
                 <a href="{{ url_for('procurement.products.edit', procurement_id=item.id, organization_id=organization.id) }}"
                    class="font-semibold text-base text-base-content hover:text-warning leading-snug link link-hover block">
                   {{ item.name }}
@@ -277,7 +278,7 @@
                 <i class="ph ph-magnifying-glass text-lg"></i>
               </a>
             </div>
-            {% if can_edit(item) %}
+            {% if can_edit_info(item) %}
             {# MA ที่มีรายการย่อยเดียว (เช่น สัญญาย่อย) กดแก้ไขแล้วไปแก้รายการย่อยนั้นโดยตรง · หลายรายการ (สัญญาหลัก) แก้เฉพาะหัว #}
             {% set sole_item = sub_items_list[0] if sub_items_list|length == 1 else none %}
             <div class="tooltip tooltip-left" data-tip="{{ 'แก้ไขรายการ' if sole_item else 'แก้ไข MA' }}">
@@ -294,6 +295,13 @@
                   data-renew-url="{{ url_for('procurement.products.renew', procurement_id=item.id, organization_id=organization.id) }}"
                   data-renew-name="{{ item.name }}" onclick="openRenewConfirm(this)">
             <i class="ph ph-arrows-clockwise text-base"></i> อนุมัติต่ออายุ
+          </button>
+          {% endif %}
+          {% if not is_draft and can_approve_stop and can_approve_stop(item) %}
+          <button type="button" class="btn btn-error btn-sm gap-1 whitespace-nowrap text-white" aria-label="อนุมัติไม่ต่ออายุ MA" data-action="approve-stop-ma"
+                  data-stop-url="{{ url_for('procurement.requisitions.non_renewal_action', requisition_procurement_id=item.id, organization_id=organization.id) }}"
+                  data-stop-name="{{ item.name }}" onclick="openStopConfirm(this)">
+            <i class="ph ph-x text-base"></i> อนุมัติไม่ต่ออายุ
           </button>
           {% endif %}
         </div>
@@ -542,6 +550,37 @@
     document.getElementById('renew_confirm_name').textContent = button.dataset.renewName;
     document.getElementById('renew_confirm_link').href = button.dataset.renewUrl;
     document.getElementById('renew_confirm_modal').showModal();
+  }
+</script>
+{% endif %}
+
+{% if can_approve_stop %}
+<dialog id="stop_confirm_modal" class="modal text-left">
+  <div class="modal-box">
+    <h3 class="text-lg font-bold text-error mb-4"><i class="ph ph-warning mr-2"></i>ยืนยันอนุมัติไม่ต่ออายุ</h3>
+    <p class="py-2">ผู้รับผิดชอบขอไม่ต่ออายุ MA นี้ คุณต้องการอนุมัติใช่หรือไม่?</p>
+    <div class="bg-base-200 p-3 rounded-lg mb-4"><p class="font-semibold" id="stop_confirm_name"></p></div>
+    <div role="alert" class="alert alert-error alert-soft mb-4">
+      <i class="ph ph-warning-circle"></i>
+      <span class="text-sm">การดำเนินการนี้ไม่สามารถย้อนกลับได้ MA จะถูกย้ายไปรายการ MA ไม่ต่ออายุ</span>
+    </div>
+    <div class="modal-action">
+      <form method="dialog"><button class="btn btn-outline">ยกเลิก</button></form>
+      <form method="post" id="stop_confirm_form" action="">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="expected_request" value="stop">
+        <input type="hidden" name="return_to" value="list">
+        <button type="submit" class="btn btn-error text-white"><i class="ph ph-x mr-1"></i>อนุมัติไม่ต่ออายุ</button>
+      </form>
+    </div>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>close</button></form>
+</dialog>
+<script>
+  function openStopConfirm(button) {
+    document.getElementById('stop_confirm_name').textContent = button.dataset.stopName;
+    document.getElementById('stop_confirm_form').action = button.dataset.stopUrl;
+    document.getElementById('stop_confirm_modal').showModal();
   }
 </script>
 {% endif %}
