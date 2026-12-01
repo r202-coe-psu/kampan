@@ -739,6 +739,7 @@ def test_pdf_modal_has_one_button_per_assignment_and_a_single_url_for_one_car(fl
     # ชุดเดียวใช้ URL ใบเดียว (ไม่มีปุ่มเลือก)
     one = request_at_dispatcher_for(fleet, 1)
     dispatch(fleet, one, dispatch_data(fleet.car3, fleet.driver3))
+    one.update(set__status="completed")  # ใบขอออกได้เฉพาะคำขอที่ completed
     one.reload()
     one_doc = lxml_html.fromstring(detail_html(fleet, one))
     (modal,) = one_doc.xpath("//dialog[@id='paper-preview-modal']")

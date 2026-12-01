@@ -108,6 +108,13 @@ def image_count(response):
     )
 
 
+def mark_completed(reservation):
+    """ปิดงานคำขอ (status = completed) เพราะออกใบขอใช้รถได้เฉพาะคำขอที่เสร็จสิ้นแล้ว"""
+    reservation.update(set__status="completed")
+    reservation.reload()
+    return reservation
+
+
 @pytest.fixture
 def world(app, create_org, create_user, assign_user_to_org, login_as, create_car):
     org = create_org("Paper Org")
@@ -193,7 +200,7 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
 
 
 def test_requester_gets_the_official_form_filled_with_the_request_and_approvals(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     response = world.paper(world.requester, reservation)
 
@@ -217,7 +224,7 @@ def test_requester_gets_the_official_form_filled_with_the_request_and_approvals(
     ],
 )
 def test_pdf_is_named_by_type_departure_date_and_short_id(world, request_type, label):
-    reservation = world.reservation(request_type)
+    reservation = mark_completed(world.reservation(request_type))
 
     response = world.paper(world.requester, reservation)
 
@@ -227,7 +234,7 @@ def test_pdf_is_named_by_type_departure_date_and_short_id(world, request_type, l
 
 
 def test_download_button_asks_for_an_attachment(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     response = world.client_for(world.requester).get(
         f"{BASE}/{reservation.id}/paper?organization_id={world.org.id}&download=1"
@@ -237,7 +244,9 @@ def test_download_button_asks_for_an_attachment(world):
 
 
 def test_an_approvers_signature_image_is_placed_on_the_form(world):
-    reservation = world.reservation("domestic", approved_steps=1)  # ผู้บังคับบัญชาอนุมัติแล้ว
+    reservation = mark_completed(
+        world.reservation("domestic", approved_steps=1)  # ผู้บังคับบัญชาอนุมัติแล้ว
+    )
     before = image_count(world.paper(world.requester, reservation))
     world.supervisor.signature.put(
         io.BytesIO(png_bytes()), filename="sign.png", content_type="image/png"
@@ -250,7 +259,7 @@ def test_an_approvers_signature_image_is_placed_on_the_form(world):
 
 
 def test_a_step_that_has_not_approved_yet_is_left_blank(world):
-    reservation = world.reservation("domestic", approved_steps=1)
+    reservation = mark_completed(world.reservation("domestic", approved_steps=1))
 
     text = pdf_text(world.paper(world.requester, reservation))
 
@@ -263,7 +272,7 @@ def test_a_step_that_has_not_approved_yet_is_left_blank(world):
     "who", ["requester", "supervisor", "other_head", "dispatcher", "org_admin"]
 )
 def test_the_requester_approvers_dispatcher_and_admin_may_print_the_form(world, who):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     response = world.paper(getattr(world, who), reservation)
 
@@ -271,7 +280,7 @@ def test_the_requester_approvers_dispatcher_and_admin_may_print_the_form(world, 
 
 
 def test_an_unrelated_member_is_refused_the_form(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     response = world.paper(world.stranger, reservation)
 
@@ -289,7 +298,7 @@ def test_an_unrelated_member_is_refused_the_form(world):
 def test_each_request_type_fills_its_own_form_with_its_type_specific_details(
     world, request_type, shown
 ):
-    reservation = world.reservation(request_type)
+    reservation = mark_completed(world.reservation(request_type))
 
     response = world.paper(world.requester, reservation)
 
@@ -311,7 +320,7 @@ def complete_trip(reservation, km_out=1000, km_in=1250, cost="1500"):
 
 
 def test_a_completed_trip_fills_the_trip_report_line_at_the_bottom_of_the_form(world):
-    reservation = complete_trip(world.reservation("domestic"))
+    reservation = mark_completed(complete_trip(world.reservation("domestic")))
 
     text = pdf_text(world.paper(world.requester, reservation))
 
@@ -320,7 +329,7 @@ def test_a_completed_trip_fills_the_trip_report_line_at_the_bottom_of_the_form(w
 
 
 def test_a_trip_that_is_not_completed_leaves_the_trip_report_line_blank(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     text = pdf_text(world.paper(world.requester, reservation))
 
@@ -329,7 +338,7 @@ def test_a_trip_that_is_not_completed_leaves_the_trip_report_line_blank(world):
 
 
 def test_a_completed_welfare_trip_also_fills_its_times_and_duration(world):
-    reservation = complete_trip(world.reservation("welfare"), km_out=500, km_in=640, cost="2750.5")
+    reservation = mark_completed(complete_trip(world.reservation("welfare"), km_out=500, km_in=640, cost="2750.5"))
 
     text = pdf_text(world.paper(world.requester, reservation))
 
@@ -340,7 +349,7 @@ def test_a_completed_welfare_trip_also_fills_its_times_and_duration(world):
 
 @pytest.mark.parametrize("request_type", ["domestic", "airport", "welfare", "abroad"])
 def test_the_requesters_own_signature_image_is_placed_on_the_form(world, request_type):
-    reservation = world.reservation(request_type, approved_steps=0)
+    reservation = mark_completed(world.reservation(request_type, approved_steps=0))
     before = image_count(world.paper(world.requester, reservation))
     world.requester.signature.put(
         io.BytesIO(png_bytes()), filename="sign.png", content_type="image/png"
@@ -359,9 +368,9 @@ def page_content(response):
 def test_the_attention_circle_to_the_physical_director_is_ticked_only_when_the_route_reaches_him(
     world,
 ):
-    in_province = world.reservation("domestic", approved_steps=0)
-    out_of_province = world.reservation(
-        "domestic", approved_steps=0, province_scope="out_of_province"
+    in_province = mark_completed(world.reservation("domestic", approved_steps=0))
+    out_of_province = mark_completed(
+        world.reservation("domestic", approved_steps=0, province_scope="out_of_province")
     )
 
     plain = page_content(world.paper(world.requester, in_province))
@@ -371,7 +380,7 @@ def test_the_attention_circle_to_the_physical_director_is_ticked_only_when_the_r
 
 
 def test_detail_page_offers_the_pdf_preview_only_to_users_who_may_print(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
     url = f"{BASE}/{reservation.id}?organization_id={world.org.id}"
 
     for user, offered in ((world.requester, True), (world.stranger, False)):
@@ -392,7 +401,7 @@ def test_steps_without_a_signature_box_on_the_official_form_are_not_printed(
     world, request_type, province_scope, unprinted
 ):
     # ตัดสินแล้ว: ขั้นที่แบบฟอร์มจริงไม่มีช่องลงนาม ไม่พิมพ์ (ดูได้ในประวัติการดำเนินการ)
-    reservation = world.reservation(request_type, province_scope=province_scope)
+    reservation = mark_completed(world.reservation(request_type, province_scope=province_scope))
 
     text = pdf_text(world.paper(world.requester, reservation))
 
@@ -402,7 +411,7 @@ def test_steps_without_a_signature_box_on_the_official_form_are_not_printed(
 
 def two_car_trip(world, create_car, create_user, assign_user_to_org):
     """คำขอที่จัด 2 ชุด: ชุดแรกรถ/พขร. ในห้อง world ชุดสองรถและ พขร. อีกคู่ ปิดงานแยกกันคนละเลขไมล์"""
-    reservation = complete_trip(world.reservation("domestic"), km_out=1000, km_in=1250, cost="1500")
+    reservation = mark_completed(complete_trip(world.reservation("domestic"), km_out=1000, km_in=1250, cost="1500"))
     second_driver = create_user("สมหมาย", "ขับเก่ง")
     assign_user_to_org(second_driver, world.org, roles=["driver"])
     second = models.CarAssignment(
@@ -492,8 +501,52 @@ def test_each_assignment_prints_its_own_pdf_with_its_own_car(
 
 
 def test_a_single_car_request_has_no_assignment_number_in_the_download_name(world):
-    reservation = world.reservation("domestic")
+    reservation = mark_completed(world.reservation("domestic"))
 
     response = world.paper(world.requester, reservation)
 
     assert f"_{str(reservation.id)[-6:]}.pdf" in response.headers["Content-Disposition"]
+
+
+@pytest.mark.parametrize(
+    "who", ["requester", "supervisor", "dispatcher", "org_admin"]
+)
+def test_the_form_is_refused_to_everyone_while_the_request_is_not_completed(world, who):
+    reservation = world.reservation("domestic")
+    assert reservation.status == "active"
+
+    response = world.paper(getattr(world, who), reservation)
+
+    assert response.status_code in (302, 403)  # abort(403) กลายเป็น redirect ผ่าน errorhandler ของแอป
+    assert response.mimetype != "application/pdf"
+
+
+def test_the_requester_gets_the_form_once_the_request_is_completed(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = world.paper(world.requester, reservation)
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+
+
+def test_detail_page_hides_the_print_button_and_modal_until_the_request_is_completed(world):
+    reservation = world.reservation("domestic")
+    url = f"{BASE}/{reservation.id}?organization_id={world.org.id}"
+
+    before = world.client_for(world.requester).get(url).get_data(as_text=True)
+    mark_completed(reservation)
+    after = world.client_for(world.requester).get(url).get_data(as_text=True)
+
+    assert 'data-role="preview-paper"' not in before
+    assert "paper-preview-modal" not in before
+    assert 'data-role="preview-paper"' in after
+    assert "paper-preview-modal" in after
+
+
+def test_a_stranger_is_still_refused_the_form_of_a_completed_request(world):
+    reservation = mark_completed(world.reservation("domestic"))
+
+    response = world.paper(world.stranger, reservation)
+
+    assert response.status_code in (302, 403)

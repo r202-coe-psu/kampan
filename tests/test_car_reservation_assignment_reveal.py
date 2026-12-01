@@ -226,12 +226,17 @@ def paper_calls(world, user, reservation, monkeypatch):
     return calls
 
 
-def test_requester_paper_leaves_the_assignment_blank_before_the_reveal_date(world, monkeypatch):
-    assert paper_calls(world, world.staff, world.reservation(), monkeypatch) == [True]
+def test_requester_paper_of_a_completed_request_has_the_assignment_even_before_the_reveal_date(
+    world, monkeypatch
+):
+    # ใบขอออกได้เฉพาะคำขอที่ completed และคำขอที่ completed ไม่ซ่อนรถ/พขร. จากผู้ขออีกแล้ว
+    reservation = world.reservation(status="completed")
+    assert paper_calls(world, world.staff, reservation, monkeypatch) == [False]
 
 
 def test_dispatcher_paper_has_the_assignment(world, monkeypatch):
-    assert paper_calls(world, world.dispatcher, world.reservation(), monkeypatch) == [False]
+    reservation = world.reservation(status="completed")
+    assert paper_calls(world, world.dispatcher, reservation, monkeypatch) == [False]
 
 
 # ---------- ปฏิทิน ----------

@@ -662,8 +662,9 @@ def can_act(app, user):
 
 
 def can_print_paper(app, user):
-    """พิมพ์ใบขอใช้รถได้: ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org"""
-    if user is None:
+    """ออกใบขอใช้รถได้เฉพาะคำขอที่เสร็จสิ้นแล้ว (completed) และเฉพาะ
+    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org"""
+    if user is None or app.status != "completed":
         return False
     return (
         user == app.creator
