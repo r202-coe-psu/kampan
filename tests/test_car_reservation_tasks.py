@@ -1030,7 +1030,7 @@ def test_the_request_completes_only_after_the_second_driver_closes_and_the_reque
     assert second.status_code == 302, second.get_data(as_text=True)
     assert pair.two_cars.status == "completed"
     [job] = email_events(mock_redis_queue, "completed")
-    assert job[2] == [pair.requester.email]
+    assert job[2] == pair.requester.email
     assert [n.event for n in notifications.inbox(pair.requester, pair.org)].count("completed") == 1
     mine, theirs = pair.two_cars.assignments
     assert (mine.last_mileage_before, mine.last_mileage) == (10000, 10250)
