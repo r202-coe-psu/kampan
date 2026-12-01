@@ -1092,6 +1092,9 @@ def close_confirmation(request_id, assignment_id):
     return redirect_to_detail
 
 
+DOCX_MIMETYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
 def finance_filename(reservation, doc):
     return pdf_filename(FINANCE_FILE_LABELS[doc], reservation)
 
@@ -1110,7 +1113,16 @@ def finance_document(request_id, doc):
         saved = finance.save_document(
             reservation, doc, form, current_user._get_current_object()
         )
-        if request.form.get("action") != "save":
+        action = request.form.get("action")
+        if action == "download_docx":
+            data = finance.FinanceData.from_form(form)
+            return send_file(
+                io.BytesIO(utils.car_reservation_finance_docx.render(doc, reservation, data)),
+                mimetype=DOCX_MIMETYPE,
+                as_attachment=True,
+                download_name=finance_filename(reservation, doc).removesuffix(".pdf") + ".docx",
+            )
+        if action != "save":
             pdf = finance.render(doc, reservation, finance.FinanceData.from_form(form))
             return send_file(
                 io.BytesIO(pdf),

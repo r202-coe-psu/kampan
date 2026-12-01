@@ -64,7 +64,12 @@
       <a class="btn btn-ghost"
          href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ย้อนกลับ</a>
       <button type="submit" name="action" value="save" class="btn btn-outline">บันทึก</button>
-      <button type="submit" name="action" value="download" class="btn btn-primary">บันทึกและดาวน์โหลด PDF</button>
+      <button type="submit" name="action" value="download_docx" class="btn btn-outline btn-primary">
+        <i class="ph ph-file-doc"></i> บันทึกและดาวน์โหลด Word
+      </button>
+      <button type="submit" name="action" value="download" class="btn btn-primary">
+        <i class="ph ph-file-pdf"></i> บันทึกและดาวน์โหลด PDF
+      </button>
     </div>
   </form>
 </div>

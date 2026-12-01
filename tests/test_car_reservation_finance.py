@@ -435,3 +435,168 @@ def test_detail_page_marks_which_documents_have_been_saved(world):
     allowance = html.split('data-doc="allowance"')[1].split("</a>")[0]
     assert 'data-role="finance-saved"' in travel
     assert 'data-role="finance-saved"' not in allowance
+
+
+# ---------------------------------------------------------------------------
+# ไฟล์ Word (.docx): แบบฟอร์มเดียวกับ PDF เติมค่าลงช่องของตารางในไฟล์ต้นฉบับ
+# ---------------------------------------------------------------------------
+
+DOCX_MIMETYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+CHECKED_BOX = "F052"
+
+
+def docx_root(data):
+    import zipfile
+
+    from lxml import etree
+
+    return etree.fromstring(zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml"))
+
+
+def text_of(element):
+    return "".join(t.text or "" for t in element.iter(W + "t")).strip()
+
+
+def docx_rows(root):
+    """ทุกแถวของทุกตาราง: [[ข้อความของแต่ละช่อง]]"""
+    return [[text_of(tc) for tc in tr.findall(W + "tc")] for tr in root.iter(W + "tr")]
+
+
+def row_with(rows, label, nth=0):
+    return [row for row in rows if label in row][nth]
+
+
+def cell_after(rows, row_label, cell_label, offset=1):
+    row = row_with(rows, row_label)
+    return row[row.index(cell_label) + offset]
+
+
+def checked(root, row_label, cell_label):
+    """ช่องสี่เหลี่ยมหน้าข้อความ cell_label ในแถวที่มี row_label ถูกติ๊กไหม"""
+    for tr in root.iter(W + "tr"):
+        cells = tr.findall(W + "tc")
+        texts = [text_of(tc) for tc in cells]
+        if row_label in texts:
+            box = cells[texts.index(cell_label) - 1]
+            return [sym.get(W + "char") for sym in box.iter(W + "sym")] == [CHECKED_BOX]
+    raise AssertionError(row_label)
+
+
+def download_docx(world, reservation, doc, **overrides):
+    response = world.client_for(world.head).post(
+        finance_url(world, reservation, doc),
+        data={**finance_data(**overrides), "action": "download_docx"},
+    )
+    assert response.status_code == 200
+    return response
+
+
+def test_finance_downloads_the_document_as_word_too(world):
+    reservation = world.reservation()
+
+    response = download_docx(world, reservation, "travel")
+
+    assert response.mimetype == DOCX_MIMETYPE
+    disposition = urllib.parse.unquote(response.headers["Content-Disposition"])
+    assert "ใบเบิกค่าเดินทาง_" in disposition
+    assert f"_{str(reservation.id)[-6:]}.docx" in disposition
+    assert saved_records(world, reservation).count() == 1
+
+
+def test_word_travel_document_fills_the_first_page_cells(world):
+    reservation = world.reservation()
+    rows = docx_rows(docx_root(download_docx(world, reservation, "travel").data))
+    money = utils.car_reservation_finance.money
+
+    assert cell_after(rows, "ตามบันทึก", "ตามบันทึก") == "ศธ 0521.1/123"
+    assert cell_after(rows, "ตามบันทึก", "ลงวันที่") == "18 พฤศจิกายน 2569"
+    assert cell_after(rows, "ได้อนุมัติให้ข้าพเจ้า", "ได้อนุมัติให้ข้าพเจ้า") == "สมชาย ใจดี"
+    assert cell_after(rows, "เดินทางไปปฏิบัติราชการ", "เดินทางไปปฏิบัติราชการ") == "ประชุม ณ กรุงเทพฯ"
+    assert cell_after(rows, "โดยออกเดินทางจาก", "ตั้งแต่วันที่") == "20 พฤศจิกายน 2569"
+    assert cell_after(rows, "และกลับถึง", "เวลา") == "08.40"
+    assert cell_after(rows, "และกลับถึง", "ตั้งแต่วันที่") == "20 พฤศจิกายน 2569"
+    assert cell_after(rows, "รวมเวลาไปราชการครั้งนี้", "เวลา") == "16.10"
+    assert cell_after(rows, "รวมเวลาไปราชการครั้งนี้", "รวมเวลาไปราชการครั้งนี้") == "0"
+    assert cell_after(rows, "รวมเวลาไปราชการครั้งนี้", "วัน") == "7"
+    assert cell_after(rows, "ค่าใช้จ่ายอื่น", "รวม") == money(830)
+    assert cell_after(rows, "จำนวนเงิน (ตัวอักษร)", "จำนวนเงิน (ตัวอักษร)") == "แปดร้อยสามสิบบาทถ้วน"
+    assert cell_after(rows, "จำนวนเงิน (ตัวอักษร)", "รวมเงินทั้งสิ้น") == money(830)
+    assert cell_after(rows, "ฉบับ", "จำนวน") == "2"
+    signer = rows[rows.index(row_with(rows, "ผู้ขอรับเงิน")) + 1]
+    assert signer == ["(", "สมชาย ใจดี", ")"]
+
+
+def test_word_travel_document_ticks_office_and_self(world):
+    root = docx_root(download_docx(world, world.reservation(), "travel").data)
+
+    assert checked(root, "โดยออกเดินทางจาก", "สำนักงาน")
+    assert not checked(root, "โดยออกเดินทางจาก", "บ้านพัก")
+    assert checked(root, "และกลับถึง", "สำนักงาน")
+    assert checked(root, "ดังนี้", "ข้าพเจ้า")
+    assert not checked(root, "ดังนี้", "คณะเดินทาง")
+
+
+def test_word_travel_document_fills_the_receipt_parts(world):
+    root = docx_root(download_docx(world, world.reservation(), "travel").data)
+    rows = docx_rows(root)
+    money = utils.car_reservation_finance.money
+
+    # หน้า 2 ส่วนรับเงิน
+    assert cell_after(rows, "ได้รับเงินค่าใช้จ่ายในการเดินทางไปปฏิบัติงาน", "จำนวน") == money(830)
+    assert cell_after(rows, "ไว้เป็นการถูกต้องแล้ว", "ไว้เป็นการถูกต้องแล้ว", -1) == "(แปดร้อยสามสิบบาทถ้วน)"
+    payee = rows[rows.index(row_with(rows, "ผู้รับเงิน")) + 1]
+    assert payee[:3] == ["(", "สมชาย ใจดี", ")"]
+    # หน้า 3 ใบสำคัญรับเงิน
+    items = [row for row in rows if row and row[0].startswith("เงินช่วยเหลือ")][0]
+    assert items[0] == "เงินช่วยเหลือค่าอาหาร พขร. (380 บาท x 1 วัน)เงินช่วยเหลือค่าอาหาร พขร. (450 บาท x 1 วัน)"
+    assert items[1] == "380450" and items[2] == "--"
+    total = rows[rows.index(items) + 1]
+    assert total[1:] == ["830", "-"]
+    paragraphs = [text_of(p) for p in root.iter(W + "p")]
+    assert any("ข้าพเจ้า" in p and "สมชาย ใจดี" in p and "อยู่บ้านเลขที่" in p for p in paragraphs)
+    assert any(p.startswith("จำนวนเงิน") and "แปดร้อยสามสิบบาทถ้วน" in p for p in paragraphs)
+
+
+def test_word_document_has_none_of_the_sample_values_of_the_original(world):
+    for doc in ("travel", "allowance"):
+        text = text_of(docx_root(download_docx(world, world.reservation(), doc).data))
+        for sample in ("นายจิรชัย", "ชื่อ-สกุล พนักงานขับรถ", "หนึ่งร้อยห้าสิบบาทถ้วน", "(บาทถ้วน)"):
+            assert sample not in text, (doc, sample)
+
+
+def test_word_allowance_document_fills_the_allowance_row(world):
+    rows = docx_rows(
+        docx_root(
+            download_docx(
+                world,
+                world.reservation(),
+                "allowance",
+                allowance_type="ประเภท ก",
+                allowance_days="0.5",
+                allowance_amount="150",
+                meal_rate_1="",
+                meal_days_1="",
+                meal_rate_2="",
+                meal_days_2="",
+            ).data
+        )
+    )
+    money = utils.car_reservation_finance.money
+
+    assert cell_after(rows, "ค่าเบี้ยเลี้ยงเดินทาง", "ค่าเบี้ยเลี้ยงเดินทาง") == "ประเภท ก"
+    assert cell_after(rows, "ค่าเบี้ยเลี้ยงเดินทาง", "จำนวน") == "0.5"
+    assert cell_after(rows, "ค่าเบี้ยเลี้ยงเดินทาง", "รวม") == money(150)
+    assert cell_after(rows, "จำนวนเงิน (ตัวอักษร)", "จำนวนเงิน (ตัวอักษร)") == "หนึ่งร้อยห้าสิบบาทถ้วน"
+    assert cell_after(rows, "ไว้เป็นการถูกต้องแล้ว", "ไว้เป็นการถูกต้องแล้ว", -1) == "(หนึ่งร้อยห้าสิบบาทถ้วน)"
+
+
+def test_finance_form_offers_pdf_and_word_downloads(world):
+    html = (
+        world.client_for(world.head)
+        .get(finance_url(world, world.reservation(), "travel"))
+        .get_data(as_text=True)
+    )
+
+    assert 'value="download"' in html
+    assert 'value="download_docx"' in html
