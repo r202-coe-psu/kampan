@@ -48,7 +48,7 @@
     <div class="flex flex-wrap items-center gap-2">
       {% if shows_progress %}{{ status_badge.render(reservation) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
       {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
-      {% if reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
+      {% if shows_assignment and reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
       {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
       {% if off_campus %}{{ status_badge.off_campus() }}{% endif %}
       {% if shows_progress and reservation.status == 'pending' %}

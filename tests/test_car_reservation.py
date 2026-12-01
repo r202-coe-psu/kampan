@@ -1472,6 +1472,7 @@ def test_dispatcher_assigns_car_and_driver_then_everyone_sees_them_on_the_detail
     assert "Driver One" in html
 
 
+@pytest.mark.usefixtures("assignments_revealed")
 def test_dispatcher_ticks_overtime_at_the_dispatcher_step_and_the_detail_shows_it(
     world,
 ):

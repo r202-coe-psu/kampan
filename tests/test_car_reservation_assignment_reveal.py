@@ -182,6 +182,15 @@ def test_detail_shows_the_assignment_to_the_dispatcher_before_the_reveal_date(wo
     assert 'data-role="assignment-hidden"' not in page
 
 
+def test_detail_hides_the_overtime_badge_from_the_requester_before_the_reveal_date(world):
+    reservation = world.reservation(
+        assignments=[models.CarAssignment(car=world.car, driver=world.driver, is_overtime=True)]
+    )
+
+    assert 'data-role="overtime-badge"' not in detail(world, world.staff, reservation)
+    assert 'data-role="overtime-badge"' in detail(world, world.dispatcher, reservation)
+
+
 def test_detail_shows_the_assignment_to_the_requester_within_three_business_days(world):
     page = detail(world, world.staff, world.reservation(departure=soon()))
 
