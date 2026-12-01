@@ -42,6 +42,6 @@
 {# แทนที่ป้ายสถานะ/ขั้นอนุมัติเมื่อผู้ดูยังไม่เห็นความคืบหน้าของคำขอ (flow.can_see_progress): "-" พร้อม tooltip บอกวันที่จะเห็น #}
 {% macro hidden_progress(class_='') %}
   {% set tip = 'จะเห็นผลเมื่อเหลือ ' ~ assignment_reveal_business_days ~ ' วันทำการก่อนวันเดินทาง' %}
-  <span class="tooltip tooltip-right cursor-help text-base-content/60 {{ class_ }}" data-role="progress-hidden"
+  <span class="tooltip tooltip-right w-fit cursor-help text-base-content/60 {{ class_ }}" data-role="progress-hidden"
         data-tip="{{ tip }}" aria-label="{{ tip }}">-</span>
 {% endmacro %}
