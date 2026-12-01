@@ -160,18 +160,16 @@ def min_business_days(request_type):
     return MIN_BUSINESS_DAYS.get(request_type, DEFAULT_MIN_BUSINESS_DAYS)
 
 
-def is_short_notice(organization, request_type, departure_date, today=None):
+def is_short_notice(request_type, departure_date, today=None):
     today = today or datetime.date.today()
-    lead = utils.business_days.business_days_between(
-        organization, today, departure_date
-    )
+    lead = utils.business_days.business_days_between(today, departure_date)
     return lead < min_business_days(request_type)
 
 
-def earliest_regular_departure(organization, request_type, today=None):
+def earliest_regular_departure(request_type, today=None):
     """วันออกเดินทางวันแรกที่ไม่นับว่ากระชั้นชิด (ก่อนหน้านี้ต้องยืนยันเป็นคำขอเร่งด่วน)"""
     return utils.business_days.nth_business_day_after(
-        organization, today or datetime.date.today(), min_business_days(request_type)
+        today or datetime.date.today(), min_business_days(request_type)
     )
 
 
@@ -406,18 +404,9 @@ HIDDEN_PROGRESS_STATUSES = ("pending", "active", "cancel_requested")
 
 def assignment_reveal_date(app):
     """วันแรกที่เหลือไม่เกิน ASSIGNMENT_REVEAL_BUSINESS_DAYS วันทำการถึงวันออกเดินทาง (นับแบบ business_days_between)"""
-    departure = app.departure_datetime.date()
-    holidays = {
-        h.date
-        for h in models.CarHoliday.objects(
-            organization=app.organization,
-            date__gte=departure - datetime.timedelta(days=90),
-            date__lte=departure,
-        )
-    }
-    day, counted = departure, 0
+    day, counted = app.departure_datetime.date(), 0
     while True:
-        if day.weekday() < 5 and day not in holidays:
+        if utils.business_days.is_business_day(day):
             counted += 1
             if counted > ASSIGNMENT_REVEAL_BUSINESS_DAYS:
                 return day
@@ -969,7 +958,7 @@ def driver_workload(
     หารถด้วย query เดียวต่อการเรียก ไม่ query ต่องาน
     ot_hours = ผลรวมชั่วโมงทำงาน (worked_hours) ของงานที่ผู้จัดรถติ๊ก OT เป็นค่าประมาณ:
     OT คือเครื่องหมายที่ผู้จัดรถติ๊กต่อชุด ไม่ได้คำนวณจากเวลานอกเวลาราชการ จึงนับทั้งงานเป็นชั่วโมง OT
-    off_day_jobs = งานที่วันออกเดินทางเป็นเสาร์/อาทิตย์ หรือตรงกับวันหยุดของ org (CarHoliday)
+    off_day_jobs = งานที่วันออกเดินทางเป็นเสาร์/อาทิตย์
     overnight_jobs = งานที่วันกลับ (เวลาปิดงานจริง ไม่มีใช้เวลากลับตามใบขอ) เป็นวันที่หลังวันออกเดินทาง
     """
     rows = {
@@ -991,13 +980,6 @@ def driver_workload(
         filters["assignments__car__in"] = cars
     if request_type:
         filters["request_type"] = request_type
-    # วันหยุดของ org ในช่วงเดียวกัน query ครั้งเดียว ไม่ query ต่องาน
-    holidays = {
-        holiday.date
-        for holiday in models.CarHoliday.objects(
-            organization=organization, date__gte=since.date(), date__lte=counted_until.date()
-        )
-    }
     jobs = models.CarReservation.objects(
         organization=organization,
         assignments__driver__in=drivers,
@@ -1017,7 +999,7 @@ def driver_workload(
         row.hours += hours
         row.km += job.distance_km or 0
         departed = job.departure_datetime.date()
-        if departed.weekday() >= 5 or departed in holidays:
+        if not utils.business_days.is_business_day(departed):
             row.off_day_jobs += 1
         returned = job.completed_at or job.return_datetime
         if returned is not None and returned.date() > departed:

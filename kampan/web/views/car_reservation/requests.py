@@ -260,7 +260,7 @@ def inbox():
 DEPARTURE_IN_THE_PAST = "วันออกเดินทางต้องไม่ย้อนหลัง"
 
 
-def validate_submission(form, organization, request_type, urgent_by_dispatcher=False):
+def validate_submission(form, request_type, urgent_by_dispatcher=False):
     """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด วันกลับ รถวันหยุด ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
 
     urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎรถวันหยุดและขอกะทันหัน (ที่เหลือยังตรวจ)
@@ -288,7 +288,7 @@ def validate_submission(form, organization, request_type, urgent_by_dispatcher=F
     if (
         submitted
         and not urgent_by_dispatcher
-        and flow.is_short_notice(organization, request_type, form.departure_date.data)
+        and flow.is_short_notice(request_type, form.departure_date.data)
     ):
         if form.confirm_urgent.data:
             is_urgent = True
@@ -298,11 +298,11 @@ def validate_submission(form, organization, request_type, urgent_by_dispatcher=F
     return submitted, short_notice_days, is_urgent
 
 
-def short_notice_context(organization, request_type):
+def short_notice_context(request_type):
     """ให้หน้าฟอร์มเตือนวันเดินทางกระชั้นชิดได้ก่อนส่ง (ไฟล์แนบจึงไม่หายไปกับการส่งรอบแรก)"""
     return {
         "min_business_days": flow.min_business_days(request_type),
-        "regular_from": flow.earliest_regular_departure(organization, request_type),
+        "regular_from": flow.earliest_regular_departure(request_type),
     }
 
 
@@ -330,7 +330,7 @@ def create():
         form.contact_email.data = user.email
 
     submitted, short_notice_days, is_urgent = validate_submission(
-        form, organization, request_type
+        form, request_type
     )
     if submitted and not flow.has_division_head(organization, division):
         flash("ฝ่ายของคุณยังไม่มีหัวหน้าฝ่าย กรุณาติดต่อผู้ดูแลระบบ", "error")
@@ -368,7 +368,7 @@ def create():
         organization=organization,
         form=form,
         short_notice_days=short_notice_days,
-        **short_notice_context(organization, request_type),
+        **short_notice_context(request_type),
         request_type=request_type,
         request_type_label=dict(models.car_reservations.RESERVATION_TYPES)[
             request_type
@@ -499,7 +499,7 @@ def create_urgent():
     )
 
     submitted, _, _ = validate_submission(
-        form, organization, request_type, urgent_by_dispatcher=True
+        form, request_type, urgent_by_dispatcher=True
     )
     chosen, half_filled = forms.car_reservation.chosen_assignments(form)
     if submitted and (half_filled or len(chosen) != form.vehicle_count.data):
@@ -784,7 +784,7 @@ def edit(request_id):
         form.prefill(reservation)
 
     submitted, short_notice_days, is_urgent = validate_submission(
-        form, organization, request_type
+        form, request_type
     )
     if submitted:
         before = form.describe(reservation)
@@ -822,7 +822,7 @@ def edit(request_id):
         organization=organization,
         form=form,
         short_notice_days=short_notice_days,
-        **short_notice_context(organization, request_type),
+        **short_notice_context(request_type),
         request_type=request_type,
         request_type_label=dict(models.car_reservations.RESERVATION_TYPES)[
             request_type

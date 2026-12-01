@@ -1193,7 +1193,7 @@ def test_new_request_form_knows_the_first_regular_departure_date_to_warn_before_
 
     doc = lxml_html.fromstring(html)
     (form,) = doc.xpath('//form[@id="reservation-form"]')
-    expected = flow.earliest_regular_departure(world.org, "abroad")
+    expected = flow.earliest_regular_departure("abroad")
     assert form.get("data-regular-from") == expected.isoformat()
     (dialog,) = form.xpath('.//dialog[@data-role="short-notice"]')
     assert dialog.get("open") is None

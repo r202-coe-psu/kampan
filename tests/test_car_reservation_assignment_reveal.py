@@ -116,12 +116,6 @@ def test_reveal_date_skips_weekends(world):
     assert flow.assignment_reveal_date(world.reservation(departure=monday)) == datetime.date(2031, 1, 8)
 
 
-def test_reveal_date_skips_organization_holidays(world):
-    models.CarHoliday(organization=world.org, date=datetime.date(2031, 1, 8), name="หยุด").save()
-
-    assert flow.assignment_reveal_date(world.reservation()) == datetime.date(2031, 1, 6)
-
-
 # ---------- ใครเห็น ----------
 
 
