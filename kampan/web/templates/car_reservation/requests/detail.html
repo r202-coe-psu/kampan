@@ -46,15 +46,15 @@
 <div class="card bg-base-100 border border-base-300 shadow-sm" data-role="request-summary">
   <div class="card-body gap-2">
     <div class="flex flex-wrap items-center gap-2">
-      {{ status_badge.render(reservation) }}
+      {% if shows_progress %}{{ status_badge.render(reservation) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
       {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
       {% if reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
       {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
       {% if off_campus %}{{ status_badge.off_campus() }}{% endif %}
-      {% if reservation.status == 'pending' %}
+      {% if shows_progress and reservation.status == 'pending' %}
       <span class="font-medium">รอ{{ current_step_label }}</span>
       {% endif %}
-      {% if reservation.status == 'cancel_requested' %}
+      {% if shows_progress and reservation.status == 'cancel_requested' %}
       <span class="font-medium">ขอยกเลิก — รอผู้จัดรถรับทราบ</span>
       {% endif %}
     </div>
@@ -85,7 +85,7 @@
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">
     <h2 class="card-title text-lg">สถานะการอนุมัติ</h2>
-    {{ ApprovalSteps(steps) }}
+    {% if shows_progress %}{{ ApprovalSteps(steps) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
   </div>
 </div>
 
@@ -107,7 +107,7 @@
   {% call Item('เวลารับ') %}{{ reservation.pickup_time }}{% endcall %}
 {% endcall %}
 
-{% if assignment_reveal_date and reservation.assignments %}
+{% if shows_progress and assignment_reveal_date and reservation.assignments %}
 {% call InfoCard('รถและพนักงานขับรถ', icon='ph-car') %}
   <div class="md:col-span-2 text-base-content/70" data-role="assignment-hidden">
     ผู้จัดรถจัดรถให้แล้ว ระบบจะแสดงรถและพนักงานขับรถตั้งแต่วันที่ {{ assignment_reveal_date.strftime('%d/%m/%Y') }} (3 วันทำการก่อนเดินทาง)

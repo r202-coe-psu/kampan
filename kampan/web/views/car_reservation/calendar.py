@@ -36,7 +36,11 @@ def event_title(reservation, shows_assignment=True):
     return title
 
 
-def event_of(reservation, shows_assignment=True):
+# ผู้ที่ยังไม่เห็นความคืบหน้าได้สีกลางสีเดียว เพื่อไม่ให้สีบอกสถานะ
+HIDDEN_EVENT_CLASS = "event-hidden"
+
+
+def event_of(reservation, shows_assignment=True, shows_progress=True):
     departure = reservation.departure_datetime
     return_ = reservation.return_datetime or departure + datetime.timedelta(hours=1)
     return {
@@ -45,7 +49,11 @@ def event_of(reservation, shows_assignment=True):
         "start": departure.isoformat(timespec="seconds"),
         "end": return_.isoformat(timespec="seconds"),
         "allDay": False,
-        "classNames": [f"event-{EVENT_TONES.get(reservation.status, 'neutral')}"],
+        "classNames": [
+            f"event-{EVENT_TONES.get(reservation.status, 'neutral')}"
+            if shows_progress
+            else HIDDEN_EVENT_CLASS
+        ],
     }
 
 
@@ -84,6 +92,7 @@ def events():
             event_of(
                 reservation,
                 flow.can_see_assignment(reservation, user, fleet_staff=fleet_staff),
+                flow.can_see_progress(reservation, user, fleet_staff=fleet_staff),
             )
             for reservation in reservations
         ]
@@ -106,6 +115,9 @@ def event_modal(reservation_id):
         organization=g.organization,
         reservation=reservation,
         steps=stepper(reservation),
+        shows_progress=flow.can_see_progress(
+            reservation, current_user._get_current_object()
+        ),
         shows_assignment=flow.can_see_assignment(
             reservation, current_user._get_current_object()
         ),

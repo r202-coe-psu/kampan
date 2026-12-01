@@ -394,6 +394,8 @@ FLEET_ROLES = ("admin", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
 # ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
 ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
 ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
+# สถานะที่ซ่อนความคืบหน้าจากผู้ขอจนถึงวันเปิดเผย (ปฏิเสธ/ยกเลิก/เสร็จแล้วเห็นเสมอ)
+HIDDEN_PROGRESS_STATUSES = ("pending", "active", "cancel_requested")
 
 
 def assignment_reveal_date(app):
@@ -448,6 +450,28 @@ def can_see_assignment(app, user, today=None, fleet_staff=None):
     if fleet_staff is None:
         fleet_staff = is_fleet_staff(app.organization, user)
     return fleet_staff
+
+
+def can_see_progress(app, user, today=None, fleet_staff=None):
+    """user เห็นความคืบหน้า (สถานะ) ของคำขอนี้ไหม
+
+    ผู้ขอและสมาชิกอื่นไม่เห็นขณะคำขอยังดำเนินการและเหลือเกิน 3 วันทำการก่อนออกเดินทาง
+    ผู้จัดรถ พขร. ของงาน และหัวหน้าฝ่ายของผู้ขอ (อนุมัติขั้นแรก) เห็นทันที
+    fleet_staff ส่งมาได้เมื่อตรวจ is_fleet_staff ไว้แล้ว
+    """
+    if user is None:
+        return False
+    if app.status not in HIDDEN_PROGRESS_STATUSES:
+        return True
+    if (today or datetime.date.today()) >= assignment_reveal_date(app):
+        return True
+    if fleet_staff is None:
+        fleet_staff = is_fleet_staff(app.organization, user)
+    if fleet_staff:
+        return True
+    if any(assignment.driver == user for assignment in app.assignments):
+        return True
+    return _is_division_head(app, user)
 
 
 def audit_logs_without_assignment(app):

@@ -4,6 +4,7 @@ from flask import Blueprint, g, render_template
 from flask_login import current_user
 
 from kampan import models
+from kampan.utils import car_reservation_flow as flow
 from kampan.web import acl
 from kampan.web.views.car_reservation.calendar import ANY_ORGANIZATION_ROLE
 
@@ -16,10 +17,15 @@ def index():
     organization = g.organization
     user = current_user._get_current_object()
     mine = models.CarReservation.objects(organization=organization, creator=user)
-    counts = {
-        status: mine.filter(status=status).count()
-        for status, _ in models.car_reservations.RESERVATION_STATUS
-    }
+    fleet_staff = flow.is_fleet_staff(organization, user)
+    counts = {status: 0 for status, _ in models.car_reservations.RESERVATION_STATUS}
+    # คำขอที่ยังไม่เห็นความคืบหน้านับรวมเป็นช่อง "รอผล" ไม่นับตามสถานะจริง
+    counts["hidden"] = 0
+    for reservation in mine:
+        if flow.can_see_progress(reservation, user, fleet_staff=fleet_staff):
+            counts[reservation.status] += 1
+        else:
+            counts["hidden"] += 1
     return render_template(
         "/car_reservation/profile/index.html",
         organization=organization,

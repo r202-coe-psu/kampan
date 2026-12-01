@@ -99,7 +99,13 @@
             </td>
             <td>{{ reservation.get_request_type_display() }}</td>
             <td>{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
-            <td>{{ status_badge.render(reservation) }} {% include '/car_reservation/feedback/_link.html' %}</td>
+            <td>
+              {% if reservation.id in hidden_progress_ids %}
+              {{ status_badge.hidden_progress() }}
+              {% else %}
+              {{ status_badge.render(reservation) }} {% include '/car_reservation/feedback/_link.html' %}
+              {% endif %}
+            </td>
             <td class="text-right">
               <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูรายละเอียด" aria-label="ดูรายละเอียด" data-role="view-request"
                  href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">
@@ -122,7 +128,11 @@
                href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">
               {{ reservation.request_reason }}
             </a>
+            {% if reservation.id in hidden_progress_ids %}
+            {{ status_badge.hidden_progress('relative z-10 shrink-0') }}
+            {% else %}
             <span class="shrink-0">{{ status_badge.render(reservation) }}</span>
+            {% endif %}
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-base-content/70">
             <span class="inline-flex items-center gap-1"><i class="ph ph-tag"></i> {{ reservation.get_request_type_display() }}</span>

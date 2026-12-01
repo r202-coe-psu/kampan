@@ -160,6 +160,7 @@ def detail(world, user, reservation):
     return response.get_data(as_text=True)
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_hides_car_driver_and_travelers_from_the_requester_before_the_reveal_date(world):
     page = detail(world, world.staff, world.reservation())
     doc = lxml_html.fromstring(page)
@@ -171,6 +172,7 @@ def test_detail_hides_car_driver_and_travelers_from_the_requester_before_the_rev
     assert notice and "07/01/2031" in notice[0].text_content()
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_audit_log_keeps_the_dispatch_entry_without_its_details_for_the_requester(world):
     doc = lxml_html.fromstring(detail(world, world.staff, world.reservation()))
 
@@ -271,6 +273,7 @@ def email_jobs(mock_q, event):
     ]
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_active_email_to_the_requester_leaves_out_the_car_and_driver_before_the_reveal_date(
     world, mock_redis_queue
 ):

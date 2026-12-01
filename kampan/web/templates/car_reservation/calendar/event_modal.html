@@ -20,7 +20,7 @@
     <h3 class="font-bold text-xl text-primary mb-4 border-b border-base-300 pb-2 flex flex-wrap items-center gap-2">
       <i class="ph ph-car-profile text-2xl"></i>
       <span>{{ reservation.get_request_type_display() }}</span>
-      {{ status_badge.render(reservation) }}
+      {% if shows_progress %}{{ status_badge.render(reservation) }}{% else %}{{ status_badge.hidden_progress() }}{% endif %}
       {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
     </h3>
 
@@ -48,7 +48,11 @@
     {% endif %}
 
     <h4 class="mt-4 font-semibold">สถานะการอนุมัติ</h4>
+    {% if shows_progress %}
     {{ ApprovalSteps(steps, class_='steps-vertical mt-2 w-full') }}
+    {% else %}
+    <div class="mt-2">{{ status_badge.hidden_progress('tooltip-right') }}</div>
+    {% endif %}
 
     <div class="modal-action">
       <a class="btn btn-primary btn-soft"

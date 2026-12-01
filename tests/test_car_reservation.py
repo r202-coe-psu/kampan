@@ -211,6 +211,7 @@ def step_data(world, key):
     return {"comment": ""}
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_requester_submits_domestic_request_and_it_waits_for_supervisor(world):
     car_application = world.submit_domestic_request()
 
@@ -796,6 +797,7 @@ def test_submitting_stores_the_requesters_division_on_the_request(world):
     assert car_application.division == world.division
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_supervisor_approval_moves_request_to_dispatcher(world):
     car_application = world.submit_domestic_request()
 
@@ -873,6 +875,7 @@ def test_submission_is_refused_when_the_division_has_no_head(world, create_user)
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_member_who_is_not_the_current_approver_cannot_approve(world):
     car_application = world.submit_domestic_request()
 
@@ -937,6 +940,7 @@ ROUTE_CASES = [
 
 
 @pytest.mark.parametrize("request_type, province_scope, expected_route", ROUTE_CASES)
+@pytest.mark.usefixtures("progress_revealed")
 def test_each_request_type_walks_its_own_route_to_active(
     world, request_type, province_scope, expected_route
 ):
@@ -968,6 +972,7 @@ def test_each_request_type_walks_its_own_route_to_active(
     assert 'data-status="active"' in page.get_data(as_text=True)
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_second_member_with_the_same_role_can_approve_and_audit_log_names_them(
     world, create_user, assign_user_to_org
 ):
@@ -1899,6 +1904,7 @@ def test_bookings_that_do_not_overlap_or_are_not_live_do_not_block_assignment(
 
 
 @pytest.mark.usefixtures("assignments_revealed")
+@pytest.mark.usefixtures("progress_revealed")
 def test_assignment_is_recorded_in_the_audit_log_with_plate_and_driver(world):
     car_application = request_at_dispatcher(world)
 
@@ -2135,6 +2141,7 @@ def test_overtime_is_locked_once_the_request_is_fully_approved(world, status):
     assert car_application.has_overtime is False
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_cancelling_after_a_car_is_assigned_asks_the_dispatcher_to_acknowledge(world):
     car_application = request_with_car_assigned(world)
 
@@ -2317,6 +2324,7 @@ def test_acknowledge_button_shows_only_to_the_dispatcher_while_cancel_is_request
 @pytest.mark.parametrize(
     "status, tone", [("cancel_requested", "badge-warning"), ("cancelled", "badge-ghost")]
 )
+@pytest.mark.usefixtures("progress_revealed")
 def test_status_badge_shows_cancel_states_in_their_own_tone(world, status, tone):
     car_application = world.submit_domestic_request()
     car_application.status = status
@@ -2377,6 +2385,7 @@ def test_supervisor_approval_notifies_every_member_with_the_dispatcher_role(
 
 
 @pytest.mark.usefixtures("assignments_revealed")
+@pytest.mark.usefixtures("progress_revealed")
 def test_final_approval_tells_the_requester_and_the_driver_the_request_is_active(
     world, mock_redis_queue
 ):

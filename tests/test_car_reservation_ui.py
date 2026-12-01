@@ -142,6 +142,7 @@ def card_titles(doc):
     return sorted(words(c).split()[0] for c in find(doc, "*", data_role="request-card"))
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_my_requests_filters_by_text_type_status_and_departure_range(world):
     world.reservation(request_reason="ประชุมวิชาการ", location="กรุงเทพฯ")
     world.reservation(
@@ -316,6 +317,7 @@ def approval(step_key, decision="approved"):
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_summary_shows_the_status_urgent_badge_and_created_date(world):
     reservation = world.reservation(
         is_urgent=True, created_date=datetime.datetime(2030, 12, 25, 10, 30)
@@ -329,6 +331,7 @@ def test_detail_summary_shows_the_status_urgent_badge_and_created_date(world):
     assert "รอผู้จัดรถ" in words(summary)
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_stepper_has_one_step_per_route_step_with_its_state_and_is_responsive(world):
     reservation = world.reservation(step_approvals=[approval("supervisor")])
 
@@ -406,6 +409,7 @@ def audit(action, **fields):
     )
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_detail_audit_log_is_a_timeline_with_one_entry_per_action(world):
     reservation = world.reservation(
         audit_logs=[

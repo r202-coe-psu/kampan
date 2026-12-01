@@ -331,3 +331,14 @@ def assignments_revealed(monkeypatch):
     monkeypatch.setattr(
         car_reservation_flow, "assignment_hidden_from_requester", lambda app, today=None: False
     )
+
+
+@pytest.fixture
+def progress_revealed(monkeypatch):
+    """ผู้ขอเห็นสถานะของคำขอที่ยังดำเนินการอยู่ทันที สำหรับเทสต์ที่ใช้วันเดินทางไกลในอนาคตแต่ไม่ได้ทดสอบการซ่อนความคืบหน้า
+
+    การซ่อนจนเหลือ 3 วันทำการทดสอบที่ test_car_reservation_progress_reveal.py
+    """
+    from kampan.utils import car_reservation_flow
+
+    monkeypatch.setattr(car_reservation_flow, "HIDDEN_PROGRESS_STATUSES", ())

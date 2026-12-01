@@ -90,10 +90,20 @@ def index():
     reservations = models.CarReservation.objects(
         organization=g.organization, creator=user, **filters.query
     ).order_by("-created_date")
+    # ผู้ขอยังไม่เห็นสถานะของคำขอที่ยังดำเนินการอยู่ (ดู can_see_progress): ตัวกรองสถานะต้องไม่เผยด้วย
+    fleet_staff = flow.is_fleet_staff(g.organization, user)
+    hidden_ids = [
+        reservation.id
+        for reservation in reservations
+        if not flow.can_see_progress(reservation, user, fleet_staff=fleet_staff)
+    ]
+    if filters.status in flow.HIDDEN_PROGRESS_STATUSES:
+        reservations = reservations.filter(id__nin=hidden_ids)
     return render_template(
         "/car_reservation/requests/index.html",
         organization=g.organization,
         reservations=reservations,
+        hidden_progress_ids=set(hidden_ids),
         filters=filters,
         request_types=models.car_reservations.RESERVATION_TYPES,
         statuses=models.car_reservations.RESERVATION_STATUS,
@@ -668,6 +678,15 @@ def render_detail(reservation, approve_error=None):
         workload = []
     form.step.data = reservation.current_step
     shows_assignment = flow.can_see_assignment(reservation, user)
+    shows_progress = flow.can_see_progress(reservation, user)
+    audit_logs = (
+        reservation.audit_logs
+        if shows_assignment
+        else flow.audit_logs_without_assignment(reservation)
+    )
+    if not shows_progress:
+        # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
+        audit_logs = [log for log in audit_logs if log.actor == user]
     return render_template(
         "/car_reservation/requests/detail.html",
         organization=g.organization,
@@ -686,9 +705,8 @@ def render_detail(reservation, approve_error=None):
         assignment_reveal_date=None
         if shows_assignment
         else flow.assignment_reveal_date(reservation),
-        audit_logs=reservation.audit_logs
-        if shows_assignment
-        else flow.audit_logs_without_assignment(reservation),
+        shows_progress=shows_progress,
+        audit_logs=audit_logs,
         required_vehicle_count=required_count,
         requested_vehicle_kind=requested_kind_of(reservation),
         off_campus=any(a.closed_off_campus for a in reservation.assignments),

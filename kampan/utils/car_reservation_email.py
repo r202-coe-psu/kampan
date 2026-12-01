@@ -72,6 +72,10 @@ def _drivers_of(reservation):
     return drivers
 
 
+# เหตุการณ์ที่บอกผลของคำขอที่ยังดำเนินการอยู่ ต้องไม่ถึงผู้ขอก่อนที่เขาจะเห็นความคืบหน้า
+PROGRESS_REVEALING_EVENTS = ("active", "vehicle_count_reduced")
+
+
 def people_for(reservation, event):
     """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (ใช้ทั้งอีเมลและแจ้งเตือนในระบบ)
 
@@ -101,6 +105,11 @@ def people_for(reservation, event):
         people = [reservation.creator]
     else:
         people = []
+    if event in PROGRESS_REVEALING_EVENTS and not car_reservation_flow.can_see_progress(
+        reservation, reservation.creator
+    ):
+        # ผู้ขอยังไม่เห็นความคืบหน้า: เหตุการณ์ที่เปิดเผยผลไม่ถึงผู้ขอ (และผู้ติดต่อ เพราะ recipients_for ตามผู้ขอ)
+        people = [person for person in people if person != reservation.creator]
     return people
 
 

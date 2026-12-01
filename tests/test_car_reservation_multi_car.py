@@ -224,6 +224,7 @@ def test_the_same_car_or_driver_twice_is_refused_with_a_flash(fleet, slots, mess
     assert message in html
 
 
+@pytest.mark.usefixtures("progress_revealed")
 def test_dispatcher_reduces_the_car_count_with_a_reason_and_the_requester_is_told(
     fleet, mock_redis_queue
 ):
