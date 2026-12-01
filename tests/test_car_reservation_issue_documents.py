@@ -125,13 +125,23 @@ def test_airport_request_offers_only_the_paper_even_to_a_head(world):
     assert items(control, "issue-finance") == []
 
 
-@pytest.mark.parametrize("status", ["pending", "active"])
-def test_request_that_is_not_completed_has_no_issue_documents_control(world, status):
-    world.reservation(world.head, status=status)
+def test_request_that_is_not_yet_approved_has_no_issue_documents_control(world):
+    world.reservation(world.head, status="pending")
     doc = world.page(world.head)
 
     assert controls(doc, ROW) == []
     assert controls(doc, CARD) == []
+
+
+def test_approved_request_offers_the_paper_but_not_the_finance_claims_yet(world):
+    # ใบเบิกใช้เวลาจริงของทริป จึงยังรอจนเสร็จสิ้น แม้ผู้ดูมีสิทธิ์ออกใบเบิก
+    world.reservation(world.head, status="active")
+    doc = world.page(world.head)
+
+    for where in (ROW, CARD):
+        (control,) = controls(doc, where)
+        assert len(items(control, "issue-paper")) == 1
+        assert items(control, "issue-finance") == []
 
 
 def test_two_car_request_lists_one_paper_per_car_with_its_assignment_id(world):

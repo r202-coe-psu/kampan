@@ -508,17 +508,53 @@ def test_a_single_car_request_has_no_assignment_number_in_the_download_name(worl
     assert f"_{str(reservation.id)[-6:]}.pdf" in response.headers["Content-Disposition"]
 
 
-@pytest.mark.parametrize(
-    "who", ["requester", "supervisor", "dispatcher", "org_admin"]
-)
-def test_the_form_is_refused_to_everyone_while_the_request_is_not_completed(world, who):
-    reservation = world.reservation("domestic")
-    assert reservation.status == "active"
+PRINTERS = ["requester", "supervisor", "dispatcher", "org_admin"]
+
+
+@pytest.mark.parametrize("who", PRINTERS)
+def test_the_form_is_refused_to_everyone_while_the_request_is_not_yet_approved(world, who):
+    reservation = world.reservation("domestic", approved_steps=1)
+    assert reservation.status == "pending"
 
     response = world.paper(getattr(world, who), reservation)
 
     assert response.status_code in (302, 403)  # abort(403) กลายเป็น redirect ผ่าน errorhandler ของแอป
     assert response.mimetype != "application/pdf"
+
+
+@pytest.mark.parametrize("who", PRINTERS)
+def test_the_form_is_available_once_the_request_is_approved(world, who):
+    reservation = world.reservation("domestic")
+    assert reservation.status == "active"
+
+    response = world.paper(getattr(world, who), reservation)
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+
+
+@pytest.mark.parametrize("status", ["denied", "cancel_requested", "cancelled"])
+def test_the_form_is_refused_for_a_request_that_is_not_going_ahead(world, status):
+    reservation = world.reservation("domestic")
+    reservation.update(set__status=status)
+    reservation.reload()
+
+    response = world.paper(world.dispatcher, reservation)
+
+    assert response.status_code in (302, 403)
+
+
+def test_the_requester_waits_for_an_approved_requests_form_until_the_result_is_shown(world):
+    # เหลือเกิน 3 วันทำการ ผู้ขอยังไม่เห็นผล ใบขอที่อนุมัติแล้วจะบอกผลก่อนเวลา จึงยังออกให้ผู้ขอไม่ได้
+    reservation = world.reservation("domestic")
+    reservation.update(
+        set__departure_datetime=datetime.datetime(2031, 1, 10, 8, 30),
+        set__return_datetime=datetime.datetime(2031, 1, 10, 17, 0),
+    )
+    reservation.reload()
+
+    assert world.paper(world.requester, reservation).status_code in (302, 403)
+    assert world.paper(world.dispatcher, reservation).status_code == 200
 
 
 def test_the_requester_gets_the_form_once_the_request_is_completed(world):
@@ -530,12 +566,15 @@ def test_the_requester_gets_the_form_once_the_request_is_completed(world):
     assert response.mimetype == "application/pdf"
 
 
-def test_detail_page_hides_the_print_button_and_modal_until_the_request_is_completed(world):
-    reservation = world.reservation("domestic")
+def test_detail_page_shows_the_print_button_and_modal_once_the_request_is_approved(world):
+    reservation = world.reservation("domestic", approved_steps=1)
     url = f"{BASE}/{reservation.id}?organization_id={world.org.id}"
 
     before = world.client_for(world.requester).get(url).get_data(as_text=True)
-    mark_completed(reservation)
+    for key in reservation.route_snapshot[1:]:
+        kwargs = {"car": world.car, "driver": world.driver} if key == "dispatcher" else {}
+        flow.approve(reservation, world.holders[key], **kwargs)
+    assert reservation.status == "active"
     after = world.client_for(world.requester).get(url).get_data(as_text=True)
 
     assert 'data-role="preview-paper"' not in before

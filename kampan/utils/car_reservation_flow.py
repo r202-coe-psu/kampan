@@ -672,9 +672,14 @@ def can_act(app, user):
 
 
 def can_print_paper(app, user):
-    """ออกใบขอใช้รถได้เฉพาะคำขอที่เสร็จสิ้นแล้ว (completed) และเฉพาะ
-    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org"""
-    if user is None or app.status != "completed":
+    """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
+    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
+
+    คำขอที่อนุมัติแล้วแต่ผู้ดูยังไม่เห็นผล (can_see_progress) ยังออกไม่ได้ เพราะใบขอบอกว่าอนุมัติแล้ว
+    """
+    if user is None or app.status not in ("active", "completed"):
+        return False
+    if app.status == "active" and not can_see_progress(app, user):
         return False
     return (
         user == app.creator
