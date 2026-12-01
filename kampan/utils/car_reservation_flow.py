@@ -682,6 +682,14 @@ class DriverWorkload:
     upcoming: int = 0
     upcoming_hours: float = 0.0
     busy: bool = False
+    ot_hours: float = 0.0
+    off_day_jobs: int = 0
+    overnight_jobs: int = 0
+
+    @property
+    def trips(self):
+        """จำนวนเที่ยวที่ทำแล้ว = งานในเวลา + งาน OT"""
+        return self.in_hours_jobs + self.ot_jobs
 
 
 class DriverJob:
@@ -755,20 +763,32 @@ def booked_hours(job, reservation=None):
     ).total_seconds() / 3600
 
 
-def _jobs_of(reservations, drivers):
-    """DriverJob ของทุกชุดที่ พขร. อยู่ในรายการ drivers (เรียงตามคำขอที่ส่งมา)"""
+def _jobs_of(reservations, drivers, car_ids=None):
+    """DriverJob ของทุกชุดที่ พขร. อยู่ในรายการ drivers (เรียงตามคำขอที่ส่งมา)
+
+    car_ids (ไม่ระบุ = ไม่กรอง): เก็บเฉพาะชุดที่รถอยู่ใน car_ids เทียบจาก id ของรถที่ถูก dereference พร้อมกัน
+    ทั้งรายการชุดของคำขออยู่แล้ว (ไม่ query ต่อชุด) คำขอสองคันที่รถตรงแค่คันเดียวจึงนับเฉพาะชุดนั้น
+    """
     ids = {driver.id for driver in drivers}
     return [
         DriverJob(reservation, assignment)
         for reservation in reservations
         for assignment in reservation.assignments
-        if assignment.driver is not None and assignment.driver.id in ids
+        if assignment.driver is not None
+        and assignment.driver.id in ids
+        and (car_ids is None or getattr(assignment.car, "id", None) in car_ids)
     ]
 
 
-def driver_jobs(organization, driver, *, now, since):
-    """(งานที่ออกเดินทางแล้วช่วง since..now ใหม่ก่อน, งาน active ที่ยังไม่ออก เรียงตามวันออก)
+def _counted_until(now, until=None):
+    """เวลาสิ้นสุดของงานที่นับว่าทำแล้ว: until แต่ไม่เกิน now"""
+    return now if until is None else min(until, now)
 
+
+def driver_jobs(organization, driver, *, now, since, until=None):
+    """(งานที่ออกเดินทางแล้วช่วง since..until ใหม่ก่อน, งาน active ที่ยังไม่ออก เรียงตามวันออก)
+
+    until ไม่ระบุ = now และไม่เกิน now เสมอ (งานที่ยังไม่ออกเดินทางไม่นับเป็นงานที่ทำแล้ว)
     ใช้เงื่อนไขเดียวกับ driver_workload ตัวเลขในหน้ารายคนจึงตรงกับตารางรวม
     คำขอที่มีหลายชุดนับเฉพาะชุดของ driver (เป็น DriverJob หนึ่งงานต่อชุด)
     """
@@ -777,7 +797,7 @@ def driver_jobs(organization, driver, *, now, since):
         assignments__driver=driver,
         status__in=["completed", "active"],
         departure_datetime__gte=since,
-        departure_datetime__lte=now,
+        departure_datetime__lte=_counted_until(now, until),
     ).order_by("-departure_datetime")
     upcoming = models.CarReservation.objects(
         organization=organization,
@@ -789,14 +809,32 @@ def driver_jobs(organization, driver, *, now, since):
 
 
 def driver_workload(
-    organization, *, now, window_start, window_end, days=30, since=None
+    organization,
+    *,
+    now,
+    window_start,
+    window_end,
+    days=30,
+    since=None,
+    until=None,
+    vehicle_type=None,
+    request_type=None,
 ):
     """แถวภาระงานของ พขร. ที่จัดได้ทุกคน เรียงงานล่าสุดน้อยไปมาก แล้วชั่วโมงน้อยไปมาก
 
-    นับงานรายชุด (assignment) ที่ออกเดินทางตั้งแต่ `since` (ไม่ระบุ = ย้อนหลัง `days` วัน) ถึง `now`
+    นับงานรายชุด (assignment) ที่ออกเดินทางตั้งแต่ `since` (ไม่ระบุ = ย้อนหลัง `days` วัน) ถึง `until`
+    (ไม่ระบุ = `now`; ระบุแล้วก็ไม่เกิน `now` เสมอ เพราะงานที่ยังไม่ออกเดินทางไม่นับเป็นงานที่ทำแล้ว)
     คำขอที่มีสองชุดนับให้ พขร. แต่ละคนแยกกัน ด้วย OT และเวลาของชุดนั้น
     km = ผลรวมระยะทาง (เลข กม. กลับ - ออก) ของงานที่ปิดแล้ว
     upcoming / upcoming_hours = งาน active ที่ยังไม่ออกเดินทาง และชั่วโมงที่จองไว้ตามใบขอ
+    (นับจาก `now` เสมอ ไม่ขึ้นกับช่วง since..until)
+    vehicle_type / request_type (ไม่ระบุ = ทุกประเภท): นับเฉพาะชุดที่รถเป็นประเภทนั้น / คำขอเป็นประเภทนั้น
+    ใช้กับทุกตัวเลขรวมถึง upcoming (ให้ภาพที่กรองแล้วสอดคล้องกัน) แต่ไม่กระทบ busy;
+    หารถด้วย query เดียวต่อการเรียก ไม่ query ต่องาน
+    ot_hours = ผลรวมชั่วโมงทำงาน (worked_hours) ของงานที่ผู้จัดรถติ๊ก OT เป็นค่าประมาณ:
+    OT คือเครื่องหมายที่ผู้จัดรถติ๊กต่อชุด ไม่ได้คำนวณจากเวลานอกเวลาราชการ จึงนับทั้งงานเป็นชั่วโมง OT
+    off_day_jobs = งานที่วันออกเดินทางเป็นเสาร์/อาทิตย์ หรือตรงกับวันหยุดของ org (CarHoliday)
+    overnight_jobs = งานที่วันกลับ (เวลาปิดงานจริง ไม่มีใช้เวลากลับตามใบขอ) เป็นวันที่หลังวันออกเดินทาง
     """
     rows = {
         driver.id: DriverWorkload(driver=driver)
@@ -804,21 +842,46 @@ def driver_workload(
     }
     drivers = [row.driver for row in rows.values()]
     since = since or now - datetime.timedelta(days=days)
+    counted_until = _counted_until(now, until)
+    filters = {}
+    car_ids = None
+    if vehicle_type:
+        cars = list(models.Car.objects(organization=organization, vehicle_type=vehicle_type))
+        car_ids = {car.id for car in cars}
+        filters["assignments__car__in"] = cars
+    if request_type:
+        filters["request_type"] = request_type
+    # วันหยุดของ org ในช่วงเดียวกัน query ครั้งเดียว ไม่ query ต่องาน
+    holidays = {
+        holiday.date
+        for holiday in models.CarHoliday.objects(
+            organization=organization, date__gte=since.date(), date__lte=counted_until.date()
+        )
+    }
     jobs = models.CarReservation.objects(
         organization=organization,
         assignments__driver__in=drivers,
         status__in=["completed", "active"],
         departure_datetime__gte=since,
-        departure_datetime__lte=now,
+        departure_datetime__lte=counted_until,
+        **filters,
     )
-    for job in _jobs_of(jobs, drivers):
+    for job in _jobs_of(jobs, drivers, car_ids):
         row = rows[job.driver.id]
+        hours = worked_hours(job)
         if job.is_overtime:
             row.ot_jobs += 1
+            row.ot_hours += hours
         else:
             row.in_hours_jobs += 1
-        row.hours += worked_hours(job)
+        row.hours += hours
         row.km += job.distance_km or 0
+        departed = job.departure_datetime.date()
+        if departed.weekday() >= 5 or departed in holidays:
+            row.off_day_jobs += 1
+        returned = job.completed_at or job.return_datetime
+        if returned is not None and returned.date() > departed:
+            row.overnight_jobs += 1
     ahead = models.CarReservation.objects(
         organization=organization,
         assignments__driver__in=drivers,
@@ -834,8 +897,10 @@ def driver_workload(
             assignments__driver__in=drivers,
             status="active",
             departure_datetime__gt=now,
+            **filters,
         ),
         drivers,
+        car_ids,
     ):
         row = rows[job.driver.id]
         row.upcoming += 1

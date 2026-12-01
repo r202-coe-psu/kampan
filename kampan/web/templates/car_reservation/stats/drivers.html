@@ -4,33 +4,217 @@
 {% block title %}แดชบอร์ดพนักงานขับรถ{% endblock %}
 
 {% block content %}
-<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-  <div role="tablist" class="tabs tabs-box">
-    {% for key, label, _ in periods %}
-    <a role="tab" class="tab {{ 'tab-active' if key == period else '' }}"
-       href="{{ url_for('car_reservation.stats.drivers', organization_id=organization.id, period=key, driver=driver_id or None) }}">{{ label }}</a>
-    {% endfor %}
-  </div>
-  <form method="get" class="flex items-center gap-2" data-role="driver-filter">
-    {{ form.organization_id }}
-    {{ form.period }}
-    {{ renderer.render_select_field(form.driver, class_="select-sm sm:w-56") }}
-  </form>
-</div>
+{% macro Number(value, digits) -%}{{ ('%.' ~ digits ~ 'f') | format(value) }}{%- endmacro %}
+
+{% set filter_endpoint = 'car_reservation.stats.drivers' %}
+{% set filter_args = {'organization_id': organization.id, 'driver': driver_id or None, 'vehicle_type': vehicle_type or None, 'request_type': request_type or None, 'availability': availability or None} %}
+{% set show_driver_select = true %}
+{% set show_extra_filters = true %}
+{% include '/car_reservation/stats/_range_filter.html' %}
 
 {% set total_jobs = rows | sum(attribute='in_hours_jobs') + rows | sum(attribute='ot_jobs') %}
-<div class="mt-4 stats stats-vertical sm:stats-horizontal w-full border border-base-300 bg-base-100 shadow-sm">
-  <div class="stat">
-    <div class="stat-title">งานทั้งหมด</div>
-    <div class="stat-value text-primary">{{ total_jobs }}</div>
+{% set top_hours = fairness.tops['hours'] %}
+{% set top_ot = fairness.tops['ot_hours'] %}
+{% set top_km = fairness.tops['km'] %}
+{% set avg = fairness.averages %}
+<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-role="headline-stats">
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="top-hours">
+    <div class="stat">
+      <div class="stat-title">ขับมากสุด</div>
+      <div class="stat-value text-primary text-2xl" data-field="top-name">{{ top_hours.driver.get_name() if top_hours else '-' }}</div>
+      <div class="stat-desc">
+        {% if top_hours %}{{ top_hours.trips }} เที่ยว · {{ Number(top_hours.hours, 1) }} ชม.{% else %}ยังไม่มีงานในช่วงนี้{% endif %}
+        · เฉลี่ยทีม {{ Number(avg['hours'], 1) }} ชม.
+      </div>
+    </div>
   </div>
-  <div class="stat">
-    <div class="stat-title">ชั่วโมงรวม</div>
-    <div class="stat-value">{{ '%.1f' | format(rows | sum(attribute='hours')) }}</div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="top-ot">
+    <div class="stat">
+      <div class="stat-title">OT มากสุด</div>
+      <div class="stat-value text-2xl" data-field="top-name">{{ top_ot.driver.get_name() if top_ot else '-' }}</div>
+      <div class="stat-desc">
+        {% if top_ot %}{{ Number(top_ot.ot_hours, 1) }} ชม. ({{ top_ot.ot_jobs }} งาน){% else %}ยังไม่มีงาน OT{% endif %}
+        · เฉลี่ยทีม {{ Number(avg['ot_hours'], 1) }} ชม.
+      </div>
+    </div>
   </div>
-  <div class="stat">
-    <div class="stat-title">ระยะทางรวม (กม.)</div>
-    <div class="stat-value">{{ rows | sum(attribute='km') }}</div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="top-km">
+    <div class="stat">
+      <div class="stat-title">ระยะทางสูงสุด</div>
+      <div class="stat-value text-2xl" data-field="top-name">{{ top_km.driver.get_name() if top_km else '-' }}</div>
+      <div class="stat-desc">
+        {% if top_km %}{{ top_km.km }} กม.{% else %}ยังไม่มีระยะทาง{% endif %}
+        · เฉลี่ยทีม {{ Number(avg['km'], 0) }} กม.
+      </div>
+    </div>
+  </div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="balance">
+    <div class="stat">
+      <div class="stat-title">ดัชนีความสมดุลของทีม</div>
+      <div class="stat-value" data-field="balance">{{ fairness.balance }}%</div>
+      <div class="stat-desc"><span class="badge badge-sm {{ fairness.balance_badge }}">{{ fairness.balance_label }}</span> วัดจากชั่วโมงขับ</div>
+    </div>
+  </div>
+</div>
+
+{# ด้านตรงข้าม: คนที่ได้งานน้อยสุด (ผู้ที่ควรได้รับงานเพิ่ม) เรียงคอลัมน์ตรงกับแถวบน #}
+{% set low_hours = fairness.bottoms['hours'] %}
+{% set low_ot = fairness.bottoms['ot_hours'] %}
+{% set low_km = fairness.bottoms['km'] %}
+{% macro LowestNote(low) -%}{% if low and low.others %} · เท่ากันอีก {{ low.others }} คน{% endif %}{%- endmacro %}
+<div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-role="lowest-stats">
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="low-hours">
+    <div class="stat">
+      <div class="stat-title">ขับน้อยสุด</div>
+      <div class="stat-value text-success text-2xl" data-field="low-name">{{ low_hours.row.driver.get_name() if low_hours else '-' }}</div>
+      <div class="stat-desc">
+        {% if low_hours %}{{ low_hours.row.trips }} เที่ยว · {{ Number(low_hours.row.hours, 1) }} ชม.{{ LowestNote(low_hours) }}{% else %}ทุกคนเท่ากัน{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="low-ot">
+    <div class="stat">
+      <div class="stat-title">OT น้อยสุด</div>
+      <div class="stat-value text-2xl" data-field="low-name">{{ low_ot.row.driver.get_name() if low_ot else '-' }}</div>
+      <div class="stat-desc">
+        {% if low_ot %}{{ Number(low_ot.row.ot_hours, 1) }} ชม. ({{ low_ot.row.ot_jobs }} งาน){{ LowestNote(low_ot) }}{% else %}ทุกคนเท่ากัน{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="low-km">
+    <div class="stat">
+      <div class="stat-title">ระยะทางต่ำสุด</div>
+      <div class="stat-value text-2xl" data-field="low-name">{{ low_km.row.driver.get_name() if low_km else '-' }}</div>
+      <div class="stat-desc">
+        {% if low_km %}{{ low_km.row.km }} กม.{{ LowestNote(low_km) }}{% else %}ทุกคนเท่ากัน{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="stats w-full border border-base-300 bg-base-100 shadow-sm" data-card="hours-gap">
+    <div class="stat">
+      <div class="stat-title">ช่องว่างชั่วโมงขับ</div>
+      <div class="stat-value" data-field="hours-gap">{{ Number(fairness.hours_gap, 1) }} ชม.</div>
+      <div class="stat-desc">คนขับมากสุด − น้อยสุด (ยิ่งน้อยยิ่งสมดุล)</div>
+    </div>
+  </div>
+</div>
+<p class="mt-2 text-sm text-base-content/60" data-role="totals">
+  รวม <span data-field="total-jobs">{{ total_jobs }}</span> งาน ·
+  <span data-field="total-hours">{{ '%.1f' | format(rows | sum(attribute='hours')) }}</span> ชม. ·
+  <span data-field="total-km">{{ rows | sum(attribute='km') }}</span> กม.
+</p>
+
+{# สีของแต่ละชุดข้อมูล (ชื่อ class เขียนตรง ๆ ให้ Tailwind สแกนเจอ); ไม่ใช้ warning/success/error ที่สื่อความหมายอื่น #}
+{% set series_colors = {'hours': 'bg-primary', 'ot_hours': 'bg-secondary', 'km': 'bg-accent', 'trips': 'bg-info'} %}
+<div class="mt-4 card bg-base-100 border border-base-300 shadow-sm" data-role="fairness-chart">
+  <div class="card-body gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="card-title">ส่วนต่างจากค่าเฉลี่ยทีม</h3>
+      {# ปุ่มเปิด/ปิดแต่ละชุดข้อมูล (ทำหน้าที่เป็นคำอธิบายสีด้วย) ทุกปุ่มโครงสร้างและขนาด btn-sm เท่ากัน
+         เปิด = btn-neutral (ทึบ) ปิด = btn-outline; สลับด้วย script ท้ายการ์ด #}
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="เลือกตัวชี้วัดที่แสดงในกราฟ" data-role="series-toggles">
+        {% for key, label, _, _ in metrics %}
+        <button type="button" class="btn btn-sm btn-neutral" data-series="{{ key }}" aria-pressed="true">
+          <span class="inline-block size-3 shrink-0 rounded-full {{ series_colors[key] }}" aria-hidden="true"></span>{{ label }}
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+    {% if fairness.bars %}
+    <div class="flex items-center justify-between gap-2 text-xs text-base-content/60 sm:pl-44 sm:pr-52">
+      <span>ต่ำกว่าเฉลี่ย ◀</span>
+      <span>เฉลี่ยทีม (0%)</span>
+      <span>▶ สูงกว่าเฉลี่ย</span>
+    </div>
+    {# data-team: ส่วนต่าง % ของ พขร. ทุกคนทั้งทีม (ตามลำดับเดิม) ให้ script คำนวณลำดับ/คำแนะนำใหม่เมื่อสลับชุดข้อมูล #}
+    <ul class="flex flex-col gap-4" data-role="fairness-rows" data-team='{{ fairness.team | tojson }}'>
+      {% for bar in fairness.bars %}
+      <li class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4" data-role="fairness-row" data-driver-id="{{ bar.row.driver.id }}">
+        <div class="flex flex-col items-start gap-1 sm:w-40 sm:shrink-0">
+          <div class="max-w-full truncate font-medium" data-field="name">{{ bar.row.driver.get_name() }}</div>
+          {% if bar.recommended %}<span class="badge badge-success badge-sm" data-role="recommended">แนะนำจ่ายงานคนถัดไป</span>{% endif %}
+        </div>
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          {% for key, label, unit, digits in metrics %}
+          {% set point = bar.series[key] %}
+          <div class="flex h-5 items-center gap-4" data-series="{{ key }}" data-percent="{{ point.percent }}">
+            <div class="relative h-3 flex-1 rounded-full bg-base-200" aria-hidden="true">
+              <div class="absolute top-0 h-full w-px bg-base-content/40" style="left: 50%"></div>
+              {% if point.percent > 0 %}
+              <div class="absolute top-0 h-full rounded-r-full {{ series_colors[key] }}" data-bar="over" style="left: 50%; width: {{ '%.1f' | format(point.width / 2) }}%"></div>
+              {% elif point.percent < 0 %}
+              <div class="absolute top-0 h-full rounded-l-full {{ series_colors[key] }}" data-bar="under" style="right: 50%; width: {{ '%.1f' | format(point.width / 2) }}%"></div>
+              {% endif %}
+            </div>
+            <div class="flex items-center gap-2 text-xs leading-none tabular-nums sm:w-48 sm:shrink-0 sm:justify-end">
+              <span data-field="value">{{ Number(point.value, digits) }} {{ unit }}</span>
+              <span class="font-semibold" data-field="percent">{{ '%+d' | format(point.percent) if point.percent else '0' }}%</span>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="text-xs text-base-content/60">ชั่วโมง OT คือชั่วโมงทำงานของงานที่ผู้จัดรถติ๊กว่าเป็น OT · เรียงจากภาระงานมากไปน้อย (ค่าเฉลี่ยของส่วนต่างตัวชี้วัดที่เปิดอยู่) คนบนสุดมีภาระมากสุด</p>
+    <script>
+      (function () {
+        const card = document.currentScript.closest('[data-role="fairness-chart"]');
+        const list = card.querySelector('[data-role="fairness-rows"]');
+        const buttons = card.querySelectorAll('[data-role="series-toggles"] [data-series]');
+        const team = JSON.parse(list.dataset.team); // พขร. ทั้งทีม ตามลำดับเดิม
+        const rows = {};
+        list.querySelectorAll('[data-role="fairness-row"]').forEach(function (li) { rows[li.dataset.driverId] = li; });
+        const on = new Set(Array.from(buttons, function (b) { return b.dataset.series; }));
+
+        // กฎเดียวกับ fairness() ใน stats.py: S = ผลรวม percent ของชุดที่เปิด; เรียง S มากไปน้อย ค่าเท่ากันคงลำดับเดิม;
+        // แนะนำ = แถวแรก (ลำดับเดิม) ที่ S ต่ำสุด เฉพาะเมื่อ S ไม่เท่ากันทุกแถว
+        function refresh() {
+          const sums = team.map(function (d) {
+            return Array.from(on).reduce(function (sum, key) { return sum + d.percents[key]; }, 0);
+          });
+          const lowest = Math.min.apply(null, sums);
+          const recommended = lowest < Math.max.apply(null, sums) ? team[sums.indexOf(lowest)].id : null;
+          team.map(function (d, i) { return { id: d.id, sum: sums[i], index: i }; })
+            .sort(function (a, b) { return b.sum - a.sum || a.index - b.index; })
+            .forEach(function (entry) {
+              const li = rows[entry.id];
+              if (!li) return; // กรองดูคนเดียว: แถวอื่นไม่อยู่ใน DOM
+              list.appendChild(li);
+              const old = li.querySelector('[data-role="recommended"]');
+              if (old) old.remove();
+              if (entry.id === recommended) {
+                const badge = document.createElement('span');
+                badge.className = 'badge badge-success badge-sm';
+                badge.dataset.role = 'recommended';
+                badge.textContent = 'แนะนำจ่ายงานคนถัดไป';
+                li.querySelector('[data-field="name"]').after(badge);
+              }
+            });
+        }
+
+        buttons.forEach(function (button) {
+          button.addEventListener('click', function () {
+            const key = button.dataset.series;
+            if (on.has(key)) {
+              if (on.size === 1) return; // ต้องเหลืออย่างน้อยหนึ่งชุด
+              on.delete(key);
+            } else {
+              on.add(key);
+            }
+            const pressed = on.has(key);
+            button.setAttribute('aria-pressed', pressed);
+            button.classList.toggle('btn-neutral', pressed);
+            button.classList.toggle('btn-outline', !pressed);
+            list.querySelectorAll('[data-series="' + key + '"]').forEach(function (line) { line.classList.toggle('hidden', !pressed); });
+            refresh();
+          });
+        });
+      })();
+    </script>
+    {% else %}
+    {{ EmptyState('ph-user', 'ไม่พบพนักงานขับรถ') }}
+    {% endif %}
   </div>
 </div>
 
@@ -46,9 +230,12 @@
             <th class="text-right">งานในเวลา</th>
             <th class="text-right">งาน OT</th>
             <th class="text-right">ชั่วโมงรวม</th>
+            <th class="text-right">ชั่วโมง OT</th>
             <th class="text-right">ระยะทาง (กม.)</th>
-            <th class="text-right">งานที่จะมาถึง</th>
-            <th class="text-right">ชั่วโมงที่จองไว้</th>
+            <th class="text-right">งานวันหยุด / เสาร์-อาทิตย์</th>
+            <th class="text-right">ค้างคืน</th>
+            <th class="text-right" title="นับจากเวลาปัจจุบัน ไม่ขึ้นกับช่วงวันที่ที่เลือก">งานที่จะมาถึง*</th>
+            <th class="text-right" title="นับจากเวลาปัจจุบัน ไม่ขึ้นกับช่วงวันที่ที่เลือก">ชั่วโมงที่จองไว้*</th>
             <th></th>
           </tr>
         </thead>
@@ -59,13 +246,16 @@
             <td class="text-right" data-field="in_hours">{{ row.in_hours_jobs }}</td>
             <td class="text-right" data-field="ot">{{ row.ot_jobs }}</td>
             <td class="text-right" data-field="hours">{{ '%.1f' | format(row.hours) }}</td>
+            <td class="text-right" data-field="ot_hours">{{ '%.1f' | format(row.ot_hours) }}</td>
             <td class="text-right" data-field="km">{{ row.km }}</td>
+            <td class="text-right" data-field="off_day">{{ row.off_day_jobs }}</td>
+            <td class="text-right" data-field="overnight">{{ row.overnight_jobs }}</td>
             <td class="text-right" data-field="upcoming">{{ row.upcoming }}</td>
             <td class="text-right" data-field="upcoming_hours">{{ '%.1f' | format(row.upcoming_hours) }}</td>
             <td class="text-right">
               <a class="btn btn-ghost btn-sm btn-square" data-role="open-driver"
                  aria-label="ดูแดชบอร์ดของ {{ row.driver.get_name() }}" title="ดูแดชบอร์ดของ {{ row.driver.get_name() }}"
-                 href="{{ url_for('car_reservation.stats.driver', driver_id=row.driver.id, organization_id=organization.id, period=period) }}">
+                 href="{{ url_for('car_reservation.stats.driver', driver_id=row.driver.id, organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat()) }}">
                 <i class="ph ph-eye text-lg"></i>
               </a>
             </td>
@@ -74,6 +264,7 @@
         </tbody>
       </table>
     </div>
+    <p class="text-xs text-base-content/60" data-role="upcoming-note">* งานที่จะมาถึงและชั่วโมงที่จองไว้ นับจากเวลาปัจจุบัน ไม่ขึ้นกับช่วงวันที่ที่เลือก</p>
     {% else %}
     {{ EmptyState('ph-user', 'ไม่พบพนักงานขับรถ') }}
     {% endif %}
