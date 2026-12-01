@@ -4,79 +4,168 @@
 {% block title %}แดชบอร์ดพนักงานขับรถ{% endblock %}
 
 {% block content %}
-<div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-  <div role="tablist" class="tabs tabs-box">
-    {% for key, label, _ in periods %}
-    <a role="tab" class="tab {{ 'tab-active' if key == period else '' }}"
-       href="{{ url_for('car_reservation.stats.drivers', organization_id=organization.id, period=key, driver=driver_id or None) }}">{{ label }}</a>
-    {% endfor %}
+
+{% set filter_endpoint = 'car_reservation.stats.drivers' %}
+{% set filter_args = {'organization_id': organization.id, 'driver': driver_id or None, 'vehicle_type': vehicle_type or None, 'request_type': request_type or None, 'availability': availability or None} %}
+{% set show_driver_select = true %}
+{% set show_extra_filters = true %}
+{% include '/car_reservation/stats/_range_filter.html' %}
+
+{# เขียวของธีมสว่างจัด: ระบบรถใช้ .tone-deep-success (เขียวเข้ม) กับทุกอย่างที่เป็นสี success เหมือนหน้าอื่นของโมดูล #}
+<div class="tone-deep-success">
+{% set best = matrix.recommended %}
+{# การ์ดสรุป 3 ใบ: คำนวณจากทั้งทีม (หลังกรองประเภทรถ/ประเภทงาน) ไม่ขึ้นกับตัวกรองสถานะ/พขร. ที่ใช้แค่ซ่อนแถว #}
+<div class="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3" data-role="summary-cards">
+  <div class="card border border-l-4 border-base-300 border-l-primary bg-base-100 shadow-sm" data-card="overview">
+    <div class="card-body gap-3 p-5">
+      <h3 class="text-sm font-medium text-base-content/70">ภาพรวมการปฏิบัติงานทั้งทีม</h3>
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span class="whitespace-nowrap"><span class="text-3xl font-bold text-primary" data-field="trips">{{ matrix.trips }}</span> <span class="text-sm text-base-content/60">เที่ยว</span></span>
+        <span class="text-base-content/20" aria-hidden="true">|</span>
+        <span class="whitespace-nowrap"><span class="text-3xl font-bold" data-field="hours">{{ '%.1f' | format(matrix.hours) }}</span> <span class="text-sm text-base-content/60">ชม.</span></span>
+        <span class="text-base-content/20" aria-hidden="true">|</span>
+        <span class="whitespace-nowrap"><span class="text-2xl font-bold text-base-content/70" data-field="km">{{ matrix.km }}</span> <span class="text-sm text-base-content/60">กม.</span></span>
+      </div>
+      <p class="text-sm text-base-content/60">เฉลี่ย <span data-field="avg-hours">{{ '%.1f' | format(matrix.avg_done_hours) }}</span> ชม./คน ในช่วงวันที่เลือก</p>
+    </div>
   </div>
-  <form method="get" class="flex items-center gap-2" data-role="driver-filter">
-    {{ form.organization_id }}
-    {{ form.period }}
-    {{ renderer.render_select_field(form.driver, class_="select-sm sm:w-56") }}
-  </form>
+
+  <div class="card border border-l-4 border-base-300 border-l-secondary bg-base-100 shadow-sm" data-card="queue">
+    <div class="card-body gap-3 p-5">
+      <h3 class="text-sm font-medium text-base-content/70">คิวงานจองล่วงหน้า &amp; OT</h3>
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <span class="whitespace-nowrap"><span class="text-3xl font-bold text-secondary" data-field="booked-hours">{{ '%.1f' | format(matrix.booked_hours) }}</span> <span class="text-sm text-base-content/60">ชม. จองไว้</span></span>
+        <span class="text-base-content/20" aria-hidden="true">|</span>
+        <span class="whitespace-nowrap"><span class="text-3xl font-bold text-accent" data-field="ot-hours">{{ '%.1f' | format(matrix.ot_hours) }}</span> <span class="text-sm text-base-content/60">ชม. OT</span></span>
+      </div>
+      <p class="text-sm text-base-content/60">มีงานจองล่วงหน้ากระจายอยู่ใน <span data-field="upcoming-drivers">{{ matrix.drivers_with_upcoming }}</span> คนขับ</p>
+    </div>
+  </div>
+
+  {% if best %}
+  <div class="card border border-success/40 bg-success/10 shadow-sm" data-card="recommended">
+    <div class="card-body flex-row items-center justify-between gap-3 p-5">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 text-sm font-semibold text-success"><i class="ph ph-medal text-lg" aria-hidden="true"></i>แนะนำจ่ายงานคนถัดไป</div>
+        <div class="mt-1 truncate text-2xl font-bold" data-field="recommended-name">{{ best.row.driver.get_name() }}</div>
+        <p class="text-sm text-base-content/60">ภาระรวมจองต่ำสุด (<span data-field="recommended-workload">{{ '%.1f' | format(best.workload) }}</span> ชม.)</p>
+      </div>
+      {% if can_dispatch %}
+      <a class="btn btn-success btn-sm shrink-0" data-role="dispatch-link" title="ไปที่รายการรออนุมัติเพื่อเลือกคนขับ"
+         href="{{ url_for('car_reservation.requests.inbox', organization_id=organization.id) }}">จ่ายงาน</a>
+      {% endif %}
+    </div>
+  </div>
+  {% else %}
+  <div class="card border border-base-300 bg-base-100 shadow-sm" data-card="recommended">
+    <div class="card-body justify-center gap-1 p-5">
+      <div class="flex items-center gap-1.5 text-sm font-semibold text-base-content/60"><i class="ph ph-medal text-lg" aria-hidden="true"></i>แนะนำจ่ายงานคนถัดไป</div>
+      <div class="text-2xl font-bold text-base-content/70" data-field="recommended-name">ภาระงานเท่ากันทุกคน</div>
+    </div>
+  </div>
+  {% endif %}
 </div>
 
-{% set total_jobs = rows | sum(attribute='in_hours_jobs') + rows | sum(attribute='ot_jobs') %}
-<div class="mt-4 stats stats-vertical sm:stats-horizontal w-full border border-base-300 bg-base-100 shadow-sm">
-  <div class="stat">
-    <div class="stat-title">งานทั้งหมด</div>
-    <div class="stat-value text-primary">{{ total_jobs }}</div>
+{# tooltip ค่าเฉลี่ยทีม (DaisyUI .tooltip) ใช้ตัวเลขจริงของหน้านี้
+   แถวในตาราง: ข้อความสั้นบรรทัดเดียว (ตารางมี overflow-x ที่ตัด tooltip สูงๆ) หัวคอลัมน์/คำอธิบายสี: อธิบายเต็ม #}
+{% set team_size = matrix.rows | length %}
+{% set avg_short = 'ค่าเฉลี่ยทีม ' ~ ('%.1f' | format(matrix.average_workload)) ~ ' ชม./คน' %}
+{% macro AverageExplain() -%}
+  <div class="tooltip-content w-72 space-y-1 text-left text-xs leading-snug" data-role="average-explain">
+    <div class="text-sm font-semibold">ค่าเฉลี่ยทีม = {{ '%.1f' | format(matrix.average_workload) }} ชม./คน</div>
+    <div>คำนวณจาก (ชั่วโมงที่วิ่งแล้ว + ชั่วโมงที่จองล่วงหน้า) ของพนักงานขับรถทั้งทีม</div>
+    <div>= {{ '%.1f' | format(matrix.hours) }} + {{ '%.1f' | format(matrix.booked_hours) }} = {{ '%.1f' | format(matrix.hours + matrix.booked_hours) }} ชม. ÷ {{ team_size }} คน</div>
+    <div>นับงานในช่วงวันที่เลือกและตามตัวกรองประเภทรถ/ประเภทงาน ไม่ขึ้นกับตัวกรองสถานะหรือพนักงานขับรถ</div>
+    <div>ส่วนจองล่วงหน้านับจากเวลาปัจจุบัน</div>
   </div>
-  <div class="stat">
-    <div class="stat-title">ชั่วโมงรวม</div>
-    <div class="stat-value">{{ '%.1f' | format(rows | sum(attribute='hours')) }}</div>
-  </div>
-  <div class="stat">
-    <div class="stat-title">ระยะทางรวม (กม.)</div>
-    <div class="stat-value">{{ rows | sum(attribute='km') }}</div>
-  </div>
-</div>
+{%- endmacro %}
 
-<div class="mt-4 card bg-base-100 border border-base-300 shadow-sm">
+{# ค่า 0 ถูกทำให้จางเพื่อให้โฟกัสที่ภาระงานจริง #}
+{% macro Tone(value) -%}{{ 'text-base-content/50' if not value else '' }}{%- endmacro %}
+
+<div class="mt-4 card border border-base-300 bg-base-100 shadow-sm" data-role="unified-matrix">
   <div class="card-body gap-4">
-    <h3 class="card-title">รายคน</h3>
-    {% if rows %}
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h3 class="card-title text-base">ตารางภาระงาน</h3>
+      </div>
+      <ul class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-medium" data-role="matrix-legend">
+        <li class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm bg-primary" aria-hidden="true"></span>วิ่งแล้ว</li>
+        <li class="flex items-center gap-1.5"><span class="inline-block size-3 rounded-sm bg-secondary" aria-hidden="true"></span>จองล่วงหน้า</li>
+        <li class="tooltip tooltip-left flex items-center gap-1.5 text-accent" data-role="average-tip-legend">
+          <span class="inline-block h-3.5 w-0.5 bg-accent" aria-hidden="true"></span>ค่าเฉลี่ยทีม<i class="ph ph-info text-sm" aria-hidden="true"></i>
+          {{ AverageExplain() }}
+        </li>
+      </ul>
+    </div>
+    {% if shown_rows %}
     <div class="overflow-x-auto">
-      <table class="table table-zebra">
+      <table class="table">
         <thead>
-          <tr>
+          <tr class="text-xs">
+            <th>คิว</th>
             <th>พนักงานขับรถ</th>
-            <th class="text-right">งานในเวลา</th>
-            <th class="text-right">งาน OT</th>
+            <th class="min-w-56">สัดส่วนภาระงานเทียบค่าเฉลี่ยทีม <span class="tooltip tooltip-bottom align-middle" data-role="average-tip" tabindex="0" aria-label="วิธีคำนวณค่าเฉลี่ยทีม"><i class="ph ph-info cursor-help text-base text-primary" aria-hidden="true"></i>{{ AverageExplain() }}</span></th>
+            <th class="text-right">ในเวลา</th>
+            <th class="text-right">OT (เที่ยว/ชม.)</th>
             <th class="text-right">ชั่วโมงรวม</th>
-            <th class="text-right">ระยะทาง (กม.)</th>
-            <th class="text-right">งานที่จะมาถึง</th>
-            <th class="text-right">ชั่วโมงที่จองไว้</th>
-            <th></th>
+            <th class="text-right">ระยะทาง</th>
+            <th class="text-right">วันหยุด / ค้างคืน</th>
           </tr>
         </thead>
         <tbody>
-          {% for row in rows %}
-          <tr class="hover" data-role="driver-row" data-driver-id="{{ row.driver.id }}">
-            <td class="font-medium" data-field="name">{{ row.driver.get_name() }}</td>
-            <td class="text-right" data-field="in_hours">{{ row.in_hours_jobs }}</td>
-            <td class="text-right" data-field="ot">{{ row.ot_jobs }}</td>
-            <td class="text-right" data-field="hours">{{ '%.1f' | format(row.hours) }}</td>
-            <td class="text-right" data-field="km">{{ row.km }}</td>
-            <td class="text-right" data-field="upcoming">{{ row.upcoming }}</td>
-            <td class="text-right" data-field="upcoming_hours">{{ '%.1f' | format(row.upcoming_hours) }}</td>
-            <td class="text-right">
-              <a class="btn btn-ghost btn-sm btn-square" data-role="open-driver"
-                 aria-label="ดูแดชบอร์ดของ {{ row.driver.get_name() }}" title="ดูแดชบอร์ดของ {{ row.driver.get_name() }}"
-                 href="{{ url_for('car_reservation.stats.driver', driver_id=row.driver.id, organization_id=organization.id, period=period) }}">
-                <i class="ph ph-eye text-lg"></i>
-              </a>
+          {% for item in shown_rows %}
+          {% set row = item.row %}
+          <tr class="hover {{ 'bg-success/10' if item.recommended else '' }}" data-role="driver-row" data-driver-id="{{ row.driver.id }}">
+            <td><span class="badge badge-sm font-bold {{ 'badge-success' if item.recommended else 'badge-ghost' }}" data-field="rank">{{ item.rank }}</span></td>
+            <td>
+              <a class="link link-hover font-medium" data-role="open-driver"
+                 href="{{ url_for('car_reservation.stats.driver', driver_id=row.driver.id, organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat()) }}"
+                 data-field="name">{{ row.driver.get_name() }}</a>
+              <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-medium">
+                {# badge ของระบบรถ (body.vehicle-badges ทำเป็นพื้นอ่อนให้เอง) รูปแบบเดียวกับป้าย ว่าง ในหน้าจัดรถและปฏิทิน #}
+                <span class="badge badge-sm gap-1.5 {{ 'badge-warning' if row.busy else 'badge-success' }}">
+                  <span class="size-1.5 rounded-full {{ 'bg-warning' if row.busy else 'bg-success' }}" aria-hidden="true"></span><span data-field="status">{{ 'ติดงาน' if row.busy else 'ว่าง' }}</span>
+                </span>
+                {% if item.recommended %}<span class="badge badge-success badge-sm" data-role="recommended">แนะนำจ่ายงาน</span>{% endif %}
+              </div>
+            </td>
+            <td>
+              <div class="flex items-baseline justify-between gap-3 text-xs">
+                <span class="whitespace-nowrap text-sm font-semibold tabular-nums"><span data-field="workload">{{ '%.1f' | format(item.workload) }}</span> ชม.</span>
+                <span class="tooltip tooltip-top whitespace-nowrap" data-tip="{{ avg_short }}"><span class="cursor-help text-base-content/60 underline decoration-dotted underline-offset-2" data-field="vs-average">{{ {'above': 'สูงกว่าค่าเฉลี่ย', 'below': 'ต่ำกว่าค่าเฉลี่ย', 'equal': 'เท่าค่าเฉลี่ย'}[item.vs_average] }}</span></span>
+              </div>
+              <div class="relative mt-1.5" title="จองล่วงหน้า {{ row.upcoming }} งาน ({{ '%.1f' | format(row.upcoming_hours) }} ชม.)">
+                <div class="flex h-2.5 w-full overflow-hidden rounded-full bg-base-200">
+                  {% if item.done_pct > 0 %}<div class="h-full bg-primary" data-bar="done" style="width: {{ '%.1f' | format(item.done_pct) }}%; min-width: 2px"></div>{% endif %}
+                  {% if item.booked_pct > 0 %}<div class="h-full bg-secondary" data-bar="booked" style="width: {{ '%.1f' | format(item.booked_pct) }}%; min-width: 2px"></div>{% endif %}
+                </div>
+                <div class="absolute -top-1 -bottom-1 w-3 -translate-x-1/2" data-marker="average" style="left: {{ '%.1f' | format(matrix.marker_pct) }}%"><div class="tooltip tooltip-top block h-full w-full cursor-help" data-tip="{{ avg_short }}"><span class="mx-auto block h-full w-0.5 bg-accent"></span></div></div>
+                <span class="sr-only">จองล่วงหน้า <span data-field="upcoming">{{ row.upcoming }}</span> งาน (<span data-field="upcoming_hours">{{ '%.1f' | format(row.upcoming_hours) }}</span> ชม.)</span>
+              </div>
+            </td>
+            <td class="whitespace-nowrap text-right tabular-nums {{ Tone(row.in_hours_jobs) }}"><span class="{{ 'font-bold' if row.in_hours_jobs }}" data-field="in_hours">{{ row.in_hours_jobs }}</span> <span class="text-xs">เที่ยว</span></td>
+            <td class="whitespace-nowrap text-right tabular-nums {{ Tone(row.ot_jobs) }}">
+              {% if row.ot_jobs %}<span class="font-bold" data-field="ot">{{ row.ot_jobs }}</span> / <span data-field="ot_hours">{{ '%.1f' | format(row.ot_hours) }}</span>
+              {% else %}<span data-field="ot">0</span><span hidden data-field="ot_hours">{{ '%.1f' | format(row.ot_hours) }}</span>{% endif %}
+            </td>
+            <td class="whitespace-nowrap text-right tabular-nums {{ Tone(row.hours) }}"><span class="{{ 'font-bold text-primary' if row.hours }}" data-field="hours">{{ '%.1f' | format(row.hours) }}</span> <span class="text-xs">ชม.</span></td>
+            <td class="whitespace-nowrap text-right tabular-nums {{ Tone(row.km) }}"><span class="{{ 'font-bold' if row.km }}" data-field="km">{{ row.km }}</span> <span class="text-xs">กม.</span></td>
+            <td class="whitespace-nowrap text-right tabular-nums">
+              <span class="{{ 'font-semibold' if row.off_day_jobs else 'text-base-content/50' }}" data-field="off_day">{{ row.off_day_jobs }}</span>
+              <span class="text-base-content/50">/</span>
+              <span class="{{ 'font-semibold' if row.overnight_jobs else 'text-base-content/50' }}" data-field="overnight">{{ row.overnight_jobs }}</span>
             </td>
           </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+    <p class="text-xs text-base-content/60" data-role="upcoming-note">ส่วนสีส้ม (จองล่วงหน้า) นับจากเวลาปัจจุบัน ไม่ขึ้นกับช่วงวันที่ที่เลือก · ชั่วโมงรวมของงาน OT คือชั่วโมงทำงานของงานที่ผู้จัดรถติ๊กว่าเป็น OT</p>
     {% else %}
     {{ EmptyState('ph-user', 'ไม่พบพนักงานขับรถ') }}
     {% endif %}
   </div>
+</div>
 </div>
 {% endblock %}

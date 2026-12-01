@@ -8,7 +8,7 @@
 
 {% block page_actions %}
 <a class="btn btn-ghost btn-sm" data-role="back-to-drivers"
-   href="{{ url_for('car_reservation.stats.drivers', organization_id=organization.id, period=period) }}">
+   href="{{ url_for('car_reservation.stats.drivers', organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat()) }}">
   <i class="ph ph-arrow-left"></i> พนักงานขับรถทุกคน
 </a>
 {% endblock %}
@@ -19,12 +19,9 @@
 {%- endmacro %}
 
 {% block content %}
-<div role="tablist" class="tabs tabs-box mt-4 w-fit">
-  {% for key, label, _ in periods %}
-  <a role="tab" class="tab {{ 'tab-active' if key == period else '' }}" {% if key == period %}aria-selected="true"{% endif %}
-     href="{{ url_for('car_reservation.stats.driver', driver_id=driver.id, organization_id=organization.id, period=key) }}">{{ label }}</a>
-  {% endfor %}
-</div>
+{% set filter_endpoint = 'car_reservation.stats.driver' %}
+{% set filter_args = {'organization_id': organization.id, 'driver_id': driver.id} %}
+{% include '/car_reservation/stats/_range_filter.html' %}
 
 <div class="mt-4 stats stats-vertical lg:stats-horizontal w-full border border-base-300 bg-base-100 shadow-sm" data-role="driver-stats">
   <div class="stat">
@@ -40,7 +37,7 @@
   <div class="stat">
     <div class="stat-title">งานที่จะมาถึง</div>
     <div class="stat-value" data-field="upcoming">{{ row.upcoming }}</div>
-    <div class="stat-desc">จองไว้ {{ '%.1f' | format(row.upcoming_hours) }} ชม.</div>
+    <div class="stat-desc">จองไว้ {{ '%.1f' | format(row.upcoming_hours) }} ชม. · นับจากตอนนี้ ไม่ขึ้นกับช่วงวันที่</div>
   </div>
   <div class="stat">
     <div class="stat-title">คะแนนประเมินเฉลี่ย</div>
@@ -108,7 +105,7 @@
       </table>
     </div>
     {% else %}
-    {{ EmptyState(None, 'ยังไม่มีงานในช่วงนี้', description='ลองเลือกช่วงเวลาที่ยาวขึ้น') }}
+    {{ EmptyState(None, 'ยังไม่มีงานในช่วงนี้', description='ลองเลือกช่วงวันที่อื่น') }}
     {% endif %}
   </div>
 </section>
