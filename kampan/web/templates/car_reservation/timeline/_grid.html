@@ -25,9 +25,8 @@
           </div>
           <div class="tl-daycells">
             {% for day in timeline.columns %}
-            <div class="tl-daycell {{ 'is-weekend' if day.is_weekend }} {{ 'is-holiday' if day.is_holiday }} {{ 'is-today' if day.is_today }}"
-                 data-date="{{ day.date.isoformat() }}"
-                 {% if day.is_holiday %}title="{{ day.holiday_name or 'วันหยุด' }}"{% endif %}>
+            <div class="tl-daycell {{ 'is-weekend' if day.is_weekend }} {{ 'is-today' if day.is_today }}"
+                 data-date="{{ day.date.isoformat() }}">
               <span>{{ day.weekday_label }}</span>
               <b>{{ day.day_number }}</b>
             </div>
@@ -44,8 +43,8 @@
       <div class="tl-body">
         <div class="tl-bg" aria-hidden="true">
           {% for day in timeline.columns %}
-          {% if day.is_today or day.is_holiday or day.is_weekend %}
-          <div class="tl-band {{ 'is-weekend' if day.is_weekend }} {{ 'is-holiday' if day.is_holiday }} {{ 'is-today' if day.is_today }}"
+          {% if day.is_today or day.is_weekend %}
+          <div class="tl-band {{ 'is-weekend' if day.is_weekend }} {{ 'is-today' if day.is_today }}"
                style="left: {{ day.left_pct }}%; width: {{ day.width_pct }}%"></div>
           {% endif %}
           {% endfor %}

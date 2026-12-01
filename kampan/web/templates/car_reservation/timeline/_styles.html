@@ -67,8 +67,6 @@
   }
   .tl-daycell b { font-size: .95rem; font-weight: 600; color: var(--color-base-content); }
   .tl-daycell.is-weekend { background: repeating-linear-gradient(135deg, var(--tl-hatch) 0 4px, transparent 4px 8px); }
-  .tl-daycell.is-holiday { background: color-mix(in oklab, var(--color-error) 10%, var(--color-base-100)); color: var(--color-error); }
-  .tl-daycell.is-holiday b { color: var(--color-error); }
   .tl-daycell.is-today { background: color-mix(in oklab, var(--color-primary) 14%, var(--color-base-100)); color: var(--color-primary); }
   .tl-daycell.is-today b {
     display: inline-flex; align-items: center; justify-content: center;
@@ -91,7 +89,6 @@
   }
   .tl-band { position: absolute; top: 0; bottom: 0; }
   .tl-band.is-weekend { background: repeating-linear-gradient(135deg, var(--tl-hatch) 0 4px, transparent 4px 8px); }
-  .tl-band.is-holiday { background: color-mix(in oklab, var(--color-error) 9%, transparent); }
   .tl-band.is-today { background: color-mix(in oklab, var(--color-primary) 7%, transparent); }
   .tl-now { position: absolute; top: 0; bottom: 0; border-left: 2px dashed var(--color-error); }
 

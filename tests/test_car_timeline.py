@@ -450,13 +450,8 @@ def test_groups_without_cars_are_left_out(world):
     assert [group.key for group in timeline.groups] == ["เก๋ง"]
 
 
-def test_day_columns_flag_weekends_holidays_and_today(world):
+def test_day_columns_flag_weekends_and_today(world):
     # 2031-01-10 เป็นวันศุกร์ -> 11 เสาร์ 12 อาทิตย์
-    models.CarHoliday(organization=world.org, date=datetime.date(2031, 1, 13), name="วันครู").save()
-    models.CarHoliday(
-        organization=world.other_org, date=datetime.date(2031, 1, 14), name="ของที่อื่น"
-    ).save()
-
     timeline = world.build(start=DAY, days=7)
     columns = {c.date.day: c for c in timeline.columns}
 
@@ -467,8 +462,6 @@ def test_day_columns_flag_weekends_holidays_and_today(world):
         True,
         False,
     )
-    assert columns[13].is_holiday and columns[13].holiday_name == "วันครู"
-    assert not columns[14].is_holiday
     assert columns[10].is_today and not columns[11].is_today
     assert columns[10].day_number == 10 and columns[10].month_label == "ม.ค. 2574"
     assert [(m.label, m.span) for m in timeline.months] == [("ม.ค. 2574", 7)]

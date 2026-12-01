@@ -113,8 +113,6 @@ class DayColumn:
     month_label: str
     is_weekend: bool
     is_today: bool
-    is_holiday: bool = False
-    holiday_name: str = ""
     index: int = 0
     left_pct: float = 0.0
     width_pct: float = 0.0
@@ -475,14 +473,7 @@ def _build_bar(reservation, assignment, range_start, range_end, names):
     )
 
 
-def _day_columns(organization, start_date, days, today):
-    end_date = start_date + datetime.timedelta(days=days)
-    holidays = {
-        holiday.date: holiday.name or ""
-        for holiday in models.CarHoliday.objects(
-            organization=organization, date__gte=start_date, date__lt=end_date
-        )
-    }
+def _day_columns(start_date, days, today):
     columns = []
     for index in range(days):
         day = start_date + datetime.timedelta(days=index)
@@ -494,8 +485,6 @@ def _day_columns(organization, start_date, days, today):
                 month_label=f"{THAI_MONTHS[day.month - 1]} {day.year + 543}",
                 is_weekend=day.weekday() >= 5,
                 is_today=day == today,
-                is_holiday=day in holidays,
-                holiday_name=holidays.get(day, ""),
                 index=index,
                 left_pct=round(index / days * 100, 4),
                 width_pct=round(100 / days, 4),
@@ -599,7 +588,7 @@ def _build(organization, start_date, days, filters=None, now=None, exclude_id=No
         )
     ]
 
-    columns = _day_columns(organization, start_date, days, now.date())
+    columns = _day_columns(start_date, days, now.date())
     now_pct = None
     if range_start <= now < range_end:
         now_pct = round(
