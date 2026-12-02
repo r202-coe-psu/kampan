@@ -21,6 +21,16 @@
     document.body.addEventListener('htmx:afterSwap', apply);
   })();
 
+  // ปุ่มเลื่อนซ้าย/ขวาที่มุมหัวตาราง: เลื่อนตัวตารางทีละ ~80% ของความกว้างที่เห็น (หัวตามมาเองด้วย sync ด้านล่าง)
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-tl-pan]');
+    if (!button) return;
+    var grid = button.closest('[data-tl-grid]');
+    var box = grid && (grid.querySelector('[data-tl-bodybox]') || grid.querySelector('.tl-scroll'));
+    // ไม่ใช้ smooth: ระหว่างเลื่อนแบบ smooth ตัว sync หัว<->ตัวตารางด้านล่างจะตั้ง scrollLeft กลับมา ทำให้ smooth หยุดหลังเฟรมแรก
+    if (box) box.scrollLeft += Number(button.dataset.tlPan) * box.clientWidth * 0.8;
+  });
+
   // หัวตาราง (sticky นอกกล่อง scroll) กับตัวตาราง เลื่อนแนวนอนไปด้วยกัน ไม่ว่าจะเลื่อนที่ฝั่งไหน
   (function () {
     document.addEventListener('scroll', function (event) {

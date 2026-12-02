@@ -15,7 +15,13 @@
   {% if timeline.groups %}
   {% set head %}
       <div class="tl-head">
-        <div class="tl-corner">รถ {{ timeline.car_count }} คัน</div>
+        <div class="tl-corner">
+          <span>รถ {{ timeline.car_count }} คัน</span>
+          <span class="tl-pan">
+            <button type="button" class="btn btn-xs btn-square btn-ghost" data-tl-pan="-1" data-role="pan-left" aria-label="เลื่อนไปทางซ้าย" title="เลื่อนไปทางซ้าย"><i class="ph ph-caret-left" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-xs btn-square btn-ghost" data-tl-pan="1" data-role="pan-right" aria-label="เลื่อนไปทางขวา" title="เลื่อนไปทางขวา"><i class="ph ph-caret-right" aria-hidden="true"></i></button>
+          </span>
+        </div>
         <div class="tl-head-days">
           <div class="tl-months">
             {% for month in timeline.months %}
