@@ -703,29 +703,23 @@
                 <span class="font-bold text-base-content">{{ modal_due | format_amount }} บาท</span>
               </div>
             {% endif %}
-            <form method="post" action="{{ url_for('procurement.payment.pay_installment', **action_args) }}" class="space-y-2">
+            <form method="post" data-pay-form action="{{ url_for('procurement.payment.pay_installment', **action_args) }}" class="space-y-2">
               {{ form.hidden_tag() }}
-              <fieldset class="fieldset">
-                <legend class="fieldset-legend">วันที่จ่าย</legend>
-                <div class="relative w-full">
-                  <input type="hidden" name="paid_date" value="{{ (installment.paid_date.date() if installment.paid_date else today).strftime('%Y-%m-%d') }}" />
-                  <div class="input flex items-center justify-between w-full bg-base-200 text-base-content/80 cursor-not-allowed select-none">
-                    <span>{{ thai_date(installment.paid_date if installment.paid_date else today) }}</span>
-                    <i class="ph ph-calendar-blank text-base-content/50"></i>
-                  </div>
-                </div>
-              </fieldset>
+              {# วันที่จ่ายจริง: ไม่มีค่าตั้งต้น ผู้ใช้ต้องเลือกเอง (แก้ไขการจ่ายแสดงวันที่ที่บันทึกไว้เดิม) #}
+              {% set pd_id = "paid_date_" ~ modal_key %}
+              {{ date_field({"id": pd_id, "name": "paid_date", "label": {"text": "วันที่จ่ายจริง"}, "errors": [], "flags": {"required": true}, "data": (installment.paid_date.date() if installment.paid_date else none)}, field_id=pd_id, required=True, fixed_popover=True, show_errors=False, auto_init=False, buddhist=True, placeholder_text="เลือกวันที่จ่ายจริง") }}
+              <p class="hidden text-error text-sm" data-paid-date-error>กรุณาเลือกวันที่จ่ายจริง</p>
               <fieldset class="fieldset">
                 <legend class="fieldset-legend">เลขที่ ม.อ.เบิกจ่าย <span class="text-error">*</span></legend>
                 <input type="text" name="payment_number" maxlength="128" required class="input w-full" value="{{ installment.payment_number or '' }}" />
               </fieldset>
               <fieldset class="fieldset">
-                <legend class="fieldset-legend">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-base-content/50">ไม่บังคับ</span></legend>
-                <input type="text" name="receipt_number" maxlength="128" class="input w-full" value="{{ installment.receipt_number or '' }}" />
+                <legend class="fieldset-legend">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-error">*</span></legend>
+                <input type="text" name="receipt_number" maxlength="128" required class="input w-full" value="{{ installment.receipt_number or '' }}" />
               </fieldset>
               <fieldset class="fieldset">
-                <legend class="fieldset-legend">ยอดที่จ่ายจริง (บาท) <span class="text-base-content/50">ไม่บังคับ</span></legend>
-                <input type="number" name="paid_amount" step="0.01" min="0" class="input w-full"
+                <legend class="fieldset-legend">ยอดที่จ่ายจริง (บาท) <span class="text-error">*</span></legend>
+                <input type="number" name="paid_amount" step="0.01" min="0" required class="input w-full"
                        placeholder="{{ modal_due or '' }}"
                        value="{{ installment.paid_amount if installment.paid_amount is not none else (modal_due if modal_due is not none else '') }}" />
               </fieldset>

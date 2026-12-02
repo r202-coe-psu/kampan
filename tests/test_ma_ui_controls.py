@@ -480,6 +480,7 @@ def test_products_table_sub_items_toggle_and_quick_pay(world, client_for, existi
         data={
             "paid_date": "2026-11-05",
             "payment_number": "PAY-QUICK-001",
+            "receipt_number": "RC-QUICK-001",
             "paid_amount": "50000.00",
             "next": products_url,
         },
@@ -742,3 +743,16 @@ def test_procurement_staff_can_request_only_when_responsible(world, client_for, 
     admin.post(url, data={"request": "renew"})
     existing_ma.reload()
     assert existing_ma.status == "renewal-requested" and existing_ma.renewal_request == "renew"
+
+def test_quick_pay_modal_has_no_default_date_no_placeholder_and_all_required(world, client_for, existing_ma):
+    html = client_for(world.admin).get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}").get_data(as_text=True)
+
+    modal = html.split('id="quick_pay_', 1)[1].split("</dialog>", 1)[0]
+    today = datetime.date.today()
+    assert "data-date-picker" in modal and "เลือกวันที่จ่ายจริง" in modal
+    assert f'value="{today.isoformat()}"' not in modal and "cursor-not-allowed" not in modal
+    assert "011/2569-0001" not in modal
+    assert "ไม่บังคับ" not in modal
+    for name in ("payment_number", "receipt_number", "paid_amount"):
+        assert re.search(rf'<input[^>]*name="{name}"[^>]*\brequired\b', modal)
+    assert "data-pay-form" in modal

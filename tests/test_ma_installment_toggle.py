@@ -36,6 +36,8 @@ def _edit(client, world, procurement, data):
 def _pay(client, world, procurement, **data):
     data.setdefault("paid_date", "2026-11-01")
     data.setdefault("payment_number", "PAY-DEFAULT")
+    data.setdefault("receipt_number", "RC-DEFAULT")
+    data.setdefault("paid_amount", "100.00")
     return client.post(f"{_installment_url(procurement, 'pay')}?{_q(world.org)}", data=data)
 
 
@@ -106,7 +108,7 @@ def test_item_without_payment_still_counts_toward_the_ma_total(world, client_for
 def test_editing_end_date_keeps_the_installments_and_paid_state(world, client_for, existing_ma):
     client_for(world.responsible).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-1"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-1", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
     existing_ma = models.Procurement.objects.get(id=existing_ma.id)
     before = _first_installment(existing_ma)
@@ -180,7 +182,7 @@ def test_edit_refuses_to_remove_a_paid_installment(world, client_for):
     paid = item.get_sorted_installments()[0]
     client_for(world.admin).post(
         f"/procurement/payment/{procurement.id}/items/{item.id}/installments/{paid._id}/pay?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-PAID-1"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-PAID-1", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
     procurement = models.Procurement.objects.get(id=procurement.id)
     form = _form_for(procurement)
@@ -203,7 +205,7 @@ def test_turning_toggle_off_with_a_paid_installment_is_refused(world, client_for
     paid = item.get_sorted_installments()[0]
     client_for(world.admin).post(
         f"/procurement/payment/{procurement.id}/items/{item.id}/installments/{paid._id}/pay?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-PAID-1"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-PAID-1", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
     procurement = models.Procurement.objects.get(id=procurement.id)
     form = _form_for(procurement)
@@ -234,7 +236,7 @@ def test_turning_toggle_off_with_two_paid_installments_is_refused(world, client_
     for installment in item.installments:
         client_for(world.admin).post(
             f"/procurement/payment/{procurement.id}/items/{item.id}/installments/{installment._id}/pay?{_q(world.org)}",
-            data={"paid_date": "2026-11-01", "payment_number": f"PAY-{installment._id}"},
+            data={"paid_date": "2026-11-01", "payment_number": f"PAY-{installment._id}", "receipt_number": "RC-1", "paid_amount": "100.00"},
         )
     procurement = models.Procurement.objects.get(id=procurement.id)
     form = _form_for(procurement)
@@ -352,15 +354,18 @@ def test_detail_page_shows_pay_log_newest_first_with_who_and_be_date(world, clie
     assert "จ่ายแล้ว" in html  # ปุ่มบันทึกจ่ายของงวดที่ยังไม่จ่าย
 
 
-def test_pay_modal_uses_readonly_thai_date_with_iso_value(world, client_for, existing_ma):
+def test_pay_modal_date_is_selectable_without_default_and_all_fields_required(world, client_for, existing_ma):
     html = client_for(world.admin).get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
 
     modal = html.split('id="pay_modal_', 1)[1].split("</dialog>", 1)[0]
     today = datetime.date.today()
-    from kampan.utils.template_filters import format_thai_date
-    assert 'type="date"' not in modal
-    assert f'value="{today.isoformat()}"' in modal
-    assert format_thai_date(today) in modal
+    assert 'type="date"' not in modal and "cursor-not-allowed" not in modal
+    assert 'data-date-picker' in modal and "เลือกวันที่จ่ายจริง" in modal
+    # ไม่มีค่าตั้งต้นเป็นวันนี้
+    assert f'value="{today.isoformat()}"' not in modal
+    for name in ("payment_number", "receipt_number", "paid_amount"):
+        assert re.search(rf'<input[^>]*name="{name}"[^>]*\brequired\b', modal)
+    assert "ไม่บังคับ" not in modal
 
 
 def test_edit_paid_installment_logs_edited_action_and_shows_label(world, client_for, existing_ma):
@@ -495,15 +500,20 @@ def test_pay_stores_receipt_number_separately_and_logs_it(world, client_for, exi
     assert installment.pay_log[0].receipt_number == "RC-77"
 
 
-def test_receipt_number_is_optional_but_psu_number_is_still_required(world, client_for, existing_ma):
+@pytest.mark.parametrize("missing", ["paid_date", "payment_number", "receipt_number", "paid_amount"])
+def test_every_pay_field_is_required(world, client_for, existing_ma, missing):
+    """บันทึกจ่ายงวดต้องกรอกครบทุกช่อง ช่องไหนว่างไม่บันทึก"""
     client = client_for(world.responsible)
+    url = f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}"
+    data = {"paid_date": "2026-11-01", "payment_number": "011/2569-0002", "receipt_number": "RC-9", "paid_amount": "100.00"}
+    data[missing] = ""
 
-    _pay(client, world, existing_ma, payment_number="")
+    client.post(url, data=data)
     assert not _first_installment(existing_ma).is_paid()
 
-    _pay(client, world, existing_ma, payment_number="011/2569-0002")
-    installment = _first_installment(existing_ma)
-    assert installment.is_paid() and not installment.receipt_number
+    data[missing] = {"paid_date": "2026-11-01", "payment_number": "011/2569-0002", "receipt_number": "RC-9", "paid_amount": "100.00"}[missing]
+    client.post(url, data=data)
+    assert _first_installment(existing_ma).is_paid()
 
 
 def test_unpay_clears_receipt_number_but_keeps_it_in_the_log(world, client_for, existing_ma):

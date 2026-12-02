@@ -412,13 +412,16 @@ class ConfirmActionForm(FlaskForm):
 
 
 PAYMENT_NUMBER_REQUIRED_MESSAGE = "กรุณากรอกเลขที่ ม.อ.เบิกจ่ายของงวดนี้ก่อนบันทึกจ่าย"
+PAID_DATE_REQUIRED_MESSAGE = "กรุณาเลือกวันที่จ่ายจริง"
+RECEIPT_NUMBER_REQUIRED_MESSAGE = "กรุณากรอกเลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ"
+PAID_AMOUNT_REQUIRED_MESSAGE = "กรุณากรอกยอดเงินที่จ่ายจริง"
 
 
 class InstallmentPaymentForm(FlaskForm):
+    # ทุกช่องบังคับกรอก และวันที่จ่ายไม่มีค่าตั้งต้น ผู้ใช้ต้องเลือกเอง
     paid_date = DateInputField(
-        "วันที่จ่าย",
-        default=datetime.date.today,
-        validators=[validators.InputRequired(message="กรุณาระบุวันที่จ่าย")],
+        "วันที่จ่ายจริง",
+        validators=[validators.InputRequired(message=PAID_DATE_REQUIRED_MESSAGE)],
     )
     payment_number = fields.StringField(
         "เลขที่ ม.อ.เบิกจ่าย",
@@ -426,9 +429,9 @@ class InstallmentPaymentForm(FlaskForm):
     )
     receipt_number = fields.StringField(
         "เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ",
-        validators=[validators.Optional(), validators.Length(max=128)],
+        validators=[validators.DataRequired(message=RECEIPT_NUMBER_REQUIRED_MESSAGE), validators.Length(max=128)],
     )
-    paid_amount = money_field("ยอดที่จ่ายจริง (บาท)", required=False)
+    paid_amount = money_field("ยอดที่จ่ายจริง (บาท)", required=True)
 
 
 class ManualReminderLogForm(FlaskForm):

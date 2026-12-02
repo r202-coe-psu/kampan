@@ -452,13 +452,13 @@ def test_pay_requires_the_disbursement_document_number(world, client_for, existi
     url = f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}"
 
     for number in ("", "   "):
-        client.post(url, data={"paid_date": "2026-11-01", "payment_number": number})
+        client.post(url, data={"paid_date": "2026-11-01", "payment_number": number, "receipt_number": "RC-1", "paid_amount": "100.00"})
         assert _first_installment(existing_ma).paid_date is None
 
     client.post(url, data={"paid_date": "2026-11-01"})  # ไม่ส่งช่องเลย
     assert _first_installment(existing_ma).paid_date is None
 
-    client.post(url, data={"paid_date": "2026-11-01", "payment_number": "PAY-REQ-1"})
+    client.post(url, data={"paid_date": "2026-11-01", "payment_number": "PAY-REQ-1", "receipt_number": "RC-1", "paid_amount": "100.00"})
     assert _first_installment(existing_ma).payment_number == "PAY-REQ-1"
 
 
@@ -875,7 +875,7 @@ def test_edit_with_stale_form_is_rejected_and_keeps_payment(world, client_for, e
     stale_form = _edit_form(existing_ma)
     client_for(world.responsible).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-STALE"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-STALE", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
 
     response = client_for(world.admin).post(
@@ -892,7 +892,7 @@ def test_edit_with_stale_form_is_rejected_and_keeps_payment(world, client_for, e
 def test_edit_keeps_paid_state_and_pay_log_of_paid_installment(world, client_for, existing_ma):
     client_for(world.responsible).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-KEEP", "paid_amount": "10.50"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-KEEP", "paid_amount": "10.50", "receipt_number": "RC-1"},
     )
     existing_ma = models.Procurement.objects.get(id=existing_ma.id)
     data = _edit_form(existing_ma)
@@ -974,7 +974,7 @@ def test_pay_and_undo_installment(world, client_for, existing_ma):
 
     response = client.post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-001", "paid_amount": "999.50"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-001", "paid_amount": "999.50", "receipt_number": "RC-1"},
     )
 
     assert response.status_code == 302
@@ -1004,7 +1004,7 @@ def test_installment_actions_reject_get(world, client_for, existing_ma, action):
 def test_pay_refused_for_user_who_cannot_edit(world, client_for, existing_ma):
     response = client_for(world.head).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-HEAD"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-HEAD", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
 
     assert response.status_code == 302
@@ -1014,7 +1014,7 @@ def test_pay_refused_for_user_who_cannot_edit(world, client_for, existing_ma):
 def test_pay_rejects_more_than_two_decimals(world, client_for, existing_ma):
     client_for(world.admin).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-DEC", "paid_amount": "1.234"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-DEC", "paid_amount": "1.234", "receipt_number": "RC-1"},
     )
 
     assert _first_installment(existing_ma).paid_date is None
@@ -1025,21 +1025,21 @@ def test_pay_duplicate_payment_number_rejected_in_same_org_only(world, client_fo
     other_org = create_ma(world.other_org, user=world.admin_b, name="[TEST] MA B")
     admin_client = client_for(world.admin)
     admin_client.post(
-        f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1"}
+        f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1", "receipt_number": "RC-1", "paid_amount": "100.00"}
     )
 
     admin_client.post(
-        f"{_installment_url(other_same_org, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1"}
+        f"{_installment_url(other_same_org, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1", "receipt_number": "RC-1", "paid_amount": "100.00"}
     )
     client_for(world.admin_b).post(
-        f"{_installment_url(other_org, 'pay')}?{_q(world.other_org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1"}
+        f"{_installment_url(other_org, 'pay')}?{_q(world.other_org)}", data={"paid_date": "2026-11-01", "payment_number": "DUP-1", "receipt_number": "RC-1", "paid_amount": "100.00"}
     )
 
     assert _first_installment(other_same_org).paid_date is None
     assert _first_installment(other_org).payment_number == "DUP-1"
     # แก้การจ่ายของงวดเดิมด้วยเลขเดิมได้
     admin_client.post(
-        f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-02", "payment_number": "DUP-1"}
+        f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}", data={"paid_date": "2026-11-02", "payment_number": "DUP-1", "receipt_number": "RC-1", "paid_amount": "100.00"}
     )
     assert _first_installment(existing_ma).paid_date == datetime.datetime(2026, 11, 2)
 
@@ -1179,6 +1179,8 @@ def _csrf_token(html):
 def _pay(client, world, procurement, **data):
     data.setdefault("paid_date", "2026-11-01")
     data.setdefault("payment_number", "PAY-DEFAULT")
+    data.setdefault("receipt_number", "RC-DEFAULT")
+    data.setdefault("paid_amount", "100.00")
     return client.post(f"{_installment_url(procurement, 'pay')}?{_q(world.org)}", data=data)
 
 
@@ -1339,7 +1341,7 @@ def test_installment_action_that_writes_nothing_reports_error(
 
     client.post(
         f"{_installment_url(existing_ma, action)}?{_q(world.org)}",
-        data={"paid_date": "2026-11-01", "payment_number": "PAY-X"},
+        data={"paid_date": "2026-11-01", "payment_number": "PAY-X", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
 
     assert _flashes(client) == [("error", "ไม่พบงวดนี้ หรือข้อมูลถูกแก้ไขแล้ว")]
