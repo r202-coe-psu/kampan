@@ -542,10 +542,20 @@ def test_member_filter_script_targets_an_existing_container(world, client_for):
     assert "member-filter" in picker and "member-option" in picker
 
 
-def test_create_page_button_is_shown_to_every_member(world, client_for):
-    html = client_for(world.creator).get(f"/procurement/products?{_q(world.org)}").get_data(as_text=True)
+def test_create_page_button_is_shown_to_admin_only(world, client_for):
+    create_url = f"/procurement/products/create?{_q(world.org)}"
 
-    assert f"/procurement/products/create?{_q(world.org)}" in html
+    assert create_url in client_for(world.admin).get(f"/procurement/products?{_q(world.org)}").get_data(as_text=True)
+    for user in (world.creator, world.responsible, world.head):
+        assert create_url not in client_for(user).get(f"/procurement/products?{_q(world.org)}").get_data(as_text=True)
+
+
+def test_only_admin_can_create_ma(world, client_for):
+    for user in (world.creator, world.responsible, world.head):
+        client = client_for(user)
+        assert client.get(f"/procurement/products/create?{_q(world.org)}").status_code in (302, 403, 404)
+        assert _create(client, world, ma_form([_item(amount="100000.00")])).status_code in (302, 403, 404)
+    assert models.Procurement.objects(name="[TEST] MA ใหม่").count() == 0
 
 
 def test_create_refused_for_other_org_member_and_removed_member(world, client_for, assign_user_to_org, create_user):
@@ -743,8 +753,8 @@ def _edit_form(procurement, total="1000.00", name="[TEST] MA แก้แล้�
     )
 
 
-@pytest.mark.parametrize("who", ["admin", "creator", "responsible"])
-def test_edit_allowed_for_admin_creator_and_item_responsible(world, client_for, existing_ma, who):
+@pytest.mark.parametrize("who", ["admin", "creator"])
+def test_edit_allowed_for_admin_and_creator(world, client_for, existing_ma, who):
     client = client_for(getattr(world, who))
     url = f"/procurement/products/{existing_ma.id}/edit?{_q(world.org)}"
 
@@ -757,8 +767,10 @@ def test_edit_allowed_for_admin_creator_and_item_responsible(world, client_for, 
     assert models.ProcurementItem.objects(procurement=existing_ma).count() == 1
 
 
-def test_edit_refused_for_viewer_who_is_not_creator_or_responsible(world, client_for, existing_ma):
-    client = client_for(world.head)
+@pytest.mark.parametrize("who", ["head", "responsible"])
+def test_edit_refused_for_anyone_but_admin_or_creator(world, client_for, existing_ma, who):
+    """ผู้รับผิดชอบรายการย่อยแก้ข้อมูล MA ไม่ได้ (บันทึกจ่ายงวดยังได้)"""
+    client = client_for(getattr(world, who))
     url = f"/procurement/products/{existing_ma.id}/edit?{_q(world.org)}"
 
     get_response = client.get(url)

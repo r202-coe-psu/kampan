@@ -84,11 +84,13 @@
             <span class="badge badge-warning badge-sm">{{ drafts|length }}</span>
           </button>
         {% endif %}
+        {% if can_create %}
         <a href="{{ url_for('procurement.products.create', organization_id=organization.id) }}"
            class="btn btn-primary btn-sm shadow-md">
           <i class="ph ph-plus"></i>
           เพิ่ม MA ใหม่
         </a>
+        {% endif %}
       </div>
     </div>
 

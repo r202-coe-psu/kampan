@@ -71,10 +71,20 @@ def can_edit_procurement(procurement, organization, user=None) -> bool:
 
 
 def detail_edit_checker(organization, user=None) -> Callable[[models.Procurement], bool]:
-    """แก้ข้อมูล MA (หัว / รายการย่อย / ลบรายการย่อย) ได้ไหม = แก้ MA ได้ และ MA ยังไม่ถูกอนุมัติไม่ต่ออายุ
-    MA ที่ไม่ต่ออายุแล้ว (disactive) ล็อกการแก้ข้อมูลทุกคน รวม admin · บันทึกจ่ายงวด / log แจ้งเตือนยังใช้ ``edit_checker``"""
-    can_edit = edit_checker(organization, user)
-    return lambda procurement: procurement.status != "disactive" and can_edit(procurement)
+    """แก้ข้อมูล MA (หัว / รายการย่อย / ลบรายการย่อย) ได้ไหม: admin ของหน่วยงาน หรือผู้สร้าง MA นั้นเท่านั้น
+    (ผู้รับผิดชอบรายการย่อยแก้ข้อมูลไม่ได้ · ตัดสินใจ 2026-12-02) และ MA ต้องยังไม่ถูกอนุมัติไม่ต่ออายุ (disactive)
+    ซึ่งล็อกทุกคนรวม admin · บันทึกจ่ายงวด / log แจ้งเตือนยังใช้ ``edit_checker`` (ผู้รับผิดชอบทำได้)"""
+    user = _resolve_user(user)
+    if not organization or not getattr(user, "is_authenticated", False):
+        return lambda procurement: False
+    is_admin = user.has_organization_roles("admin", organization=organization)
+
+    def _can_edit_details(procurement) -> bool:
+        if procurement.status == "disactive" or _reference_id(procurement, "organization") != organization.id:
+            return False
+        return is_admin or _reference_id(procurement, "created_by") == user.id
+
+    return _can_edit_details
 
 
 def can_edit_procurement_details(procurement, organization, user=None) -> bool:
@@ -103,6 +113,14 @@ def renewal_request_checker(organization, user=None) -> Callable[[models.Procure
 
 def can_request_renewal(procurement, organization, user=None) -> bool:
     return renewal_request_checker(organization, user)(procurement)
+
+
+def can_create_procurement(organization, user=None) -> bool:
+    """สร้าง MA ใหม่: admin (เจ้าหน้าที่พัสดุ) ของหน่วยงานเท่านั้น (รวม global admin) · ตัดสินใจ 2026-12-02"""
+    user = _resolve_user(user)
+    if not organization or not getattr(user, "is_authenticated", False):
+        return False
+    return user.has_organization_roles("admin", organization=organization)
 
 
 def can_approve_renewal(organization, user=None) -> bool:
