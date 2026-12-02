@@ -22,7 +22,7 @@ REQUISITION_LINKS = (
     "/procurement/requisition_timeline",  # รวม requisition_timeline_items (รายการสินค้า)
     "/admin/mas/",
 )
-REQUISITION_MENU_TEXTS = ("ระบบ MAS", "การอนุมัติรายการขอซื้อขอจ้าง", "รายการรอดำเนินการ")
+REQUISITION_MENU_TEXTS = ("ระบบ MAS", "รายการขอซื้อขอจ้าง", "รายการรอดำเนินการ")
 
 
 @pytest.fixture
