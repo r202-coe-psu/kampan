@@ -266,7 +266,7 @@ def test_editors_cannot_edit_but_can_still_pay_a_non_renewed_ma(world, client_fo
     edit = client.post(
         f"/procurement/products/{existing_ma.id}/edit?{_q(world.org)}", data=_edit_form(existing_ma, name="[TEST] แก้หลังยืนยัน")
     )
-    client.post(pay, data={"paid_date": "2026-11-01", "payment_number": "PAY-OK"})
+    client.post(pay, data={"paid_date": "2026-11-01", "payment_number": "PAY-OK", "receipt_number": "RC-1", "paid_amount": "100.00"})
 
     assert models.ProcurementItem.objects.get(id=item.id).installments[0].paid_date is not None
     # ไม่ต่ออายุแล้ว: แก้ข้อมูลไม่ได้ (redirect ไปหน้ารายละเอียด ชื่อไม่เปลี่ยน) แต่บันทึกจ่ายงวดได้
