@@ -20,4 +20,15 @@
     });
     document.body.addEventListener('htmx:afterSwap', apply);
   })();
+
+  // หัวตาราง (sticky นอกกล่อง scroll) กับตัวตาราง เลื่อนแนวนอนไปด้วยกัน ไม่ว่าจะเลื่อนที่ฝั่งไหน
+  (function () {
+    document.addEventListener('scroll', function (event) {
+      var box = event.target;
+      if (!box.matches || !box.matches('[data-tl-headbox], [data-tl-bodybox]')) return;
+      var grid = box.closest('[data-tl-grid]');
+      var other = grid && grid.querySelector(box.matches('[data-tl-headbox]') ? '[data-tl-bodybox]' : '[data-tl-headbox]');
+      if (other && other.scrollLeft !== box.scrollLeft) other.scrollLeft = box.scrollLeft;
+    }, { capture: true, passive: true });
+  })();
 </script>

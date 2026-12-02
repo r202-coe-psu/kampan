@@ -13,8 +13,7 @@
 {% set pick = timeline.picker %}
 <div class="tl {{ 'tl-pick' if pick }}" data-role="timeline" data-tl-grid style="--tl-days: {{ timeline.day_count }}">
   {% if timeline.groups %}
-  <div class="tl-scroll">
-    <div class="tl-inner">
+  {% set head %}
       <div class="tl-head">
         <div class="tl-corner">รถ {{ timeline.car_count }} คัน</div>
         <div class="tl-head-days">
@@ -39,6 +38,20 @@
           {% endif %}
         </div>
       </div>
+  {% endset %}
+  {% if pick %}
+  <div class="tl-scroll">
+    <div class="tl-inner">
+      {{ head }}
+  {% else %}
+  {# หน้าตารางรถยาวตามจำนวนรถ: หัวตารางแยกออกมานอกกล่อง scroll แนวนอน จึง sticky กับหน้าเว็บได้จริง
+     ตำแหน่ง scroll แนวนอนของหัวกับตัวตารางถูก sync กันใน _scripts.html #}
+  <div class="tl-headbox" data-tl-headbox>
+    <div class="tl-inner">{{ head }}</div>
+  </div>
+  <div class="tl-scroll" data-tl-bodybox>
+    <div class="tl-inner">
+  {% endif %}
 
       <div class="tl-body">
         <div class="tl-bg" aria-hidden="true">
