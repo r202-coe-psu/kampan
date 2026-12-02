@@ -74,24 +74,26 @@ def generate_next_requisition_code():
     return f"{next_number:04d}/{buddhist_year}"
 
 
-PROCUREMENT_RENEWAL_FORBIDDEN_MESSAGE = "เฉพาะผู้รับผิดชอบของ MA นี้เท่านั้นที่ขอต่ออายุหรือไม่ต่ออายุได้"
-PROCUREMENT_APPROVE_FORBIDDEN_MESSAGE = "เฉพาะเจ้าหน้าที่พัสดุ (admin) เท่านั้นที่อนุมัติการต่ออายุหรือไม่ต่ออายุได้"
-PROCUREMENT_NOT_PENDING_MESSAGE = "รายการนี้ดำเนินการไปแล้ว หรือไม่ได้อยู่ในสถานะรอตรวจสอบ"
-PROCUREMENT_NOT_REQUESTED_MESSAGE = "ผู้รับผิดชอบยังไม่ได้ขอไม่ต่ออายุรายการนี้ หรือสถานะเปลี่ยนไปแล้ว"
-PROCUREMENT_REQUEST_CHANGED_MESSAGE = (
-    "คำขอของผู้รับผิดชอบเปลี่ยนไปหรือสถานะเปลี่ยนแล้ว ไม่ได้อนุมัติ กรุณาโหลดหน้าใหม่แล้วตรวจสอบอีกครั้ง"
+PROCUREMENT_RENEWAL_FORBIDDEN_MESSAGE = (
+    "เฉพาะผู้รับผิดชอบของ MA นี้เท่านั้นที่ขอต่ออายุหรือไม่ต่ออายุได้ และเปลี่ยนได้จนกว่า MA จะหมดอายุ"
 )
+PROCUREMENT_NOT_PENDING_MESSAGE = "รายการนี้ดำเนินการไปแล้ว หรือไม่ได้อยู่ในสถานะรอตรวจสอบ"
 INVALID_REQUEST_MESSAGE = "คำขอไม่ถูกต้องหรือหมดอายุ กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง"
-RENEWAL_REQUEST_LABELS = {"renew": "ขอต่ออายุ", "stop": "ขอไม่ต่ออายุ"}
+RENEWAL_REQUEST_LABELS = {"renew": "ขอต่ออายุ", "stop": "ไม่ต่ออายุ"}
 
 
 def claim_for_renewal_request(procurement, organization, request_value: str, allow_switch: bool = True) -> bool:
-    """review → renewal-requested พร้อมบันทึกสิ่งที่ขอ แบบ atomic · คืน False ถ้าสถานะเปลี่ยนไปแล้ว (เช่นกดซ้ำ)
-    ผู้รับผิดชอบเปลี่ยนคำขอ (renew <-> stop) ได้ขณะรอต่ออายุ ถ้าขอค่าเดิมซ้ำถือว่ากดซ้ำ (คืน False)
-    ``allow_switch=False`` = จองจากรอตรวจสอบเท่านั้น (ทางคำขอซื้อเดิม)"""
-    condition = Q(status__in=list(REVIEW_STATUSES))
-    if allow_switch:
-        condition = condition | (Q(status="renewal-requested") & Q(renewal_request__ne=request_value))
+    """เปลี่ยนสถานะตามที่ผู้รับผิดชอบเลือก แบบ atomic · คืน False ถ้าสถานะเปลี่ยนไปแล้ว (เช่นกดซ้ำ)
+    - ``renew`` (ขอต่ออายุ): review / disactive → renewal-requested รอ admin อนุมัติ (ผู้รับผิดชอบเปลี่ยนคำขอระหว่างรอไม่ได้เพราะมีแค่ต่ออายุ)
+    - ``stop`` (ไม่ต่ออายุ): review / renewal-requested → disactive ทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน
+    ``allow_switch=False`` = จองจากรอตรวจสอบเท่านั้น (ทางคำขอซื้อเดิม) · การตรวจว่า MA หมดอายุหรือยังอยู่ที่ผู้เรียก"""
+    if request_value == "stop":
+        condition = Q(status__in=[*REVIEW_STATUSES, "renewal-requested"])
+        updates = dict(set__status="disactive", unset__renewal_request=True)
+    else:
+        statuses = [*REVIEW_STATUSES, "disactive"] if allow_switch else list(REVIEW_STATUSES)
+        condition = Q(status__in=statuses)
+        updates = dict(set__status="renewal-requested", set__renewal_request="renew")
     return bool(
         models.Procurement.objects(
             condition,
@@ -99,10 +101,9 @@ def claim_for_renewal_request(procurement, organization, request_value: str, all
             organization=organization,
             renewed_to=None,
         ).update_one(
-            set__status="renewal-requested",
-            set__renewal_request=request_value,
             set__last_updated_by=current_user._get_current_object(),
             set__updated_date=datetime.datetime.now(),
+            **updates,
         )
     )
 
@@ -141,50 +142,11 @@ def request_renewal(requisition_procurement_id):
     if not claim_for_renewal_request(procurement, organization, request_value):
         flash(PROCUREMENT_NOT_PENDING_MESSAGE, "error")
         return redirect(list_url)
-    flash(f"{RENEWAL_REQUEST_LABELS[request_value]}เรียบร้อยแล้ว รอเจ้าหน้าที่พัสดุอนุมัติ (เปลี่ยนคำขอได้จนกว่าจะอนุมัติ)", "success")
-    return redirect(list_url)
-
-
-@module.route("/<requisition_procurement_id>/non-renewal", methods=["POST"])
-@login_required
-def non_renewal_action(requisition_procurement_id):
-    """เจ้าหน้าที่พัสดุ (admin) อนุมัติ "ไม่ต่ออายุ": รอต่ออายุ (ที่ผู้รับผิดชอบขอไม่ต่ออายุ) → ไม่ต่ออายุ
-    (อนุมัติต่ออายุใช้ขั้นตอนต่ออายุเดิม ``products.renew``)"""
-    organization = g.organization
-    if not organization:
-        abort(404)
-
-    procurement = ma_permissions.get_visible_procurement_or_404(requisition_procurement_id, organization)
-    # ปุ่มที่หน้ารายการ MA ส่ง return_to=list เพื่อกลับไปหน้ารายการ (รวมตัวกรอง) นอกนั้นกลับหน้ารายละเอียด
-    detail_url = (
-        _back_to_list_url(organization)
-        if request.form.get("return_to") == "list"
-        else _detail_url(procurement, organization)
-    )
-    if not ma_permissions.can_approve_renewal(organization):
-        flash(PROCUREMENT_APPROVE_FORBIDDEN_MESSAGE, "error")
-        return redirect(detail_url)
-    if not forms.procurement.ConfirmActionForm().validate_on_submit():
-        flash(INVALID_REQUEST_MESSAGE, "error")
-        return redirect(detail_url)
-    # ฟอร์มอนุมัติส่งค่าคำขอที่ admin เห็นตอนกด ถ้าผู้รับผิดชอบเปลี่ยนคำขอไประหว่างนั้น ไม่เปลี่ยนสถานะ
-    if request.form.get("expected_request") != "stop" or not ma_permissions.renewal_requested_as(procurement, "stop"):
-        flash(PROCUREMENT_REQUEST_CHANGED_MESSAGE, "error")
-        return redirect(detail_url)
-
-    # claim จากสถานะรอต่ออายุที่ขอไม่ต่ออายุเท่านั้น กันกดซ้ำ / สถานะเปลี่ยนไประหว่างนั้น
-    claimed = models.Procurement.objects(
-        id=procurement.id, organization=organization, status="renewal-requested", renewal_request="stop"
-    ).update_one(
-        set__status="disactive",
-        set__last_updated_by=current_user._get_current_object(),
-        set__updated_date=datetime.datetime.now(),
-    )
-    if not claimed:
-        flash(PROCUREMENT_NOT_REQUESTED_MESSAGE, "error")
+    if request_value == "stop":
+        flash("บันทึกไม่ต่ออายุเรียบร้อยแล้ว (เปลี่ยนได้จนกว่า MA จะหมดอายุ)", "success")
     else:
-        flash("อนุมัติไม่ต่ออายุเรียบร้อยแล้ว", "success")
-    return redirect(detail_url)
+        flash("ขอต่ออายุเรียบร้อยแล้ว รอเจ้าหน้าที่พัสดุอนุมัติ (เปลี่ยนเป็นไม่ต่ออายุได้จนกว่า MA จะหมดอายุ)", "success")
+    return redirect(list_url)
 
 
 @module.route("/<requisition_procurement_id>/renewal-requested", methods=["POST"])

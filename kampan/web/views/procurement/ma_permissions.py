@@ -9,6 +9,7 @@
 ทุกฟังก์ชันรับ organization ที่ ACL ตรวจสมาชิกภาพแล้ว (g.organization) ไม่รับจาก input
 """
 
+import datetime
 from collections.abc import Callable
 
 from bson import ObjectId
@@ -71,30 +72,49 @@ def can_edit_procurement(procurement, organization, user=None) -> bool:
 
 
 def detail_edit_checker(organization, user=None) -> Callable[[models.Procurement], bool]:
-    """แก้ข้อมูล MA (หัว / รายการย่อย / ลบรายการย่อย) ได้ไหม = แก้ MA ได้ และ MA ยังไม่ถูกอนุมัติไม่ต่ออายุ
-    MA ที่ไม่ต่ออายุแล้ว (disactive) ล็อกการแก้ข้อมูลทุกคน รวม admin · บันทึกจ่ายงวด / log แจ้งเตือนยังใช้ ``edit_checker``"""
-    can_edit = edit_checker(organization, user)
-    return lambda procurement: procurement.status != "disactive" and can_edit(procurement)
+    """แก้ข้อมูล MA (หัว / รายการย่อย / ลบรายการย่อย) ได้ไหม: admin ของหน่วยงาน หรือผู้สร้าง MA นั้นเท่านั้น
+    (ผู้รับผิดชอบรายการย่อยแก้ข้อมูลไม่ได้ · ตัดสินใจ 2026-12-02) และ MA ต้องยังไม่ถูกอนุมัติไม่ต่ออายุ (disactive)
+    ซึ่งล็อกทุกคนรวม admin · บันทึกจ่ายงวด / log แจ้งเตือนยังใช้ ``edit_checker`` (ผู้รับผิดชอบทำได้)"""
+    user = _resolve_user(user)
+    if not organization or not getattr(user, "is_authenticated", False):
+        return lambda procurement: False
+    is_admin = user.has_organization_roles("admin", organization=organization)
+
+    def _can_edit_details(procurement) -> bool:
+        if procurement.status == "disactive" or _reference_id(procurement, "organization") != organization.id:
+            return False
+        return is_admin or _reference_id(procurement, "created_by") == user.id
+
+    return _can_edit_details
 
 
 def can_edit_procurement_details(procurement, organization, user=None) -> bool:
     return detail_edit_checker(organization, user)(procurement)
 
 
+def is_expired(procurement, today=None) -> bool:
+    """MA หมดอายุแล้ว = วันสิ้นสุด (ของรายการย่อยที่หมดก่อน) ผ่านมาแล้ว · ไม่มีวันสิ้นสุด = ยังไม่หมดอายุ"""
+    end_date = procurement.get_end_date()
+    return bool(end_date and end_date.date() < (today or datetime.date.today()))
+
+
 def renewal_request_checker(organization, user=None) -> Callable[[models.Procurement], bool]:
     """คืนฟังก์ชันตรวจว่าขอต่ออายุ / ไม่ต่ออายุได้ไหม (ค้นสมาชิกครั้งเดียว ใช้ซ้ำได้ทั้งหน้ารายการ)
-    ผู้รับผิดชอบรายการย่อยของ MA นี้เท่านั้นที่ขอได้ (ผู้สร้าง, คนอื่นที่แก้ได้ไม่ใช่ · admin ที่เป็นผู้รับผิดชอบรายการขอได้
-    ตัดสินใจ 2026-11-22 โดย Mhapong แต่ admin ที่ไม่ได้เป็นผู้รับผิดชอบขอแทนไม่ได้) และต้องเป็นสถานะรอตรวจสอบหรือรอต่ออายุ
-    ไม่ใช่แบบร่าง / ต่ออายุแล้ว / ไม่ต่ออายุ / สัญญาหลักที่แยกสัญญาย่อย (อ้างอิงอย่างเดียว)
-    · รอต่ออายุเปลี่ยนคำขอ ต่ออายุ <-> ไม่ต่ออายุ ได้จนกว่า admin จะอนุมัติ"""
+    ผู้รับผิดชอบรายการย่อยของ MA นี้เท่านั้นที่ทำได้ (ผู้สร้าง, คนอื่นที่แก้ได้ไม่ใช่ · admin ที่เป็นผู้รับผิดชอบรายการทำได้
+    แต่ admin ที่ไม่ได้เป็นผู้รับผิดชอบทำแทนไม่ได้) · "ไม่ต่ออายุ" มีผลทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน
+    ส่วน "ขอต่ออายุ" รอ admin อนุมัติ · เปลี่ยนระหว่างต่ออายุ <-> ไม่ต่ออายุได้ตราบที่ MA ยังไม่หมดอายุ
+    (รอตรวจสอบ / รอต่ออายุ / ไม่ต่ออายุ) ไม่ใช่แบบร่าง / ต่ออายุแล้ว / สัญญาหลักที่แยกสัญญาย่อย (อ้างอิงอย่างเดียว)"""
     member = get_member(organization, user) if organization else None
     if member is None:
         return lambda procurement: False
+    today = datetime.date.today()
 
     def _can_request(procurement) -> bool:
-        if procurement.get_renewal_status() not in ("review", "renewal-requested") or procurement.is_renewed():
+        if procurement.get_renewal_status() not in ("review", "renewal-requested", "disactive") or procurement.is_renewed():
             return False
         if _reference_id(procurement, "organization") != organization.id or procurement.has_child_procurements():
+            return False
+        if is_expired(procurement, today):
             return False
         return any(member.id in item.get_responsible_ids() for item in procurement.get_items())
 
@@ -103,6 +123,20 @@ def renewal_request_checker(organization, user=None) -> Callable[[models.Procure
 
 def can_request_renewal(procurement, organization, user=None) -> bool:
     return renewal_request_checker(organization, user)(procurement)
+
+
+def can_create_procurement(organization, user=None) -> bool:
+    """สร้าง MA ใหม่: admin (เจ้าหน้าที่พัสดุ) ของหน่วยงานเท่านั้น (รวม global admin) · ตัดสินใจ 2026-12-02"""
+    user = _resolve_user(user)
+    if not organization or not getattr(user, "is_authenticated", False):
+        return False
+    return user.has_organization_roles("admin", organization=organization)
+
+
+def can_pay_procurement(organization, user=None) -> bool:
+    """บันทึก / ยกเลิกการจ่ายงวด: admin (เจ้าหน้าที่พัสดุ) เท่านั้น (ผู้รับผิดชอบ / ผู้สร้างบันทึกจ่ายไม่ได้) · ตัดสินใจ 2026-12-02
+    ไม่ผูกกับสถานะ MA: MA ที่ไม่ต่ออายุแล้วยังบันทึกจ่ายงวดที่เหลือได้"""
+    return can_create_procurement(organization, user)
 
 
 def can_approve_renewal(organization, user=None) -> bool:

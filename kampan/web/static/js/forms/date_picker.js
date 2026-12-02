@@ -164,3 +164,19 @@ function initDateRange(buttonId, popoverId, startId, endId, buttonTextId) {
   });
 }
 
+
+// ฟอร์มบันทึกจ่ายงวด (data-pay-form): วันที่จ่ายจริงเป็น input hidden ที่ browser ตรวจ required ให้ไม่ได้
+// ถ้ายังไม่ได้เลือกวันที่ให้ไม่ส่งฟอร์มและแสดงข้อความ
+document.addEventListener("submit", function (event) {
+  const form = event.target;
+  if (!form.matches || !form.matches("form[data-pay-form]")) return;
+  const input = form.querySelector('input[name="paid_date"]');
+  const message = form.querySelector("[data-paid-date-error]");
+  const missing = !input || !input.value;
+  if (message) message.classList.toggle("hidden", !missing);
+  if (missing) {
+    event.preventDefault();
+    const button = form.querySelector("[data-date-picker] button");
+    if (button) button.focus();
+  }
+});

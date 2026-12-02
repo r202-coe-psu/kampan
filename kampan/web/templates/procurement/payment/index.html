@@ -61,20 +61,14 @@
           <i class="ph ph-arrows-clockwise text-base"></i> อนุมัติต่ออายุ
         </a>
       {% endif %}
-      {% if can_approve_stop %}
-        <button type="button" onclick="document.getElementById('non_renewal_modal').showModal()"
-                class="btn btn-error btn-sm text-white shadow-xs gap-1.5">
-          <i class="ph ph-x text-base"></i> อนุมัติไม่ต่ออายุ
-        </button>
-      {% endif %}
       {# แก้ไข MA ทำได้เฉพาะที่หน้ารายการ MA (products.index) #}
     </div>
   </div>
 
   {% if procurement.status == "renewal-requested" %}
-    <div role="alert" class="alert {{ 'alert-error' if procurement.renewal_request == 'stop' else 'alert-success' }} alert-soft text-base-content font-semibold shadow-md rounded-xl border-2 {{ 'border-error' if procurement.renewal_request == 'stop' else 'border-success' }}" id="renewal-request-notice" data-renewal-request="{{ procurement.renewal_request or 'renew' }}">
+    <div role="alert" class="alert alert-success alert-soft text-base-content font-semibold shadow-md rounded-xl border-2 border-success" id="renewal-request-notice" data-renewal-request="renew">
       <i class="ph ph-hourglass text-xl"></i>
-      <span>ผู้รับผิดชอบ{{ "ขอต่ออายุ" if procurement.renewal_request == "renew" else ("ขอไม่ต่ออายุ" if procurement.renewal_request == "stop" else "ขอต่ออายุ") }}แล้ว รอเจ้าหน้าที่พัสดุอนุมัติ</span>
+      <span>ผู้รับผิดชอบขอต่ออายุแล้ว รอเจ้าหน้าที่พัสดุอนุมัติ</span>
     </div>
   {% endif %}
 
@@ -156,9 +150,6 @@
           <div class="flex flex-wrap items-center gap-2">
             <span class="badge badge-primary/10 text-primary border-0 font-semibold text-xs py-2.5 px-3 gap-1">
               <i class="ph ph-file-text"></i> สัญญา MA
-            </span>
-            <span class="badge badge-neutral/10 text-base-content/80 border-0 text-xs py-2.5 px-3">
-              เลขที่ ม.อ.เบิกจ่าย: <strong class="text-base-content ml-1">{{ procurement.psu_disbursement_number or "-" }}</strong>
             </span>
             <span class="inline-flex items-center gap-1 text-xs text-base-content/60">การใช้งาน {{ usage_badge(procurement, "badge-md") }}</span>
             <span class="inline-flex items-center gap-1 text-xs text-base-content/60">การต่ออายุ {{ renewal_badge(procurement, "badge-md") }}</span>
@@ -281,7 +272,7 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-xs text-base-content/60">
                       <span>การใช้งาน {{ usage_badge(ma, "badge-sm") }}</span>
-                      <span>การต่ออายุ {{ renewal_badge(ma, "badge-sm", false) }}</span>
+                      <span>การต่ออายุ {{ renewal_badge(ma, "badge-sm") }}</span>
                     </div>
                   {% endif %}
                 </div>
@@ -458,7 +449,7 @@
                   <th>เลขที่ใบเสร็จ / ใบส่งของ</th>
                   <th class="text-right">ยอดที่จ่ายจริง (บาท)</th>
                   <th>ผู้บันทึก</th>
-                  {% if can_edit %}<th class="text-right">จัดการ</th>{% endif %}
+                  {% if can_pay %}<th class="text-right">จัดการ</th>{% endif %}
                 </tr>
               </thead>
               <tbody>
@@ -505,7 +496,7 @@
                       {% endif %}
                     </td>
                     <td class="text-sm text-base-content/80">{{ installment.paid_by.get_name() if installment.paid_by else "-" }}</td>
-                    {% if can_edit %}
+                    {% if can_pay %}
                       <td class="whitespace-nowrap text-right">
                         {% if installment.is_paid() %}
                           <div class="flex items-center justify-end gap-1">
@@ -530,7 +521,7 @@
                   {% if installment.pay_log %}
                     <tr class="pay-log bg-base-200/20">
                       <td></td>
-                      <td colspan="{{ 8 if can_edit else 7 }}" class="py-2">
+                      <td colspan="{{ 8 if can_pay else 7 }}" class="py-2">
                         <details class="text-xs">
                           <summary class="cursor-pointer text-primary font-medium hover:underline flex items-center gap-1">
                             <i class="ph ph-clock-counter-clockwise"></i> ประวัติการกด ({{ installment.pay_log | length }})
@@ -693,6 +684,7 @@
         {% set modal_key = item.id ~ "-" ~ installment._id %}
         {% set modal_due = installment.amount if installment.amount is not none else (item.amount if (item.get_installment_count() == 1 or not item.pays_in_installments()) else none) %}
         {% set action_args = {"procurement_id": procurement.id, "item_id": item.id, "installment_id": installment._id, "organization_id": organization.id} %}
+        {% if can_pay %}
         <dialog id="pay_modal_{{ modal_key }}" class="modal">
           <div class="modal-box">
             <h3 class="text-lg font-bold mb-1">{{ "แก้ไขการจ่าย" if installment.is_paid() else "จ่ายแล้ว" }}</h3>
@@ -703,29 +695,23 @@
                 <span class="font-bold text-base-content">{{ modal_due | format_amount }} บาท</span>
               </div>
             {% endif %}
-            <form method="post" action="{{ url_for('procurement.payment.pay_installment', **action_args) }}" class="space-y-2">
+            <form method="post" data-pay-form action="{{ url_for('procurement.payment.pay_installment', **action_args) }}" class="space-y-2">
               {{ form.hidden_tag() }}
-              <fieldset class="fieldset">
-                <legend class="fieldset-legend">วันที่จ่าย</legend>
-                <div class="relative w-full">
-                  <input type="hidden" name="paid_date" value="{{ (installment.paid_date.date() if installment.paid_date else today).strftime('%Y-%m-%d') }}" />
-                  <div class="input flex items-center justify-between w-full bg-base-200 text-base-content/80 cursor-not-allowed select-none">
-                    <span>{{ thai_date(installment.paid_date if installment.paid_date else today) }}</span>
-                    <i class="ph ph-calendar-blank text-base-content/50"></i>
-                  </div>
-                </div>
-              </fieldset>
+              {# วันที่จ่ายจริง: ไม่มีค่าตั้งต้น ผู้ใช้ต้องเลือกเอง (แก้ไขการจ่ายแสดงวันที่ที่บันทึกไว้เดิม) #}
+              {% set pd_id = "paid_date_" ~ modal_key %}
+              {{ date_field({"id": pd_id, "name": "paid_date", "label": {"text": "วันที่จ่ายจริง"}, "errors": [], "flags": {"required": true}, "data": (installment.paid_date.date() if installment.paid_date else none)}, field_id=pd_id, required=True, fixed_popover=True, show_errors=False, auto_init=False, buddhist=True, placeholder_text="เลือกวันที่จ่ายจริง") }}
+              <p class="hidden text-error text-sm" data-paid-date-error>กรุณาเลือกวันที่จ่ายจริง</p>
               <fieldset class="fieldset">
                 <legend class="fieldset-legend">เลขที่ ม.อ.เบิกจ่าย <span class="text-error">*</span></legend>
                 <input type="text" name="payment_number" maxlength="128" required class="input w-full" value="{{ installment.payment_number or '' }}" />
               </fieldset>
               <fieldset class="fieldset">
-                <legend class="fieldset-legend">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-base-content/50">ไม่บังคับ</span></legend>
-                <input type="text" name="receipt_number" maxlength="128" class="input w-full" value="{{ installment.receipt_number or '' }}" />
+                <legend class="fieldset-legend">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-error">*</span></legend>
+                <input type="text" name="receipt_number" maxlength="128" required class="input w-full" value="{{ installment.receipt_number or '' }}" />
               </fieldset>
               <fieldset class="fieldset">
-                <legend class="fieldset-legend">ยอดที่จ่ายจริง (บาท) <span class="text-base-content/50">ไม่บังคับ</span></legend>
-                <input type="number" name="paid_amount" step="0.01" min="0" class="input w-full"
+                <legend class="fieldset-legend">ยอดที่จ่ายจริง (บาท) <span class="text-error">*</span></legend>
+                <input type="number" name="paid_amount" step="0.01" min="0" required class="input w-full"
                        placeholder="{{ modal_due or '' }}"
                        value="{{ installment.paid_amount if installment.paid_amount is not none else (modal_due if modal_due is not none else '') }}" />
               </fieldset>
@@ -770,35 +756,11 @@
             <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
           </dialog>
         {% endif %}
+        {% endif %}
       {% endfor %}
     {% endif %}
   {% endfor %}
 
-{% if can_approve_stop %}
-  <dialog id="non_renewal_modal" class="modal">
-    <div class="modal-box">
-      <h3 class="text-lg font-bold text-error mb-4"><i class="ph ph-warning mr-2"></i>ยืนยันอนุมัติไม่ต่ออายุ</h3>
-      <p class="py-2">ผู้รับผิดชอบขอไม่ต่ออายุ MA นี้ คุณต้องการอนุมัติใช่หรือไม่?</p>
-      <div class="bg-base-200 p-3 rounded-lg mb-4">
-        <p class="font-semibold">{{ procurement.name }}</p>
-        <p class="text-sm text-base-content/60">เลขที่ ม.อ.เบิกจ่าย: {{ procurement.psu_disbursement_number or '-' }}</p>
-      </div>
-      <div role="alert" class="alert alert-error alert-soft mb-4">
-        <i class="ph ph-warning-circle"></i>
-        <span class="text-sm">การดำเนินการนี้ไม่สามารถย้อนกลับได้ MA จะถูกย้ายไปรายการ MA ไม่ต่ออายุ</span>
-      </div>
-      <div class="modal-action">
-        <form method="dialog"><button class="btn btn-outline">ยกเลิก</button></form>
-        <form method="post" action="{{ url_for('procurement.requisitions.non_renewal_action', requisition_procurement_id=procurement.id, organization_id=organization.id) }}">
-          {{ form.hidden_tag() }}
-          <input type="hidden" name="expected_request" value="{{ procurement.renewal_request or '' }}">
-          <button type="submit" class="btn btn-error text-white"><i class="ph ph-x mr-1"></i>อนุมัติไม่ต่ออายุ</button>
-        </form>
-      </div>
-    </div>
-    <form method="dialog" class="modal-backdrop"><button>close</button></form>
-  </dialog>
-{% endif %}
 </div>
 {% if can_approve_renew %}
   {{ renew_check_dialog(procurement, organization, form, today, url_for('procurement.payment.index', procurement_id=procurement.id, organization_id=organization.id)) }}

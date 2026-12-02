@@ -35,6 +35,10 @@ module = Blueprint("products", __name__, url_prefix="/products")
 
 NO_EDIT_PERMISSION_MESSAGE = "คุณไม่มีสิทธิ์แก้ไข MA รายการนี้"
 NON_RENEWED_LOCKED_MESSAGE = "MA รายการนี้อนุมัติไม่ต่ออายุแล้ว ไม่สามารถแก้ไขได้"
+
+
+def _edit_refused_message(procurement) -> str:
+    return NON_RENEWED_LOCKED_MESSAGE if procurement.status == "disactive" else NO_EDIT_PERMISSION_MESSAGE
 NO_RENEW_PERMISSION_MESSAGE = "คุณไม่มีสิทธิ์ต่ออายุ MA รายการนี้"
 ALREADY_RENEWED_MESSAGE = "MA รายการนี้ต่ออายุไปแล้ว"
 NOT_RENEWAL_APPROVER_MESSAGE = "เฉพาะเจ้าหน้าที่พัสดุ (admin) เท่านั้นที่อนุมัติการต่ออายุได้"
@@ -80,7 +84,7 @@ def _usage_q(usage_status: str):
 
 
 def search_procurements(procurements, organization, text: str):
-    """ค้นด้วยเลขที่ ม.อ.เบิกจ่าย, ชื่อหัวสัญญา, ชื่อรายการย่อย หรือยี่ห้อ / รุ่น / รายละเอียดของแถวย่อย (scope ด้วยหน่วยงาน)"""
+    """ค้นด้วยเลขที่ ม.อ.เบิกจ่าย (หัวสัญญาหรือของแต่ละงวด), เลขที่ใบเสร็จของงวด, ชื่อหัวสัญญา, ชื่อรายการย่อย หรือยี่ห้อ / รุ่น / รายละเอียดของแถวย่อย (scope ด้วยหน่วยงาน)"""
     text = (text or "").strip()
     if not text:
         return procurements
@@ -91,6 +95,9 @@ def search_procurements(procurements, organization, text: str):
         | Q(sub_items__serial_number__icontains=text)
         | Q(sub_items__asset_code__icontains=text)
         | Q(sub_items__details__icontains=text)
+        # เลขที่ ม.อ.เบิกจ่าย / ใบเสร็จของแต่ละงวด (MA ที่จ่ายเป็นงวดไม่มีเลขระดับหัวสัญญา)
+        | Q(installments__payment_number__icontains=text)
+        | Q(installments__receipt_number__icontains=text)
     )
     return procurements.filter(
         Q(psu_disbursement_number__icontains=text)
@@ -121,6 +128,7 @@ def index():
     # แบบร่างแยกออกจากตาราง แสดงเป็นตัวเลือกตอนกด "เพิ่ม MA" (เฉพาะแบบร่างที่ผู้ใช้แก้ไขได้)
     can_edit = ma_permissions.edit_checker(organization)
     can_approve = ma_permissions.can_approve_renewal(organization)
+    can_pay = ma_permissions.can_pay_procurement(organization)
     drafts = [
         draft
         for draft in visible_qs.filter(status="draft", parent_procurement=None).order_by("-updated_date").limit(50)
@@ -188,9 +196,10 @@ def index():
         status_count=status_count,
         can_edit=can_edit,
         can_edit_details=ma_permissions.detail_edit_checker(organization),
+        can_create=ma_permissions.can_create_procurement(organization),
+        can_pay=lambda item: can_pay,
         can_request_renewal=ma_permissions.renewal_request_checker(organization),
         can_renew=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "renew"),
-        can_approve_stop=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "stop"),
         drafts=drafts,
         my_division=ma_permissions.my_division_filter(organization),
         only_my_division=only_my_division,
@@ -764,16 +773,16 @@ def _save_form(
 
 @module.route("/create", methods=["GET", "POST"])
 @login_required
-@acl.organization_roles_required(*(role for role, _ in models.organizations.ORGANIZATION_ROLES))
+@acl.organization_roles_required("admin")
 def create():
     organization = g.organization
     # ผู้ดูแลระบบระดับ global ผ่าน decorator ไปก่อนที่จะมีการตรวจหน่วยงาน
     if not organization:
         abort(404)
 
-    # สมาชิกทุก role สร้าง MA ได้ (ผู้สร้างแก้ไขและเห็น MA ของตัวเองได้เสมอ) แต่ต้องเป็นสมาชิกที่ active
+    # สร้าง MA ได้เฉพาะ admin (เจ้าหน้าที่พัสดุ) ที่เป็นสมาชิก active ของหน่วยงาน (global admin ผ่านได้)
     member = ma_permissions.get_member(organization)
-    if not member and "admin" not in current_user.roles:
+    if not ma_permissions.can_create_procurement(organization) or (not member and "admin" not in current_user.roles):
         abort(403)
 
     action = request.form.get("action", "save") if request.method == "POST" else None
@@ -800,13 +809,8 @@ def edit(procurement_id):
         abort(404)
     procurement = ma_permissions.get_visible_procurement_or_404(procurement_id, organization)
 
-    if not ma_permissions.can_edit_procurement(procurement, organization):
-        flash(NO_EDIT_PERMISSION_MESSAGE, "error")
-        return redirect(
-            url_for("procurement.payment.index", procurement_id=procurement.id, organization_id=organization.id)
-        )
     if not ma_permissions.can_edit_procurement_details(procurement, organization):
-        flash(NON_RENEWED_LOCKED_MESSAGE, "error")
+        flash(_edit_refused_message(procurement), "error")
         return redirect(
             url_for("procurement.payment.index", procurement_id=procurement.id, organization_id=organization.id)
         )
@@ -872,11 +876,8 @@ def delete_item(procurement_id, item_id):
     procurement = ma_permissions.get_visible_procurement_or_404(procurement_id, organization)
     detail_url = url_for("procurement.payment.index", procurement_id=procurement.id, organization_id=organization.id)
 
-    if not ma_permissions.can_edit_procurement(procurement, organization):
-        flash(NO_EDIT_PERMISSION_MESSAGE, "error")
-        return redirect(detail_url)
     if not ma_permissions.can_edit_procurement_details(procurement, organization):
-        flash(NON_RENEWED_LOCKED_MESSAGE, "error")
+        flash(_edit_refused_message(procurement), "error")
         return redirect(detail_url)
 
     item = _find_item_or_404(procurement, item_id)

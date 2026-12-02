@@ -183,17 +183,6 @@ def no_enqueue(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_non_renewal_action_other_org_procurement_404_and_unchanged(world, client_for):
-    procurement_b = _make_procurement(world.org_b, world.admin_b)
-    client = client_for(world.admin_a)
-
-    response = client.post(f"/procurement/requisitions/{procurement_b.id}/non-renewal?organization_id={world.org_a.id}")
-
-    assert response.status_code == 404
-    procurement_b.reload()
-    assert procurement_b.status == "pending"
-
-
 def test_renewal_requested_action_other_org_procurement_404_no_requisition(world, client_for):
     procurement_b = _make_procurement(world.org_b, world.admin_b)
     client = client_for(world.admin_a)
@@ -208,7 +197,7 @@ def test_renewal_requested_action_other_org_procurement_404_no_requisition(world
     assert models.Requisition.objects.count() == 0
 
 
-@pytest.mark.parametrize("suffix", ["non-renewal", "renewal-requested"])
+@pytest.mark.parametrize("suffix", ["renewal-requested", "renewal-request"])
 def test_state_changing_actions_reject_get(world, client_for, suffix):
     procurement_a = _make_procurement(world.org_a, world.admin_a)
     client = client_for(world.admin_a)
@@ -225,38 +214,6 @@ def _requested(procurement, request_value="stop"):
     models.Procurement.objects(id=procurement.id).update(
         set__status="renewal-requested", set__renewal_request=request_value
     )
-
-
-def test_non_renewal_action_own_org_post_changes_status(world, client_for):
-    procurement_a = _make_procurement(world.org_a, world.admin_a)
-    _requested(procurement_a)
-    client = client_for(world.admin_a)
-
-    response = client.post(
-        f"/procurement/requisitions/{procurement_a.id}/non-renewal?organization_id={world.org_a.id}",
-        data={"expected_request": "stop"},
-    )
-
-    assert response.status_code == 302
-    procurement_a.reload()
-    assert procurement_a.status == "disactive"
-    assert procurement_a.last_updated_by.id == world.admin_a.id
-
-
-def test_non_renewal_action_organization_id_from_form_body(world, client_for):
-    """The confirm button posts organization_id in the URL; a form field works too."""
-    procurement_a = _make_procurement(world.org_a, world.admin_a)
-    _requested(procurement_a)
-    client = client_for(world.admin_a)
-
-    response = client.post(
-        f"/procurement/requisitions/{procurement_a.id}/non-renewal",
-        data={"organization_id": str(world.org_a.id), "expected_request": "stop"},
-    )
-
-    assert response.status_code == 302
-    procurement_a.reload()
-    assert procurement_a.status == "disactive"
 
 
 def test_renewal_requested_action_own_org_post_creates_requisition(world, client_for):
@@ -283,29 +240,6 @@ def test_list_pages_still_get(world, client_for, path):
     response = client.get(f"{path}{'&' if '?' in path else '?'}organization_id={world.org_a.id}")
 
     assert response.status_code == 200
-
-
-def test_detail_template_renders_non_renewal_form_with_organization(world, client_for):
-    procurement_a = _make_procurement(world.org_a, world.admin_a)
-    _requested(procurement_a)
-    client = client_for(world.admin_a)
-
-    response = client.get(f"/procurement/payment/{procurement_a.id}?organization_id={world.org_a.id}")
-
-    assert response.status_code == 200
-    html = response.data.decode("utf-8")
-    action = f"/procurement/requisitions/{procurement_a.id}/non-renewal?organization_id={world.org_a.id}"
-    assert f'action="{action}"' in html
-    # ปุ่มต่ออายุเดิมที่สร้างคำขอซื้อถูกถอดออกจากหน้า MA (#32) ต่ออายุไปที่ฟอร์มสร้าง MA ใหม่แทน
-    assert "/renewal-requested" not in html
-    assert 'name="expected_request" value="stop"' in html
-    # ผู้รับผิดชอบขอไม่ต่ออายุ: ไม่มีปุ่มต่ออายุ (ต่ออายุได้เมื่อขอต่ออายุเท่านั้น)
-    assert f"/procurement/products/{procurement_a.id}/renew?" not in html
-
-    _requested(procurement_a, "renew")
-    html = client.get(f"/procurement/payment/{procurement_a.id}?organization_id={world.org_a.id}").data.decode("utf-8")
-    assert f'href="/procurement/products/{procurement_a.id}/renew?organization_id={world.org_a.id}"' in html
-    assert 'id="non_renewal_modal"' not in html
 
 
 # ---------------------------------------------------------------------------
@@ -696,22 +630,6 @@ def test_renewal_requested_action_rejects_non_pending(world, client_for, status)
     assert procurement_a.status == status
 
 
-@pytest.mark.parametrize("status", ["active", "review", "disactive", "renewed"])
-def test_non_renewal_action_rejects_non_requested(world, client_for, status):
-    """admin อนุมัติไม่ต่ออายุได้เฉพาะ MA ที่ผู้รับผิดชอบขอไม่ต่ออายุแล้ว (ข้ามขั้นตอนขอไม่ได้)"""
-    procurement_a = _make_procurement(world.org_a, world.admin_a, status=status)
-    client = client_for(world.admin_a)
-
-    response = client.post(
-        f"/procurement/requisitions/{procurement_a.id}/non-renewal?organization_id={world.org_a.id}",
-        data={"expected_request": "stop"},
-    )
-
-    assert response.status_code == 302
-    procurement_a.reload()
-    assert procurement_a.status == status
-
-
 def test_renewal_requested_action_failed_requisition_restores_pending(world, client_for, monkeypatch):
     procurement_a = _make_procurement(world.org_a, world.admin_a, responsible=[world.role_admin_a])
     client = client_for(world.admin_a)
@@ -764,30 +682,24 @@ def test_renewal_requested_action_staff_responsible_ok(world, client_for, org_a_
     assert models.Requisition.objects.count() == 1
 
 
-def test_responsible_requests_stop_and_only_admin_approves(world, client_for, org_a_members):
+def test_responsible_stop_takes_effect_immediately_and_only_for_the_responsible(world, client_for, org_a_members):
     procurement_a = _make_procurement(world.org_a, world.admin_a, responsible=[org_a_members.role_staff])
-    url = f"/procurement/requisitions/{procurement_a.id}/%s?organization_id={world.org_a.id}"
+    url = f"/procurement/requisitions/{procurement_a.id}/renewal-request?organization_id={world.org_a.id}"
 
-    # ผู้รับผิดชอบกดอนุมัติเองไม่ได้ (และยังไม่มีคำขอ)
-    client_for(org_a_members.staff).post(url % "non-renewal", data={"expected_request": "stop"})
-    procurement_a.reload()
-    assert procurement_a.status == "pending"
+    # คนที่ไม่ได้เป็นผู้รับผิดชอบ (แม้เป็น admin) กดไม่ได้
+    for user in (world.admin_a, org_a_members.head, org_a_members.manager):
+        client_for(user).post(url, data={"request": "stop"})
+        procurement_a.reload()
+        assert procurement_a.status == "pending"
 
-    client_for(org_a_members.staff).post(url % "renewal-request", data={"request": "stop"})
-    procurement_a.reload()
-    assert (procurement_a.status, procurement_a.renewal_request) == ("renewal-requested", "stop")
-
-    client_for(org_a_members.staff).post(url % "non-renewal", data={"expected_request": "stop"})
-    procurement_a.reload()
-    assert procurement_a.status == "renewal-requested"
-
-    client_for(world.admin_a).post(url % "non-renewal", data={"expected_request": "stop"})
+    # ผู้รับผิดชอบกดแล้วเป็นไม่ต่ออายุทันที ไม่ต้องให้ admin ยืนยัน
+    client_for(org_a_members.staff).post(url, data={"request": "stop"})
     procurement_a.reload()
     assert procurement_a.status == "disactive"
 
 
 @pytest.mark.parametrize("who", ["other_staff", "head", "manager"])
-@pytest.mark.parametrize("suffix", ["non-renewal", "renewal-requested"])
+@pytest.mark.parametrize("suffix", ["renewal-requested", "renewal-request"])
 def test_renewal_actions_refuse_users_without_permission(world, client_for, org_a_members, who, suffix):
     procurement_a = _make_procurement(world.org_a, world.admin_a, responsible=[org_a_members.role_staff])
     client = client_for(getattr(org_a_members, who))
@@ -795,7 +707,7 @@ def test_renewal_actions_refuse_users_without_permission(world, client_for, org_
     response = client.post(f"/procurement/requisitions/{procurement_a.id}/{suffix}?organization_id={world.org_a.id}")
 
     # หน้า MA ใช้กติกาการมองเห็น (#31): staff ที่ไม่ได้รับผิดชอบมองไม่เห็น MA จึงได้ 404
-    cannot_see = who == "other_staff" and suffix == "non-renewal"
+    cannot_see = who == "other_staff" and suffix == "renewal-request"
     assert response.status_code == (404 if cannot_see else 302)
     procurement_a.reload()
     assert procurement_a.status == "pending"
@@ -809,7 +721,7 @@ def test_renewal_actions_refuse_users_without_permission(world, client_for, org_
         ("staff", "review", True, False),
         ("head", "review", False, False),
         ("manager", "review", False, False),
-        ("admin", "stop", False, True),
+        ("admin", "stop", False, False),
         ("staff", "stop", True, False),
         ("head", "stop", False, False),
     ],
@@ -828,7 +740,7 @@ def test_detail_shows_renewal_buttons_only_to_permitted_users(
     assert response.status_code == 200
     html = response.data.decode("utf-8")
     assert 'id="request_renew_modal"' not in html  # ปุ่มขอต่ออายุ / ไม่ต่ออายุอยู่ที่หน้ารายการ MA เท่านั้น
-    assert ('id="non_renewal_modal"' in html) is sees_approve  # admin: อนุมัติไม่ต่ออายุ
+    assert 'id="non_renewal_modal"' not in html  # ไม่ต่ออายุไม่ต้องให้เจ้าหน้าที่พัสดุอนุมัติแล้ว
     assert f"/procurement/products/{procurement_a.id}/renew?" not in html  # ต่ออายุได้เมื่อขอต่ออายุเท่านั้น
 
     # หน้ารายการ MA: ผู้รับผิดชอบเห็นปุ่มขอ / เปลี่ยนคำขอ
