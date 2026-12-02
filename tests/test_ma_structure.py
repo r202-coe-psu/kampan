@@ -1890,3 +1890,35 @@ def test_list_approve_renewal_button_sits_below_detail_and_edit_buttons(world, c
     assert actions.count('class="flex flex-nowrap') == 1
     icon_row_end = actions.index('data-action="renew-ma"')
     assert actions.rindex("</div>", 0, icon_row_end) > actions.index('aria-label="แก้ไขรายการ"')
+
+
+def _installment_only_ma(world, create_ma, name, payment_number):
+    """MA ที่จ่ายเป็นงวดและไม่มีเลข ม.อ.เบิกจ่ายระดับหัวสัญญา (เลขอยู่ที่งวด)"""
+    item = _model_item("100.00")
+    item.installments = [
+        models.Installment(due_date=datetime.datetime(2027, 1, 31), payment_number=payment_number, receipt_number=f"RC-{payment_number}")
+    ]
+    return create_ma(world.org, user=world.admin, name=name, psu_disbursement_number=None, total_amount="100.00", items=[item])
+
+
+def test_installment_only_ma_hides_empty_header_number_in_main_table(world, client_for, create_ma):
+    _installment_only_ma(world, create_ma, "[TEST] จ่ายงวดไม่มีเลขหัว", "PAY-INST-7")
+    create_ma(world.org, user=world.admin, name="[TEST] มีเลขหัว", psu_disbursement_number="HDR-1", total_amount="1000.00")
+
+    html = client_for(world.admin).get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}").get_data(as_text=True)
+
+    assert "ม.อ.เบิกจ่าย HDR-1" in html
+    assert "ม.อ.เบิกจ่าย -" not in html
+    # เลขของงวดแสดงในตารางงวดการจ่ายเงิน
+    assert "PAY-INST-7" in html
+
+
+@pytest.mark.parametrize("keyword", ["PAY-INST-7", "RC-PAY-INST-7"])
+def test_search_finds_ma_by_installment_payment_or_receipt_number(world, client_for, create_ma, keyword):
+    _installment_only_ma(world, create_ma, "[TEST] จ่ายงวดไม่มีเลขหัว", "PAY-INST-7")
+    _installment_only_ma(world, create_ma, "[TEST] อีกรายการ", "PAY-OTHER-1")
+
+    html = client_for(world.admin).get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}&name={keyword}").get_data(as_text=True)
+
+    assert "[TEST] จ่ายงวดไม่มีเลขหัว" in html
+    assert "[TEST] อีกรายการ" not in html

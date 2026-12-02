@@ -84,7 +84,7 @@ def _usage_q(usage_status: str):
 
 
 def search_procurements(procurements, organization, text: str):
-    """ค้นด้วยเลขที่ ม.อ.เบิกจ่าย, ชื่อหัวสัญญา, ชื่อรายการย่อย หรือยี่ห้อ / รุ่น / รายละเอียดของแถวย่อย (scope ด้วยหน่วยงาน)"""
+    """ค้นด้วยเลขที่ ม.อ.เบิกจ่าย (หัวสัญญาหรือของแต่ละงวด), เลขที่ใบเสร็จของงวด, ชื่อหัวสัญญา, ชื่อรายการย่อย หรือยี่ห้อ / รุ่น / รายละเอียดของแถวย่อย (scope ด้วยหน่วยงาน)"""
     text = (text or "").strip()
     if not text:
         return procurements
@@ -95,6 +95,9 @@ def search_procurements(procurements, organization, text: str):
         | Q(sub_items__serial_number__icontains=text)
         | Q(sub_items__asset_code__icontains=text)
         | Q(sub_items__details__icontains=text)
+        # เลขที่ ม.อ.เบิกจ่าย / ใบเสร็จของแต่ละงวด (MA ที่จ่ายเป็นงวดไม่มีเลขระดับหัวสัญญา)
+        | Q(installments__payment_number__icontains=text)
+        | Q(installments__receipt_number__icontains=text)
     )
     return procurements.filter(
         Q(psu_disbursement_number__icontains=text)

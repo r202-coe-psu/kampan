@@ -36,7 +36,8 @@
     <tr class="border-l-4 {% if is_draft %}border-l-warning bg-warning/10 hover:bg-warning/15{% else %}{{ badge[1] }} hover:bg-base-200/40{% endif %} transition-colors">
       <td class="[overflow-wrap:anywhere]">
         <div class="flex flex-wrap items-center gap-x-2">
-          <span class="text-xs text-base-content/60 font-mono">ม.อ.เบิกจ่าย {{ item.psu_disbursement_number or "-" }}</span>
+          {# MA ที่จ่ายเป็นงวดและไม่มีเลข ม.อ.เบิกจ่ายระดับหัวสัญญา ไม่แสดงบรรทัดนี้ · เลขของแต่ละงวดอยู่ในตารางงวดการจ่ายเงินที่ขยายออกมา #}
+          {% if item.psu_disbursement_number %}<span class="text-xs text-base-content/60 font-mono">ม.อ.เบิกจ่าย {{ item.psu_disbursement_number }}</span>{% endif %}
           {% if is_draft %}
             <span class="badge badge-warning badge-xs font-bold gap-1 px-1.5 py-0.5 shadow-2xs">
               <i class="ph ph-file-dashed text-xs"></i> แบบร่าง
