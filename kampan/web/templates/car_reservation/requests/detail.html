@@ -13,6 +13,12 @@
 
 {% block page_actions %}
 <div class="flex flex-wrap items-center gap-2" data-role="action-bar">
+  {# กลับหน้าที่มา (รายการคำขอ ตารางรถ แจ้งเตือน ฯลฯ) ถ้าเปิดตรงจากลิงก์ภายนอกไปรายการคำขอ #}
+  <a class="btn btn-ghost btn-sm" data-role="back"
+     href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}"
+     onclick="if (document.referrer.startsWith(location.origin) && history.length > 1) { history.back(); return false; }">
+    <i class="ph ph-arrow-left"></i> ย้อนกลับ
+  </a>
   {% if can_act %}
   <button type="button" class="btn btn-sm btn-success" data-role="open-approve"
           onclick="document.getElementById('approve-modal').showModal()">อนุมัติ</button>
