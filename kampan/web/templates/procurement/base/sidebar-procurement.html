@@ -27,7 +27,7 @@
 
       {% set role_choices = [] %}
       {% if current_user.has_organization_roles("admin") %}{% set _ = role_choices.append(("admin", "สำหรับผู้ดูแล/เจ้าหน้าที่พัสดุ")) %}{% endif %}
-      {% if current_user.has_organization_roles("staff") %}{% set _ = role_choices.append(("staff", "สำหรับบุคคลากร")) %}{% endif %}
+      {% if current_user.has_organization_roles("staff") %}{% set _ = role_choices.append(("staff", "สำหรับบุคลากร")) %}{% endif %}
       {% if current_user.has_organization_roles("head") %}{% set _ = role_choices.append(("head", "สำหรับหัวหน้าฝ่าย")) %}{% endif %}
       {% if current_user.has_organization_roles("manager") %}{% set _ = role_choices.append(("manager", "สำหรับทีมบริหาร")) %}{% endif %}
       {{ dropdown_select_control("role_selector", "role-selector", role_choices, "", size="select-sm", aria_label="เลือกมุมมอง", placeholder="เลือกมุมมอง") }}
@@ -162,7 +162,7 @@
         <li class="w-full role-section" data-role="staff" style="display: none;">
           <details open>
             <summary class="w-full whitespace-nowrap overflow-hidden">
-              <span class="font-bold text-gray-900 text-lg whitespace-nowrap">สำหรับบุคคลากร</span>
+              <span class="font-bold text-gray-900 text-lg whitespace-nowrap">สำหรับบุคลากร</span>
             </summary>
             <ul class="ml-1 w-full">
               {% if is_requisition_enabled() %}

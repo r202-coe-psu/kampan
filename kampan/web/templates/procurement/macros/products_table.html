@@ -1,6 +1,9 @@
 {% from "procurement/macros/status_badges.html" import usage_badge, renewal_badge %}
-{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_approve_stop=none, can_edit_details=none) %}
+{% from "/base/html-renderer.html" import date_field %}
+{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_edit_details=none, can_pay=none) %}
 {% set can_edit_info = can_edit_details or can_edit %}
+{# จ่ายงวด (คอลัมน์จัดการงวด / modal จ่าย-ยกเลิกจ่าย) เฉพาะ admin · ไม่ส่ง can_pay = ใช้กติกา can_edit เดิม #}
+{% set can_pay_item = can_pay or can_edit %}
 {% set status_badges = {
   "overdue": ("badge-outline badge-error", "border-l-error"),
   "upcoming": ("badge-outline badge-warning", "border-l-warning"),
@@ -33,7 +36,8 @@
     <tr class="border-l-4 {% if is_draft %}border-l-warning bg-warning/10 hover:bg-warning/15{% else %}{{ badge[1] }} hover:bg-base-200/40{% endif %} transition-colors">
       <td class="[overflow-wrap:anywhere]">
         <div class="flex flex-wrap items-center gap-x-2">
-          <span class="text-xs text-base-content/60 font-mono">ม.อ.เบิกจ่าย {{ item.psu_disbursement_number or "-" }}</span>
+          {# MA ที่จ่ายเป็นงวดและไม่มีเลข ม.อ.เบิกจ่ายระดับหัวสัญญา ไม่แสดงบรรทัดนี้ · เลขของแต่ละงวดอยู่ในตารางงวดการจ่ายเงินที่ขยายออกมา #}
+          {% if item.psu_disbursement_number %}<span class="text-xs text-base-content/60 font-mono">ม.อ.เบิกจ่าย {{ item.psu_disbursement_number }}</span>{% endif %}
           {% if is_draft %}
             <span class="badge badge-warning badge-xs font-bold gap-1 px-1.5 py-0.5 shadow-2xs">
               <i class="ph ph-file-dashed text-xs"></i> แบบร่าง
@@ -238,7 +242,7 @@
           {{ renewal_badge(item, "badge-md") }}
           {# ผู้รับผิดชอบขอต่ออายุ / ไม่ต่ออายุได้ที่นี่เท่านั้น (กดแล้วมีหน้าต่างยืนยันเสมอ) · เปลี่ยนคำขอได้จนกว่าพัสดุจะอนุมัติ #}
           {% if can_request_renewal and can_request_renewal(item) %}
-            {% set current_request = item.renewal_request if item.status == "renewal-requested" else none %}
+            {% set current_request = "stop" if item.status == "disactive" else (item.renewal_request if item.status == "renewal-requested" else none) %}
             <div class="mt-2 max-w-[170px] mx-auto" data-renewal-request-actions>
               <button type="button" class="btn btn-sm w-full gap-1 whitespace-nowrap {{ 'btn-warning' if current_request else 'btn-primary' }}" data-request-renewal-open
                       data-current-request="{{ current_request or '' }}"
@@ -295,13 +299,6 @@
                   data-renew-url="{{ url_for('procurement.products.renew', procurement_id=item.id, organization_id=organization.id) }}"
                   data-renew-name="{{ item.name }}" onclick="openRenewConfirm(this)">
             <i class="ph ph-arrows-clockwise text-base"></i> อนุมัติต่ออายุ
-          </button>
-          {% endif %}
-          {% if not is_draft and can_approve_stop and can_approve_stop(item) %}
-          <button type="button" class="btn btn-error btn-sm gap-1 whitespace-nowrap text-white" aria-label="อนุมัติไม่ต่ออายุ MA" data-action="approve-stop-ma"
-                  data-stop-url="{{ url_for('procurement.requisitions.non_renewal_action', requisition_procurement_id=item.id, organization_id=organization.id) }}"
-                  data-stop-name="{{ item.name }}" onclick="openStopConfirm(this)">
-            <i class="ph ph-x text-base"></i> อนุมัติไม่ต่ออายุ
           </button>
           {% endif %}
         </div>
@@ -394,7 +391,7 @@
                     <th class="w-36">เลขที่ มอ เบิกจ่าย</th>
                     <th class="w-32">วันที่เบิกจ่าย</th>
                     <th class="w-32 text-right">ยอดเงิน (บาท)</th>
-                    {% if can_edit(item) and not is_draft %}<th class="w-24 text-center">จัดการ</th>{% endif %}
+                    {% if can_pay_item(item) and not is_draft %}<th class="w-24 text-center">จัดการ</th>{% endif %}
                   </tr>
                 </thead>
                 <tbody>
@@ -447,7 +444,7 @@
                         <span class="text-base-content/30">-</span>
                       {% endif %}
                     </td>
-                    {% if can_edit(item) and not is_draft %}
+                    {% if can_pay_item(item) and not is_draft %}
                     <td class="text-center">
                       {% if installment.is_paid() %}
                         <button type="button"
@@ -467,7 +464,7 @@
                   </tr>
                   {% else %}
                   <tr>
-                    <td colspan="{{ 8 if (can_edit(item) and not is_draft) else 7 }}" class="text-center text-base-content/40 py-2">ไม่มีงวดการจ่าย</td>
+                    <td colspan="{{ 8 if (can_pay_item(item) and not is_draft) else 7 }}" class="text-center text-base-content/40 py-2">ไม่มีงวดการจ่าย</td>
                   </tr>
                   {% endfor %}
                 </tbody>
@@ -501,10 +498,10 @@
         </label>
         <label class="flex items-start gap-3 p-3 rounded-lg border border-base-300 cursor-pointer has-[:checked]:border-error has-[:checked]:bg-error/10">
           <input type="radio" name="request" value="stop" class="radio radio-error mt-0.5" data-renewal-choice>
-          <span><span class="font-semibold block"><i class="ph ph-x"></i> ขอไม่ต่ออายุ</span><span class="text-sm text-base-content/60">เจ้าหน้าที่พัสดุอนุมัติแล้ว MA จะย้ายไปรายการไม่ต่ออายุ</span></span>
+          <span><span class="font-semibold block"><i class="ph ph-x"></i> ไม่ต่ออายุ</span><span class="text-sm text-base-content/60">มีผลทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน (แก้ไข MA ไม่ได้ระหว่างนี้)</span></span>
         </label>
       </div>
-      <div role="alert" class="alert alert-info alert-soft mb-4"><i class="ph ph-info"></i><span class="text-sm">เปลี่ยนคำขอได้จนกว่าเจ้าหน้าที่พัสดุจะอนุมัติ</span></div>
+      <div role="alert" class="alert alert-info alert-soft mb-4"><i class="ph ph-info"></i><span class="text-sm">เปลี่ยนระหว่างต่ออายุกับไม่ต่ออายุได้จนกว่า MA จะหมดอายุ</span></div>
       <div class="modal-action">
         <button type="button" class="btn btn-outline" onclick="document.getElementById('renewal_request_modal').close()">ยกเลิก</button>
         <button type="submit" class="btn btn-primary" id="renewal_request_submit" disabled>ยืนยัน</button>
@@ -514,12 +511,12 @@
   <form method="dialog" class="modal-backdrop"><button>close</button></form>
 </dialog>
 <script>
-  var RENEWAL_LABEL = {renew: 'ขอต่ออายุ', stop: 'ขอไม่ต่ออายุ'};
+  var RENEWAL_LABEL = {renew: 'ขอต่ออายุ', stop: 'ไม่ต่ออายุ'};
   function openRenewalRequest(button) {
     var current = button.dataset.currentRequest || '';
     document.getElementById('renewal_request_name').textContent = button.dataset.requestName;
     document.getElementById('renewal_request_form').action = button.dataset.requestUrl;
-    document.getElementById('renewal_request_current').textContent = current ? 'คำขอปัจจุบัน: ' + RENEWAL_LABEL[current] + ' · เลือกคำขอใหม่แล้วกดยืนยัน' : 'เลือกคำขอ แล้วกดยืนยัน';
+    document.getElementById('renewal_request_current').textContent = current ? 'สถานะปัจจุบัน: ' + RENEWAL_LABEL[current] + ' · เลือกใหม่แล้วกดยืนยัน' : 'เลือกแล้วกดยืนยัน';
     var submit = document.getElementById('renewal_request_submit');
     submit.disabled = true;
     document.querySelectorAll('[data-renewal-choice]').forEach(function (radio) {
@@ -550,37 +547,6 @@
     document.getElementById('renew_confirm_name').textContent = button.dataset.renewName;
     document.getElementById('renew_confirm_link').href = button.dataset.renewUrl;
     document.getElementById('renew_confirm_modal').showModal();
-  }
-</script>
-{% endif %}
-
-{% if can_approve_stop %}
-<dialog id="stop_confirm_modal" class="modal text-left">
-  <div class="modal-box">
-    <h3 class="text-lg font-bold text-error mb-4"><i class="ph ph-warning mr-2"></i>ยืนยันอนุมัติไม่ต่ออายุ</h3>
-    <p class="py-2">ผู้รับผิดชอบขอไม่ต่ออายุ MA นี้ คุณต้องการอนุมัติใช่หรือไม่?</p>
-    <div class="bg-base-200 p-3 rounded-lg mb-4"><p class="font-semibold" id="stop_confirm_name"></p></div>
-    <div role="alert" class="alert alert-error alert-soft mb-4">
-      <i class="ph ph-warning-circle"></i>
-      <span class="text-sm">การดำเนินการนี้ไม่สามารถย้อนกลับได้ MA จะถูกย้ายไปรายการ MA ไม่ต่ออายุ</span>
-    </div>
-    <div class="modal-action">
-      <form method="dialog"><button class="btn btn-outline">ยกเลิก</button></form>
-      <form method="post" id="stop_confirm_form" action="">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        <input type="hidden" name="expected_request" value="stop">
-        <input type="hidden" name="return_to" value="list">
-        <button type="submit" class="btn btn-error text-white"><i class="ph ph-x mr-1"></i>อนุมัติไม่ต่ออายุ</button>
-      </form>
-    </div>
-  </div>
-  <form method="dialog" class="modal-backdrop"><button>close</button></form>
-</dialog>
-<script>
-  function openStopConfirm(button) {
-    document.getElementById('stop_confirm_name').textContent = button.dataset.stopName;
-    document.getElementById('stop_confirm_form').action = button.dataset.stopUrl;
-    document.getElementById('stop_confirm_modal').showModal();
   }
 </script>
 {% endif %}
@@ -623,7 +589,7 @@
   {% endif %}
 
 
-  {% if can_edit(item) and item.status != "draft" %}
+  {% if can_pay_item(item) and item.status != "draft" %}
     {% for p_item in item.get_items() %}
       {% for installment in p_item.get_sorted_installments() %}
         {% if installment.is_paid() %}
@@ -671,34 +637,28 @@
               {% set modal_due = installment.amount if installment.amount is not none else (p_item.amount if (p_item.get_installment_count() == 1 or not p_item.pays_in_installments()) else none) %}
               <div><strong>ยอดที่ต้องจ่าย:</strong> {{ modal_due | format_amount if modal_due is not none else (p_item.amount | format_amount) }} บาท</div>
             </div>
-            <form method="POST" action="{{ url_for('procurement.payment.pay_installment', procurement_id=item.id, item_id=p_item.id, installment_id=installment._id, organization_id=organization.id) }}" class="space-y-4">
+            <form method="POST" data-pay-form action="{{ url_for('procurement.payment.pay_installment', procurement_id=item.id, item_id=p_item.id, installment_id=installment._id, organization_id=organization.id) }}" class="space-y-4">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
               <input type="hidden" name="next" value="{{ request.full_path }}"/>
 
-              <div class="form-control">
-                <label class="label py-1"><span class="label-text font-medium">วันที่จ่ายจริง</span></label>
-                <div class="relative w-full">
-                  <input type="hidden" name="paid_date" value="{{ today.strftime('%Y-%m-%d') }}"/>
-                  <div class="input input-bordered input-sm flex items-center justify-between w-full bg-base-200 text-base-content/80 cursor-not-allowed select-none">
-                    <span>{{ today | format_thai_date }}</span>
-                    <i class="ph ph-calendar-blank text-base-content/50"></i>
-                  </div>
-                </div>
-              </div>
+              {# วันที่จ่ายจริง: ไม่มีค่าตั้งต้น ผู้ใช้ต้องเลือกเอง (ปฏิทิน พ.ศ.) #}
+              {% set pd_id = "quick_paid_date_" ~ p_item.id ~ "_" ~ installment._id %}
+              {{ date_field({"id": pd_id, "name": "paid_date", "label": {"text": "วันที่จ่ายจริง"}, "errors": [], "flags": {"required": true}, "data": none}, field_id=pd_id, required=True, compact=True, fixed_popover=True, show_errors=False, auto_init=False, buddhist=True, placeholder_text="เลือกวันที่จ่ายจริง") }}
+              <p class="hidden text-error text-sm -mt-2" data-paid-date-error>กรุณาเลือกวันที่จ่ายจริง</p>
 
               <div class="form-control">
                 <label class="label py-1"><span class="label-text font-medium">เลขที่ ม.อ.เบิกจ่าย <span class="text-error">*</span></span></label>
-                <input type="text" name="payment_number" required maxlength="128" placeholder="เช่น 011/2569-0001" class="input input-bordered input-sm w-full"/>
+                <input type="text" name="payment_number" required maxlength="128" class="input input-bordered input-sm w-full"/>
               </div>
 
               <div class="form-control">
-                <label class="label py-1"><span class="label-text font-medium">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-base-content/50">ไม่บังคับ</span></span></label>
-                <input type="text" name="receipt_number" maxlength="128" class="input input-bordered input-sm w-full"/>
+                <label class="label py-1"><span class="label-text font-medium">เลขที่ใบเสร็จรับเงิน / เลขที่ใบส่งของ <span class="text-error">*</span></span></label>
+                <input type="text" name="receipt_number" required maxlength="128" class="input input-bordered input-sm w-full"/>
               </div>
 
               <div class="form-control">
-                <label class="label py-1"><span class="label-text font-medium">ยอดเงินที่จ่ายจริง (บาท)</span></label>
-                <input type="number" step="0.01" min="0" name="paid_amount" placeholder="{{ modal_due or p_item.amount or '' }}" value="{{ modal_due if modal_due is not none else (p_item.amount if p_item.amount is not none else '') }}" class="input input-bordered input-sm w-full"/>
+                <label class="label py-1"><span class="label-text font-medium">ยอดเงินที่จ่ายจริง (บาท) <span class="text-error">*</span></span></label>
+                <input type="number" step="0.01" min="0" name="paid_amount" required placeholder="{{ modal_due or p_item.amount or '' }}" value="{{ modal_due if modal_due is not none else (p_item.amount if p_item.amount is not none else '') }}" class="input input-bordered input-sm w-full"/>
               </div>
 
               <div class="modal-action">
@@ -710,6 +670,7 @@
             </form>
           </div>
           <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
+          <script>initDatePickersIn(document.getElementById('quick_pay_{{ p_item.id }}_{{ installment._id }}'));</script>
         </dialog>
         {% endif %}
       {% endfor %}

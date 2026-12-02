@@ -178,7 +178,7 @@ def test_rendered_ma_pages_have_no_native_select_or_date_input(world, client_for
 
 
 def test_create_ma_item_division_selection_removed_and_auto_derived(world, client_for):
-    client = client_for(world.creator)  # creator has division_it
+    client = client_for(world.admin)  # creator has division_it
     # 1. Open create form: verify responsible_divisions checkboxes are NOT present
     response = client.get(f"/procurement/products/create?{_q(world.org)}")
     assert response.status_code == 200
@@ -208,14 +208,14 @@ def test_create_ma_item_division_selection_removed_and_auto_derived(world, clien
 
 
 def test_responsible_by_shows_selected_members_in_form(world, client_for):
-    client = client_for(world.creator)
+    client = client_for(world.admin)
     # 1. On create form, the creator is pre-selected by default and displayed in selected-members box
     res = client.get(f"/procurement/products/create?{_q(world.org)}")
     assert res.status_code == 200
     html = res.get_data(as_text=True)
     assert "ผู้รับผิดชอบที่เลือกแล้ว:" in html
-    assert f'data-member-id="{world.role_creator.id}"' in html
-    assert world.role_creator.display_user_fullname() in html
+    assert f'data-member-id="{world.role_admin.id}"' in html
+    assert world.role_admin.display_user_fullname() in html
     assert 'data-action="deselect-member"' in html
     assert 'data-action="clear-all-members"' in html
 
@@ -378,48 +378,35 @@ def test_edit_buttons_in_detail_page(world, client_for, existing_ma):
     assert f"/procurement/products/{existing_ma.id}/edit" not in viewer_detail
 
 
-def test_non_renewal_workflow_from_detail_page(world, client_for, existing_ma):
-    """ขอไม่ต่ออายุ (ผู้รับผิดชอบ) → อนุมัติ (admin) → หน้าไม่ต่ออายุ"""
+def test_non_renewal_workflow_responsible_decides_directly(world, client_for, existing_ma):
+    """ผู้รับผิดชอบกดไม่ต่ออายุแล้วมีผลทันที (ไม่มีขั้นอนุมัติของ admin) → ขึ้นในรายการที่กรอง "ไม่ต่ออายุ" """
     admin = client_for(world.admin)
     responsible = client_for(world.responsible)
     products_url = f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}"
     detail_url = f"/procurement/payment/{existing_ma.id}?{_q(world.org)}"
 
-    # 1. ตารางรายการ MA ไม่มีปุ่มขอต่ออายุ
-    assert "request-renewal" not in admin.get(products_url).get_data(as_text=True)
-
-    # 2. รอตรวจสอบ: ผู้รับผิดชอบเห็นปุ่มขอ (modal ยืนยัน) ส่วน admin ยังไม่เห็นปุ่มอนุมัติ
+    # 1. ผู้รับผิดชอบเห็นปุ่ม (modal ยืนยัน) ส่วน admin ไม่เห็นปุ่มอนุมัติไม่ต่ออายุ
     assert 'data-request-renewal-open' in responsible.get(products_url).get_data(as_text=True)
     assert 'id="non_renewal_modal"' not in admin.get(detail_url).get_data(as_text=True)
+    assert "approve-stop-ma" not in admin.get(products_url).get_data(as_text=True)
 
-    # 3. ผู้รับผิดชอบกดขอไม่ต่ออายุ
+    # 2. กดไม่ต่ออายุ: สถานะเป็น disactive ทันที
     response = responsible.post(
         f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop"}
     )
     assert response.status_code == 302
     existing_ma.reload()
-    assert (existing_ma.status, existing_ma.renewal_request) == ("renewal-requested", "stop")
-
-    # 4. admin เห็นปุ่ม + modal อนุมัติ กดยืนยัน: redirect กลับหน้ารายละเอียด และสถานะเป็น disactive
-    detail_html = admin.get(detail_url).get_data(as_text=True)
-    assert 'id="non_renewal_modal"' in detail_html
-    assert f"/procurement/requisitions/{existing_ma.id}/non-renewal" in detail_html
-    response = admin.post(
-        f"/procurement/requisitions/{existing_ma.id}/non-renewal?{_q(world.org)}", data={"expected_request": "stop"}
-    )
-    assert response.status_code == 302
-    assert f"/procurement/payment/{existing_ma.id}" in response.headers["Location"]
-    existing_ma.reload()
     assert existing_ma.status == "disactive"
 
-    # 5. ขึ้นในรายการที่กรอง "ไม่ต่ออายุ" และปุ่มหายจากหน้ารายละเอียด
+    # 3. ขึ้นในรายการที่กรอง "ไม่ต่ออายุ" และผู้รับผิดชอบยังเปลี่ยนใจได้ (ยังไม่หมดอายุ)
     filtered = admin.get(f"/procurement/products?usage_status=&renewal_status=disactive&{_q(world.org)}")
     assert existing_ma.name in filtered.get_data(as_text=True)
-    assert 'id="non_renewal_modal"' not in admin.get(detail_url).get_data(as_text=True)
+    html = responsible.get(products_url).get_data(as_text=True)
+    assert 'data-request-renewal-open' in html and 'data-current-request="stop"' in html
 
 
 def test_detail_page_renewal_button_visibility(world, client_for, existing_ma):
-    """ปุ่มขอต่ออายุ / ไม่ต่ออายุ (ผู้รับผิดชอบ) อยู่ที่หน้ารายการ MA เท่านั้น · ปุ่มอนุมัติของ admin อยู่ที่หน้ารายละเอียด"""
+    """ปุ่มขอต่ออายุ / ไม่ต่ออายุ (ผู้รับผิดชอบ) อยู่ที่หน้ารายการ MA เท่านั้น · หน้ารายละเอียดไม่มีปุ่มขอและไม่มีปุ่มอนุมัติไม่ต่ออายุ"""
     detail_url = f"/procurement/payment/{existing_ma.id}?{_q(world.org)}"
     list_url = f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}"
     opener = 'data-request-renewal-open'
@@ -430,31 +417,27 @@ def test_detail_page_renewal_button_visibility(world, client_for, existing_ma):
     def listing(user):
         return client_for(user).get(list_url).get_data(as_text=True)
 
-    # รอตรวจสอบ: เฉพาะผู้รับผิดชอบเห็นปุ่มขอที่หน้ารายการ (admin / ผู้สร้าง / ผู้ดูที่แก้ไม่ได้ไม่เห็น) และหน้ารายละเอียดไม่มีปุ่มขอ
+    # รอตรวจสอบ: เฉพาะผู้รับผิดชอบเห็นปุ่มที่หน้ารายการ (admin / ผู้สร้าง / ผู้ดูที่แก้ไม่ได้ไม่เห็น)
     html = listing(world.responsible)
     assert opener in html and 'id="renewal_request_modal"' in html
     assert "request_renew_modal" not in page(world.responsible)
     for user in (world.admin, world.creator, world.head):
         assert opener not in listing(user)
+    for user in (world.admin, world.responsible, world.creator, world.head):
         assert 'id="non_renewal_modal"' not in page(user)
 
-    # รอต่ออายุ (ขอไม่ต่ออายุ): เฉพาะ admin เห็นปุ่มอนุมัติ ผู้รับผิดชอบเปลี่ยนคำขอเป็นต่ออายุได้เท่านั้น (ไม่เห็นปุ่มซ้ำ)
-    models.Procurement.objects(id=existing_ma.id).update(set__status="renewal-requested", set__renewal_request="stop")
-    assert 'id="non_renewal_modal"' in page(world.admin)
-    html = listing(world.responsible)
-    assert opener in html and 'data-current-request="stop"' in html
-    assert 'id="non_renewal_modal"' not in page(world.responsible)
-    for user in (world.creator, world.head):
+    # ขอต่ออายุแล้ว / ไม่ต่ออายุแล้ว (ยังไม่หมดอายุ): ผู้รับผิดชอบยังเปลี่ยนได้ คนอื่นไม่เห็นปุ่ม
+    for status, request_value, current in (("renewal-requested", "renew", "renew"), ("disactive", None, "stop")):
+        models.Procurement.objects(id=existing_ma.id).update(set__status=status, set__renewal_request=request_value)
+        html = listing(world.responsible)
+        assert opener in html and f'data-current-request="{current}"' in html
+        for user in (world.admin, world.creator, world.head):
+            assert opener not in listing(user)
+
+    # ต่ออายุแล้ว: ไม่เห็นปุ่มใดเลย แม้เป็นผู้รับผิดชอบ
+    models.Procurement.objects(id=existing_ma.id).update(set__status="renewed", unset__renewal_request=True)
+    for user in (world.admin, world.responsible):
         assert opener not in listing(user)
-        assert 'id="non_renewal_modal"' not in page(user)
-
-    # admin ยืนยันแล้ว (ไม่ต่ออายุ / ต่ออายุแล้ว): ไม่เห็นปุ่มใดเลย แม้เป็น admin หรือผู้รับผิดชอบ
-    for status in ("disactive", "renewed"):
-        models.Procurement.objects(id=existing_ma.id).update(set__status=status)
-        for user in (world.admin, world.responsible):
-            assert 'id="non_renewal_modal"' not in page(user)
-            html = listing(user)
-            assert opener not in html
 
 
 def test_products_table_sub_items_toggle_and_quick_pay(world, client_for, existing_ma):
@@ -480,6 +463,7 @@ def test_products_table_sub_items_toggle_and_quick_pay(world, client_for, existi
         data={
             "paid_date": "2026-11-05",
             "payment_number": "PAY-QUICK-001",
+            "receipt_number": "RC-QUICK-001",
             "paid_amount": "50000.00",
             "next": products_url,
         },
@@ -742,3 +726,16 @@ def test_procurement_staff_can_request_only_when_responsible(world, client_for, 
     admin.post(url, data={"request": "renew"})
     existing_ma.reload()
     assert existing_ma.status == "renewal-requested" and existing_ma.renewal_request == "renew"
+
+def test_quick_pay_modal_has_no_default_date_no_placeholder_and_all_required(world, client_for, existing_ma):
+    html = client_for(world.admin).get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}").get_data(as_text=True)
+
+    modal = html.split('id="quick_pay_', 1)[1].split("</dialog>", 1)[0]
+    today = datetime.date.today()
+    assert "data-date-picker" in modal and "เลือกวันที่จ่ายจริง" in modal
+    assert f'value="{today.isoformat()}"' not in modal and "cursor-not-allowed" not in modal
+    assert "011/2569-0001" not in modal
+    assert "ไม่บังคับ" not in modal
+    for name in ("payment_number", "receipt_number", "paid_amount"):
+        assert re.search(rf'<input[^>]*name="{name}"[^>]*\brequired\b', modal)
+    assert "data-pay-form" in modal
