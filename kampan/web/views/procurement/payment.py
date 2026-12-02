@@ -79,7 +79,6 @@ def index(procurement_id):
         can_approve_renew=can_approve
         and ma_permissions.renewal_requested_as(procurement, "renew")
         and not procurement.is_renewed(),
-        can_approve_stop=can_approve and ma_permissions.renewal_requested_as(procurement, "stop"),
         form=forms.procurement.InstallmentPaymentForm(formdata=None),
         renewal_chain=chain,
         renewed_from_ma=chain[position - 1] if position > 0 else None,

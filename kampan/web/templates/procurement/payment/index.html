@@ -61,20 +61,14 @@
           <i class="ph ph-arrows-clockwise text-base"></i> อนุมัติต่ออายุ
         </a>
       {% endif %}
-      {% if can_approve_stop %}
-        <button type="button" onclick="document.getElementById('non_renewal_modal').showModal()"
-                class="btn btn-error btn-sm text-white shadow-xs gap-1.5">
-          <i class="ph ph-x text-base"></i> อนุมัติไม่ต่ออายุ
-        </button>
-      {% endif %}
       {# แก้ไข MA ทำได้เฉพาะที่หน้ารายการ MA (products.index) #}
     </div>
   </div>
 
   {% if procurement.status == "renewal-requested" %}
-    <div role="alert" class="alert {{ 'alert-error' if procurement.renewal_request == 'stop' else 'alert-success' }} alert-soft text-base-content font-semibold shadow-md rounded-xl border-2 {{ 'border-error' if procurement.renewal_request == 'stop' else 'border-success' }}" id="renewal-request-notice" data-renewal-request="{{ procurement.renewal_request or 'renew' }}">
+    <div role="alert" class="alert alert-success alert-soft text-base-content font-semibold shadow-md rounded-xl border-2 border-success" id="renewal-request-notice" data-renewal-request="renew">
       <i class="ph ph-hourglass text-xl"></i>
-      <span>ผู้รับผิดชอบ{{ "ขอต่ออายุ" if procurement.renewal_request == "renew" else ("ขอไม่ต่ออายุ" if procurement.renewal_request == "stop" else "ขอต่ออายุ") }}แล้ว รอเจ้าหน้าที่พัสดุอนุมัติ</span>
+      <span>ผู้รับผิดชอบขอต่ออายุแล้ว รอเจ้าหน้าที่พัสดุอนุมัติ</span>
     </div>
   {% endif %}
 
@@ -278,7 +272,7 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-xs text-base-content/60">
                       <span>การใช้งาน {{ usage_badge(ma, "badge-sm") }}</span>
-                      <span>การต่ออายุ {{ renewal_badge(ma, "badge-sm", false) }}</span>
+                      <span>การต่ออายุ {{ renewal_badge(ma, "badge-sm") }}</span>
                     </div>
                   {% endif %}
                 </div>
@@ -767,31 +761,6 @@
     {% endif %}
   {% endfor %}
 
-{% if can_approve_stop %}
-  <dialog id="non_renewal_modal" class="modal">
-    <div class="modal-box">
-      <h3 class="text-lg font-bold text-error mb-4"><i class="ph ph-warning mr-2"></i>ยืนยันอนุมัติไม่ต่ออายุ</h3>
-      <p class="py-2">ผู้รับผิดชอบขอไม่ต่ออายุ MA นี้ คุณต้องการอนุมัติใช่หรือไม่?</p>
-      <div class="bg-base-200 p-3 rounded-lg mb-4">
-        <p class="font-semibold">{{ procurement.name }}</p>
-        <p class="text-sm text-base-content/60">เลขที่ ม.อ.เบิกจ่าย: {{ procurement.psu_disbursement_number or '-' }}</p>
-      </div>
-      <div role="alert" class="alert alert-error alert-soft mb-4">
-        <i class="ph ph-warning-circle"></i>
-        <span class="text-sm">การดำเนินการนี้ไม่สามารถย้อนกลับได้ MA จะถูกย้ายไปรายการ MA ไม่ต่ออายุ</span>
-      </div>
-      <div class="modal-action">
-        <form method="dialog"><button class="btn btn-outline">ยกเลิก</button></form>
-        <form method="post" action="{{ url_for('procurement.requisitions.non_renewal_action', requisition_procurement_id=procurement.id, organization_id=organization.id) }}">
-          {{ form.hidden_tag() }}
-          <input type="hidden" name="expected_request" value="{{ procurement.renewal_request or '' }}">
-          <button type="submit" class="btn btn-error text-white"><i class="ph ph-x mr-1"></i>อนุมัติไม่ต่ออายุ</button>
-        </form>
-      </div>
-    </div>
-    <form method="dialog" class="modal-backdrop"><button>close</button></form>
-  </dialog>
-{% endif %}
 </div>
 {% if can_approve_renew %}
   {{ renew_check_dialog(procurement, organization, form, today, url_for('procurement.payment.index', procurement_id=procurement.id, organization_id=organization.id)) }}

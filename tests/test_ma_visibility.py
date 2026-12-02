@@ -232,16 +232,6 @@ def test_other_org_admin_sees_only_own_org(world, client_for, page):
     assert names == {MA_OTHER_ORG}
 
 
-def test_non_renewal_action_on_invisible_ma_is_404(world, client_for):
-    world.ma_b.update(set__status="pending")
-
-    response = client_for(world.staff_none).post(_url(f"/procurement/requisitions/{world.ma_b.id}/non-renewal", world.org))
-
-    assert response.status_code == 404
-    world.ma_b.reload()
-    assert world.ma_b.status == "pending"
-
-
 @pytest.mark.parametrize("page", LIST_PAGES)
 def test_list_pages_show_responsible_division_names(world, client_for, page):
     if page == "non_renewal":

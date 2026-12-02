@@ -1,6 +1,6 @@
 {% from "procurement/macros/status_badges.html" import usage_badge, renewal_badge %}
 {% from "/base/html-renderer.html" import date_field %}
-{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_approve_stop=none, can_edit_details=none, can_pay=none) %}
+{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_edit_details=none, can_pay=none) %}
 {% set can_edit_info = can_edit_details or can_edit %}
 {# จ่ายงวด (คอลัมน์จัดการงวด / modal จ่าย-ยกเลิกจ่าย) เฉพาะ admin · ไม่ส่ง can_pay = ใช้กติกา can_edit เดิม #}
 {% set can_pay_item = can_pay or can_edit %}
@@ -241,7 +241,7 @@
           {{ renewal_badge(item, "badge-md") }}
           {# ผู้รับผิดชอบขอต่ออายุ / ไม่ต่ออายุได้ที่นี่เท่านั้น (กดแล้วมีหน้าต่างยืนยันเสมอ) · เปลี่ยนคำขอได้จนกว่าพัสดุจะอนุมัติ #}
           {% if can_request_renewal and can_request_renewal(item) %}
-            {% set current_request = item.renewal_request if item.status == "renewal-requested" else none %}
+            {% set current_request = "stop" if item.status == "disactive" else (item.renewal_request if item.status == "renewal-requested" else none) %}
             <div class="mt-2 max-w-[170px] mx-auto" data-renewal-request-actions>
               <button type="button" class="btn btn-sm w-full gap-1 whitespace-nowrap {{ 'btn-warning' if current_request else 'btn-primary' }}" data-request-renewal-open
                       data-current-request="{{ current_request or '' }}"
@@ -298,13 +298,6 @@
                   data-renew-url="{{ url_for('procurement.products.renew', procurement_id=item.id, organization_id=organization.id) }}"
                   data-renew-name="{{ item.name }}" onclick="openRenewConfirm(this)">
             <i class="ph ph-arrows-clockwise text-base"></i> อนุมัติต่ออายุ
-          </button>
-          {% endif %}
-          {% if not is_draft and can_approve_stop and can_approve_stop(item) %}
-          <button type="button" class="btn btn-error btn-sm gap-1 whitespace-nowrap text-white" aria-label="อนุมัติไม่ต่ออายุ MA" data-action="approve-stop-ma"
-                  data-stop-url="{{ url_for('procurement.requisitions.non_renewal_action', requisition_procurement_id=item.id, organization_id=organization.id) }}"
-                  data-stop-name="{{ item.name }}" onclick="openStopConfirm(this)">
-            <i class="ph ph-x text-base"></i> อนุมัติไม่ต่ออายุ
           </button>
           {% endif %}
         </div>
@@ -504,10 +497,10 @@
         </label>
         <label class="flex items-start gap-3 p-3 rounded-lg border border-base-300 cursor-pointer has-[:checked]:border-error has-[:checked]:bg-error/10">
           <input type="radio" name="request" value="stop" class="radio radio-error mt-0.5" data-renewal-choice>
-          <span><span class="font-semibold block"><i class="ph ph-x"></i> ขอไม่ต่ออายุ</span><span class="text-sm text-base-content/60">เจ้าหน้าที่พัสดุอนุมัติแล้ว MA จะย้ายไปรายการไม่ต่ออายุ</span></span>
+          <span><span class="font-semibold block"><i class="ph ph-x"></i> ไม่ต่ออายุ</span><span class="text-sm text-base-content/60">มีผลทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน (แก้ไข MA ไม่ได้ระหว่างนี้)</span></span>
         </label>
       </div>
-      <div role="alert" class="alert alert-info alert-soft mb-4"><i class="ph ph-info"></i><span class="text-sm">เปลี่ยนคำขอได้จนกว่าเจ้าหน้าที่พัสดุจะอนุมัติ</span></div>
+      <div role="alert" class="alert alert-info alert-soft mb-4"><i class="ph ph-info"></i><span class="text-sm">เปลี่ยนระหว่างต่ออายุกับไม่ต่ออายุได้จนกว่า MA จะหมดอายุ</span></div>
       <div class="modal-action">
         <button type="button" class="btn btn-outline" onclick="document.getElementById('renewal_request_modal').close()">ยกเลิก</button>
         <button type="submit" class="btn btn-primary" id="renewal_request_submit" disabled>ยืนยัน</button>
@@ -517,12 +510,12 @@
   <form method="dialog" class="modal-backdrop"><button>close</button></form>
 </dialog>
 <script>
-  var RENEWAL_LABEL = {renew: 'ขอต่ออายุ', stop: 'ขอไม่ต่ออายุ'};
+  var RENEWAL_LABEL = {renew: 'ขอต่ออายุ', stop: 'ไม่ต่ออายุ'};
   function openRenewalRequest(button) {
     var current = button.dataset.currentRequest || '';
     document.getElementById('renewal_request_name').textContent = button.dataset.requestName;
     document.getElementById('renewal_request_form').action = button.dataset.requestUrl;
-    document.getElementById('renewal_request_current').textContent = current ? 'คำขอปัจจุบัน: ' + RENEWAL_LABEL[current] + ' · เลือกคำขอใหม่แล้วกดยืนยัน' : 'เลือกคำขอ แล้วกดยืนยัน';
+    document.getElementById('renewal_request_current').textContent = current ? 'สถานะปัจจุบัน: ' + RENEWAL_LABEL[current] + ' · เลือกใหม่แล้วกดยืนยัน' : 'เลือกแล้วกดยืนยัน';
     var submit = document.getElementById('renewal_request_submit');
     submit.disabled = true;
     document.querySelectorAll('[data-renewal-choice]').forEach(function (radio) {
@@ -553,37 +546,6 @@
     document.getElementById('renew_confirm_name').textContent = button.dataset.renewName;
     document.getElementById('renew_confirm_link').href = button.dataset.renewUrl;
     document.getElementById('renew_confirm_modal').showModal();
-  }
-</script>
-{% endif %}
-
-{% if can_approve_stop %}
-<dialog id="stop_confirm_modal" class="modal text-left">
-  <div class="modal-box">
-    <h3 class="text-lg font-bold text-error mb-4"><i class="ph ph-warning mr-2"></i>ยืนยันอนุมัติไม่ต่ออายุ</h3>
-    <p class="py-2">ผู้รับผิดชอบขอไม่ต่ออายุ MA นี้ คุณต้องการอนุมัติใช่หรือไม่?</p>
-    <div class="bg-base-200 p-3 rounded-lg mb-4"><p class="font-semibold" id="stop_confirm_name"></p></div>
-    <div role="alert" class="alert alert-error alert-soft mb-4">
-      <i class="ph ph-warning-circle"></i>
-      <span class="text-sm">การดำเนินการนี้ไม่สามารถย้อนกลับได้ MA จะถูกย้ายไปรายการ MA ไม่ต่ออายุ</span>
-    </div>
-    <div class="modal-action">
-      <form method="dialog"><button class="btn btn-outline">ยกเลิก</button></form>
-      <form method="post" id="stop_confirm_form" action="">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-        <input type="hidden" name="expected_request" value="stop">
-        <input type="hidden" name="return_to" value="list">
-        <button type="submit" class="btn btn-error text-white"><i class="ph ph-x mr-1"></i>อนุมัติไม่ต่ออายุ</button>
-      </form>
-    </div>
-  </div>
-  <form method="dialog" class="modal-backdrop"><button>close</button></form>
-</dialog>
-<script>
-  function openStopConfirm(button) {
-    document.getElementById('stop_confirm_name').textContent = button.dataset.stopName;
-    document.getElementById('stop_confirm_form').action = button.dataset.stopUrl;
-    document.getElementById('stop_confirm_modal').showModal();
   }
 </script>
 {% endif %}

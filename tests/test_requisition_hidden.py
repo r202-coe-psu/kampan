@@ -267,19 +267,6 @@ def test_ma_pages_open_when_flag_off(world, client_for, set_flag, path):
     assert response.status_code == 200
 
 
-def test_non_renewal_action_works_when_flag_off(world, client_for, set_flag):
-    client = client_for(world.users["admin"])
-    models.Procurement.objects(id=world.procurement.id).update(set__status="renewal-requested", set__renewal_request="stop")
-
-    response = client.post(
-        f"/procurement/requisitions/{world.procurement.id}/non-renewal?{_q(world)}", data={"expected_request": "stop"}
-    )
-
-    assert response.status_code == 302
-    world.procurement.reload()
-    assert world.procurement.status == "disactive"
-
-
 def test_products_index_requires_login(app, world, set_flag):
     response = app.test_client().get(f"/procurement/products?{_q(world)}")
 

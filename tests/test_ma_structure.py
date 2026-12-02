@@ -1222,14 +1222,6 @@ def _request_stop(ma):
     models.Procurement.objects(id=ma.id).update(set__status="renewal-requested", set__renewal_request="stop")
 
 
-def test_non_renewal_without_csrf_token_is_refused(world, client_for, existing_ma, csrf_enabled):
-    _request_stop(existing_ma)
-    client_for(world.admin).post(f"/procurement/requisitions/{existing_ma.id}/non-renewal?{_q(world.org)}")
-
-    existing_ma.reload()
-    assert existing_ma.status == "renewal-requested"
-
-
 def test_request_renewal_without_csrf_token_is_refused(world, client_for, existing_ma, csrf_enabled):
     client_for(world.responsible).post(
         f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop"}
@@ -1237,23 +1229,6 @@ def test_request_renewal_without_csrf_token_is_refused(world, client_for, existi
 
     existing_ma.reload()
     assert existing_ma.status == "review"
-
-
-def test_non_renewal_with_csrf_token_from_detail_page(world, client_for, existing_ma, csrf_enabled):
-    _request_stop(existing_ma)
-    client = client_for(world.admin)
-    html = client.get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
-    assert f"/procurement/requisitions/{existing_ma.id}/non-renewal" in html
-
-    response = client.post(
-        f"/procurement/requisitions/{existing_ma.id}/non-renewal?{_q(world.org)}",
-        data={"csrf_token": _csrf_token(html), "expected_request": "stop"},
-    )
-
-    assert response.status_code == 302
-    assert f"/procurement/payment/{existing_ma.id}" in response.headers["Location"]
-    existing_ma.reload()
-    assert existing_ma.status == "disactive"
 
 
 def test_other_ma_posts_without_csrf_token_change_nothing(world, client_for, existing_ma, csrf_enabled):

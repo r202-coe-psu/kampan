@@ -153,14 +153,25 @@ def _request(client, ma, world, value, org=None):
     return client.post(_url(ma, "renewal-request", world, org), data={"request": value})
 
 
-@pytest.mark.parametrize("value", ["renew", "stop"])
-def test_responsible_request_moves_review_to_renewal_requested(world, client_for, existing_ma, value):
-    response = _request(client_for(world.responsible), existing_ma, world, value)
+def test_responsible_request_renew_moves_review_to_renewal_requested(world, client_for, existing_ma):
+    response = _request(client_for(world.responsible), existing_ma, world, "renew")
 
     assert response.status_code == 302 and response.headers["Location"].startswith("/procurement/products")
     assert f"/procurement/payment/{existing_ma.id}" not in response.headers["Location"]
-    assert _state(existing_ma) == ("renewal-requested", value)
+    assert _state(existing_ma) == ("renewal-requested", "renew")
     assert models.Procurement.objects.get(id=existing_ma.id).last_updated_by.id == world.responsible.id
+
+
+def test_responsible_stop_is_effective_immediately_without_admin(world, client_for, existing_ma):
+    """ไม่ต่ออายุ: ผู้รับผิดชอบเปลี่ยนสถานะเองได้เลย ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน"""
+    client = client_for(world.responsible)
+
+    response = _request(client, existing_ma, world, "stop")
+
+    assert response.status_code == 302
+    assert _state(existing_ma) == ("disactive", None)
+    assert models.Procurement.objects.get(id=existing_ma.id).last_updated_by.id == world.responsible.id
+    assert [category for category, _ in _flashes(client)] == ["success"]
 
 
 def test_request_goes_back_to_the_same_list_page_with_filters(world, client_for, existing_ma):
@@ -232,26 +243,44 @@ def test_double_click_request_changes_nothing_the_second_time(world, client_for,
     assert models.Procurement.objects.get(id=existing_ma.id).updated_date == updated_after_first
 
 
-def test_responsible_can_switch_request_until_admin_confirms(world, client_for, existing_ma):
+def test_responsible_can_switch_between_renew_and_stop_until_expiry(world, client_for, existing_ma):
     client = client_for(world.responsible)
 
     _request(client, existing_ma, world, "renew")
-    _request(client, existing_ma, world, "stop")
-    assert _state(existing_ma) == ("renewal-requested", "stop")
-    _request(client, existing_ma, world, "renew")
     assert _state(existing_ma) == ("renewal-requested", "renew")
+    _request(client, existing_ma, world, "stop")
+    assert _state(existing_ma) == ("disactive", None)
+    _request(client, existing_ma, world, "renew")  # เปลี่ยนใจกลับมาขอต่ออายุได้
+    assert _state(existing_ma) == ("renewal-requested", "renew")
+    _request(client, existing_ma, world, "stop")
+    assert _state(existing_ma) == ("disactive", None)
 
 
-@pytest.mark.parametrize("confirmed", ["renewed", "disactive"])
-def test_responsible_cannot_change_the_request_after_admin_confirms(world, client_for, existing_ma, confirmed):
-    _set(existing_ma, confirmed, "stop")
+@pytest.mark.parametrize("status", ["review", "renewal-requested", "disactive"])
+@pytest.mark.parametrize("value", ["renew", "stop"])
+def test_responsible_cannot_change_after_the_ma_expired(world, client_for, create_ma, status, value):
+    day = datetime.timedelta(days=1)
+    ma = _ma_with_dates(world, create_ma, [(TODAY - 90 * day, TODAY - 5 * day)])
+    _set(ma, status, "renew" if status == "renewal-requested" else None)
+    before = _state(ma)
+    client = client_for(world.responsible)
+
+    _request(client, ma, world, value)
+    listing = client.get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}").get_data(as_text=True)
+
+    assert _state(ma) == before
+    assert "data-request-renewal-open" not in listing
+
+
+def test_responsible_cannot_change_after_the_ma_is_renewed(world, client_for, existing_ma):
+    _set(existing_ma, "renewed", None)
     client = client_for(world.responsible)
 
     for value in ("renew", "stop"):
         _request(client, existing_ma, world, value)
     detail = client.get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
 
-    assert _state(existing_ma) == (confirmed, "stop")
+    assert _state(existing_ma) == ("renewed", None)
     for modal in ("request_renew_modal", "request_stop_modal"):
         assert f'id="{modal}"' not in detail
 
@@ -280,80 +309,14 @@ def test_admin_can_pay_but_not_edit_a_non_renewed_ma(world, client_for, existing
 # ---------------------------------------------------------------------------
 
 
-def _approve_stop(client, ma, world, expected="stop"):
-    data = {} if expected is None else {"expected_request": expected}
-    return client.post(_url(ma, "non-renewal", world), data=data)
-
-
-@pytest.mark.parametrize("who", ["responsible", "creator", "head", "other_staff"])
-def test_only_admin_can_approve_stop(world, client_for, existing_ma, who):
-    _set(existing_ma, "renewal-requested", "stop")
-
-    _approve_stop(client_for(getattr(world, who)), existing_ma, world)
-
-    assert _state(existing_ma) == ("renewal-requested", "stop")
-
-
-def test_admin_approves_stop_only_after_the_request(world, client_for, existing_ma):
-    client = client_for(world.admin)
-
-    _approve_stop(client, existing_ma, world)  # ข้ามขั้นตอนขอไม่ได้
-    assert _state(existing_ma) == ("review", None)
-
-    _set(existing_ma, "renewal-requested", "renew")  # ขอต่ออายุ ไม่ใช่ขอไม่ต่ออายุ
-    _approve_stop(client, existing_ma, world)
-    assert _state(existing_ma) == ("renewal-requested", "renew")
-
-    _set(existing_ma, "renewal-requested", "stop")
-    _approve_stop(client, existing_ma, world)
-    assert _state(existing_ma) == ("disactive", "stop")
-
-
-def test_approve_stop_refused_when_the_request_changed_after_the_admin_opened_the_page(world, client_for, existing_ma):
-    """admin เปิดหน้าตอนขอไม่ต่ออายุ (ฟอร์มส่ง expected_request=stop) แต่ผู้รับผิดชอบเปลี่ยนเป็นต่ออายุก่อนกด"""
-    _set(existing_ma, "renewal-requested", "renew")
-    client = client_for(world.admin)
-
-    response = _approve_stop(client, existing_ma, world, expected="stop")
-
-    assert response.status_code == 302
-    assert _state(existing_ma) == ("renewal-requested", "renew")
-    assert [category for category, _ in _flashes(client)] == ["error"]
-
-
-def test_approve_stop_requires_the_expected_request_field(world, client_for, existing_ma):
-    _set(existing_ma, "renewal-requested", "stop")
-
-    _approve_stop(client_for(world.admin), existing_ma, world, expected=None)
-
-    assert _state(existing_ma) == ("renewal-requested", "stop")
-
-
-def test_approve_stop_double_click_and_other_org(world, client_for, existing_ma):
-    _set(existing_ma, "renewal-requested", "stop")
-    client = client_for(world.admin)
-
-    _approve_stop(client, existing_ma, world)
-    first_update = models.Procurement.objects.get(id=existing_ma.id).updated_date
-    _approve_stop(client, existing_ma, world)
-
-    assert _state(existing_ma) == ("disactive", "stop")
-    assert models.Procurement.objects.get(id=existing_ma.id).updated_date == first_update
-    _set(existing_ma, "renewal-requested", "stop")
-    assert _approve_stop(client_for(world.admin_b), existing_ma, world).status_code in (302, 404)
-    assert _state(existing_ma) == ("renewal-requested", "stop")
-
-
-def test_parent_with_sub_contracts_cannot_be_requested_or_approved(world, client_for, create_ma):
+def test_parent_with_sub_contracts_cannot_be_requested_or_stopped(world, client_for, create_ma):
     parent = create_ma(world.org, user=world.admin, name="[TEST] หลัก", responsible=[world.role_responsible])
     child = create_ma(world.org, user=world.admin, name="[TEST] ย่อย", responsible=[world.role_responsible])
     models.Procurement.objects(id=child.id).update(set__parent_procurement=parent.id)
 
-    _request(client_for(world.responsible), parent, world, "stop")
-    assert _state(parent) == ("review", None)
-    _set(parent, "renewal-requested", "stop")
-    _approve_stop(client_for(world.admin), parent, world)
-    assert _state(parent) == ("renewal-requested", "stop")
+    for value in ("stop", "renew"):
+        _request(client_for(world.responsible), parent, world, value)
+        assert _state(parent) == ("review", None)
 
 
 # ---------------------------------------------------------------------------
@@ -383,7 +346,7 @@ def test_list_renders_both_badges_and_filters_by_each_status(world, client_for, 
         assert f'data-usage-status="{usage}"' in html
     for renewal in ("review", "renewal-requested"):
         assert f'data-renewal-status="{renewal}"' in html
-    assert "(ขอต่ออายุ)" in html
+    assert "(ขอต่ออายุ)" not in html and "(ขอไม่ต่ออายุ)" not in html
     assert names(usage_status="upcoming")[0] == {"BBB"}
     assert names(usage_status="in_use")[0] == {"AAA"}
     assert names(usage_status="expired")[0] == {"CCC"}
@@ -641,25 +604,17 @@ def test_due_reminders_skip_closed_ma(world, create_ma, status):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "request_value, label, color, other_color",
-    (("renew", "(ขอต่ออายุ)", "bg-success", "bg-error"), ("stop", "(ขอไม่ต่ออายุ)", "bg-error", "bg-success")),
-)
-def test_requested_renewal_is_a_prominent_badge_in_list_and_payment_notice(
-    world, client_for, create_ma, request_value, label, color, other_color
-):
-    ma = _ma_with_dates(world, create_ma, [(TODAY - 90 * datetime.timedelta(days=1), TODAY - 5 * datetime.timedelta(days=1))])
-    _set(ma, "renewal-requested", request_value)
+def test_renewal_request_has_no_extra_badge_in_list_but_detail_notice_for_renew(world, client_for, create_ma):
+    """ไม่แสดงป้าย (ขอต่ออายุ) / (ขอไม่ต่ออายุ) ที่หน้ารายการ · หน้ารายละเอียดยังมีแจ้งเตือนเมื่อขอต่ออายุ"""
+    ma = _ma_with_dates(world, create_ma, [(TODAY - 90 * datetime.timedelta(days=1), TODAY + 5 * datetime.timedelta(days=1))])
+    _set(ma, "renewal-requested", "renew")
     client = client_for(world.admin)
 
     html = client.get(f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}").get_data(as_text=True)
-    badge = re.search(r'<span[^>]*data-renewal-request="%s"[^>]*>(.*?)</span>' % request_value, html, re.S)
-
-    assert badge and label in badge.group(1)
-    assert color in badge.group(0) and other_color not in badge.group(0)
+    assert "data-renewal-request=" not in html
+    assert "(ขอต่ออายุ)" not in html and "(ขอไม่ต่ออายุ)" not in html
+    assert 'data-renewal-status="renewal-requested"' in html
 
     detail = client.get(f"/procurement/payment/{ma.id}?{_q(world.org)}").get_data(as_text=True)
     notice = re.search(r'<div[^>]*id="renewal-request-notice"[^>]*>', detail)
-
-    assert notice and f'data-renewal-request="{request_value}"' in notice.group(0)
-    assert ("alert-error" if request_value == "stop" else "alert-success") in notice.group(0)
+    assert notice and 'data-renewal-request="renew"' in notice.group(0)

@@ -197,7 +197,6 @@ def index():
         can_pay=lambda item: can_pay,
         can_request_renewal=ma_permissions.renewal_request_checker(organization),
         can_renew=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "renew"),
-        can_approve_stop=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "stop"),
         drafts=drafts,
         my_division=ma_permissions.my_division_filter(organization),
         only_my_division=only_my_division,
