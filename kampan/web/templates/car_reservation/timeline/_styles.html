@@ -24,7 +24,9 @@
   /* หัวตารางของหน้าตารางรถ (นอกกล่อง scroll) ติดบนสุดของหน้าเว็บ เลื่อนแนวนอนตามตัวตาราง (scrollbar ซ่อน) */
   .tl-headbox { position: sticky; top: 0; z-index: 6; overflow-x: auto; scrollbar-width: none; background: var(--color-base-100); }
   .tl-headbox::-webkit-scrollbar { display: none; }
-  .tl-inner { position: relative; min-width: calc(var(--tl-car-col) + var(--tl-days) * var(--tl-day-min)); }
+  /* overflow-x: clip: tooltip ของแท่งท้ายตารางยื่นเกินขอบขวา ทำให้ตัวตารางเลื่อนได้ไกลกว่าหัวตาราง
+     (ขวาสุดเหลือที่ว่างและวันไม่ตรงกับหัว) clip ไม่สร้างกล่อง scroll จึงไม่ทำให้ sticky เสีย */
+  .tl-inner { position: relative; overflow-x: clip; min-width: calc(var(--tl-car-col) + var(--tl-days) * var(--tl-day-min)); }
 
   /* ส่วนหัว: เดือน, วัน, (ชั่วโมง เฉพาะมุมมอง 1 วัน) ติดบนเมื่อเลื่อนลง และมุมซ้ายติดทั้งบนและซ้าย */
   .tl-head {
@@ -49,6 +51,8 @@
     background: var(--color-base-100);
     border-right: 1px solid var(--color-base-300);
   }
+  .tl-corner { justify-content: space-between; gap: .25rem; }
+  .tl-pan { display: inline-flex; gap: .125rem; }
   .tl-head-days { display: grid; }
   .tl-months, .tl-daycells, .tl-hours { display: grid; grid-template-columns: repeat(var(--tl-days), minmax(0, 1fr)); }
   .tl-month {
