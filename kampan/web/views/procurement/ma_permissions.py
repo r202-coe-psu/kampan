@@ -123,6 +123,12 @@ def can_create_procurement(organization, user=None) -> bool:
     return user.has_organization_roles("admin", organization=organization)
 
 
+def can_pay_procurement(organization, user=None) -> bool:
+    """บันทึก / ยกเลิกการจ่ายงวด: admin (เจ้าหน้าที่พัสดุ) เท่านั้น (ผู้รับผิดชอบ / ผู้สร้างบันทึกจ่ายไม่ได้) · ตัดสินใจ 2026-12-02
+    ไม่ผูกกับสถานะ MA: MA ที่ไม่ต่ออายุแล้วยังบันทึกจ่ายงวดที่เหลือได้"""
+    return can_create_procurement(organization, user)
+
+
 def can_approve_renewal(organization, user=None) -> bool:
     """ผู้อนุมัติการต่ออายุ / ไม่ต่ออายุ: admin ของหน่วยงาน (รวม global admin)"""
     user = _resolve_user(user)

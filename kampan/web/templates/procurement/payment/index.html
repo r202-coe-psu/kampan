@@ -157,9 +157,6 @@
             <span class="badge badge-primary/10 text-primary border-0 font-semibold text-xs py-2.5 px-3 gap-1">
               <i class="ph ph-file-text"></i> สัญญา MA
             </span>
-            <span class="badge badge-neutral/10 text-base-content/80 border-0 text-xs py-2.5 px-3">
-              เลขที่ ม.อ.เบิกจ่าย: <strong class="text-base-content ml-1">{{ procurement.psu_disbursement_number or "-" }}</strong>
-            </span>
             <span class="inline-flex items-center gap-1 text-xs text-base-content/60">การใช้งาน {{ usage_badge(procurement, "badge-md") }}</span>
             <span class="inline-flex items-center gap-1 text-xs text-base-content/60">การต่ออายุ {{ renewal_badge(procurement, "badge-md") }}</span>
             {{ payment_badge(ma_status) }}
@@ -458,7 +455,7 @@
                   <th>เลขที่ใบเสร็จ / ใบส่งของ</th>
                   <th class="text-right">ยอดที่จ่ายจริง (บาท)</th>
                   <th>ผู้บันทึก</th>
-                  {% if can_edit %}<th class="text-right">จัดการ</th>{% endif %}
+                  {% if can_pay %}<th class="text-right">จัดการ</th>{% endif %}
                 </tr>
               </thead>
               <tbody>
@@ -505,7 +502,7 @@
                       {% endif %}
                     </td>
                     <td class="text-sm text-base-content/80">{{ installment.paid_by.get_name() if installment.paid_by else "-" }}</td>
-                    {% if can_edit %}
+                    {% if can_pay %}
                       <td class="whitespace-nowrap text-right">
                         {% if installment.is_paid() %}
                           <div class="flex items-center justify-end gap-1">
@@ -530,7 +527,7 @@
                   {% if installment.pay_log %}
                     <tr class="pay-log bg-base-200/20">
                       <td></td>
-                      <td colspan="{{ 8 if can_edit else 7 }}" class="py-2">
+                      <td colspan="{{ 8 if can_pay else 7 }}" class="py-2">
                         <details class="text-xs">
                           <summary class="cursor-pointer text-primary font-medium hover:underline flex items-center gap-1">
                             <i class="ph ph-clock-counter-clockwise"></i> ประวัติการกด ({{ installment.pay_log | length }})
@@ -693,6 +690,7 @@
         {% set modal_key = item.id ~ "-" ~ installment._id %}
         {% set modal_due = installment.amount if installment.amount is not none else (item.amount if (item.get_installment_count() == 1 or not item.pays_in_installments()) else none) %}
         {% set action_args = {"procurement_id": procurement.id, "item_id": item.id, "installment_id": installment._id, "organization_id": organization.id} %}
+        {% if can_pay %}
         <dialog id="pay_modal_{{ modal_key }}" class="modal">
           <div class="modal-box">
             <h3 class="text-lg font-bold mb-1">{{ "แก้ไขการจ่าย" if installment.is_paid() else "จ่ายแล้ว" }}</h3>
@@ -763,6 +761,7 @@
             </div>
             <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
           </dialog>
+        {% endif %}
         {% endif %}
       {% endfor %}
     {% endif %}

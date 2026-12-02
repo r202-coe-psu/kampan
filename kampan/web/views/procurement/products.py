@@ -125,6 +125,7 @@ def index():
     # แบบร่างแยกออกจากตาราง แสดงเป็นตัวเลือกตอนกด "เพิ่ม MA" (เฉพาะแบบร่างที่ผู้ใช้แก้ไขได้)
     can_edit = ma_permissions.edit_checker(organization)
     can_approve = ma_permissions.can_approve_renewal(organization)
+    can_pay = ma_permissions.can_pay_procurement(organization)
     drafts = [
         draft
         for draft in visible_qs.filter(status="draft", parent_procurement=None).order_by("-updated_date").limit(50)
@@ -193,6 +194,7 @@ def index():
         can_edit=can_edit,
         can_edit_details=ma_permissions.detail_edit_checker(organization),
         can_create=ma_permissions.can_create_procurement(organization),
+        can_pay=lambda item: can_pay,
         can_request_renewal=ma_permissions.renewal_request_checker(organization),
         can_renew=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "renew"),
         can_approve_stop=lambda item: can_approve and ma_permissions.renewal_requested_as(item, "stop"),

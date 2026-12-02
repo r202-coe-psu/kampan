@@ -178,7 +178,7 @@ def test_rendered_ma_pages_have_no_native_select_or_date_input(world, client_for
 
 
 def test_create_ma_item_division_selection_removed_and_auto_derived(world, client_for):
-    client = client_for(world.creator)  # creator has division_it
+    client = client_for(world.admin)  # creator has division_it
     # 1. Open create form: verify responsible_divisions checkboxes are NOT present
     response = client.get(f"/procurement/products/create?{_q(world.org)}")
     assert response.status_code == 200
@@ -208,14 +208,14 @@ def test_create_ma_item_division_selection_removed_and_auto_derived(world, clien
 
 
 def test_responsible_by_shows_selected_members_in_form(world, client_for):
-    client = client_for(world.creator)
+    client = client_for(world.admin)
     # 1. On create form, the creator is pre-selected by default and displayed in selected-members box
     res = client.get(f"/procurement/products/create?{_q(world.org)}")
     assert res.status_code == 200
     html = res.get_data(as_text=True)
     assert "ผู้รับผิดชอบที่เลือกแล้ว:" in html
-    assert f'data-member-id="{world.role_creator.id}"' in html
-    assert world.role_creator.display_user_fullname() in html
+    assert f'data-member-id="{world.role_admin.id}"' in html
+    assert world.role_admin.display_user_fullname() in html
     assert 'data-action="deselect-member"' in html
     assert 'data-action="clear-all-members"' in html
 

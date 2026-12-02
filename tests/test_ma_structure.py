@@ -519,17 +519,26 @@ def test_create_form_defaults_responsible_to_current_member(world, client_for):
 
 
 @pytest.mark.parametrize("roles", (["staff"], ["head"], ["manager"], ["endorser"], ["driver"], ["director"], ["supervisor supplier"]))
-def test_any_active_member_can_create_ma_and_then_edit_it(world, client_for, assign_user_to_org, create_user, roles):
+def test_only_admin_can_create_ma(world, client_for, assign_user_to_org, create_user, roles):
     user = create_user("Member", "Tester")
     role = assign_user_to_org(user, world.org, roles=roles)
     client = client_for(user)
 
+    assert client.get(f"/procurement/products/create?{_q(world.org)}").status_code in (302, 403, 404)
     response = _create(client, world, ma_form([_item(amount="100000.00", responsible_by=[str(role.id)])]))
+
+    assert response.status_code in (302, 403, 404)
+    assert models.Procurement.objects.count() == 0
+
+
+def test_admin_can_create_ma_and_then_edit_it(world, client_for):
+    client = client_for(world.admin)
+
+    response = _create(client, world, ma_form([_item(amount="100000.00")]))
 
     assert response.status_code == 302
     procurement = models.Procurement.objects.get()
-    assert procurement.created_by.id == user.id
-    # ผู้สร้างแก้ไขและเห็น MA ของตัวเองได้เสมอ แม้ role จะไม่ใช่กลุ่มเห็นทั้งหน่วยงาน
+    assert procurement.created_by.id == world.admin.id
     assert client.get(f"/procurement/products/{procurement.id}/edit?{_q(world.org)}").status_code == 200
 
 
@@ -873,7 +882,7 @@ def test_header_edit_ignores_total_amount_field(world, client_for, existing_ma):
 
 def test_edit_with_stale_form_is_rejected_and_keeps_payment(world, client_for, existing_ma):
     stale_form = _edit_form(existing_ma)
-    client_for(world.responsible).post(
+    client_for(world.admin).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
         data={"paid_date": "2026-11-01", "payment_number": "PAY-STALE", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
@@ -890,7 +899,7 @@ def test_edit_with_stale_form_is_rejected_and_keeps_payment(world, client_for, e
 
 
 def test_edit_keeps_paid_state_and_pay_log_of_paid_installment(world, client_for, existing_ma):
-    client_for(world.responsible).post(
+    client_for(world.admin).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
         data={"paid_date": "2026-11-01", "payment_number": "PAY-KEEP", "paid_amount": "10.50", "receipt_number": "RC-1"},
     )
@@ -907,7 +916,7 @@ def test_edit_keeps_paid_state_and_pay_log_of_paid_installment(world, client_for
     assert installment.paid_date == datetime.datetime(2026, 11, 1)
     assert installment.payment_number == "PAY-KEEP"
     assert installment.paid_amount == Decimal("10.50")
-    assert installment.paid_by.id == world.responsible.id
+    assert installment.paid_by.id == world.admin.id
     assert [entry.action for entry in installment.pay_log] == ["paid"]
 
 
@@ -970,7 +979,7 @@ def _first_installment(procurement):
 
 
 def test_pay_and_undo_installment(world, client_for, existing_ma):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
 
     response = client.post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
@@ -980,7 +989,7 @@ def test_pay_and_undo_installment(world, client_for, existing_ma):
     assert response.status_code == 302
     installment = _first_installment(existing_ma)
     assert installment.paid_date == datetime.datetime(2026, 11, 1)
-    assert installment.paid_by.id == world.responsible.id
+    assert installment.paid_by.id == world.admin.id
     assert installment.payment_number == "PAY-001"
     assert installment.paid_amount == Decimal("999.50")
 
@@ -1050,12 +1059,14 @@ def test_detail_hides_edit_and_pay_buttons_from_viewer(world, client_for, existi
 
     viewer_response = client_for(world.head).get(detail_url)
     viewer_html = viewer_response.get_data(as_text=True)
-    editor_html = client_for(world.responsible).get(detail_url).get_data(as_text=True)
+    responsible_html = client_for(world.responsible).get(detail_url).get_data(as_text=True)
+    admin_html = client_for(world.admin).get(detail_url).get_data(as_text=True)
 
     assert viewer_response.status_code == 200
     assert edit_url not in viewer_html and "/pay?" not in viewer_html
-    # แก้ไข MA ทำที่หน้ารายการ MA เท่านั้น หน้ารายละเอียดมีแค่ปุ่มจ่าย
-    assert edit_url not in editor_html and "/pay?" in editor_html
+    # ผู้รับผิดชอบจ่ายไม่ได้ · ปุ่มจ่ายมีเฉพาะ admin และแก้ไข MA ทำที่หน้ารายการ MA เท่านั้น
+    assert "/pay?" not in responsible_html
+    assert edit_url not in admin_html and "/pay?" in admin_html
 
 
 # ---------------------------------------------------------------------------
@@ -1185,7 +1196,7 @@ def _pay(client, world, procurement, **data):
 
 
 def test_unpay_without_csrf_token_is_refused(world, client_for, existing_ma, csrf_enabled, monkeypatch):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
     with monkeypatch.context() as patch:
         patch.setitem(client.application.config, "WTF_CSRF_ENABLED", False)
         _pay(client, world, existing_ma, payment_number="PAY-CSRF")
@@ -1196,7 +1207,7 @@ def test_unpay_without_csrf_token_is_refused(world, client_for, existing_ma, csr
 
 
 def test_unpay_with_csrf_token_from_detail_page(world, client_for, existing_ma, csrf_enabled, monkeypatch):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
     with monkeypatch.context() as patch:
         patch.setitem(client.application.config, "WTF_CSRF_ENABLED", False)
         _pay(client, world, existing_ma, payment_number="PAY-CSRF")

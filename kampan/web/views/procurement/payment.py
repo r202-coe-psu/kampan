@@ -74,6 +74,7 @@ def index(procurement_id):
         organization=organization,
         today=datetime.date.today(),
         can_edit=ma_permissions.can_edit_procurement(procurement, organization),
+        can_pay=ma_permissions.can_pay_procurement(organization),
         can_request_renewal=ma_permissions.can_request_renewal(procurement, organization),
         can_approve_renew=can_approve
         and ma_permissions.renewal_requested_as(procurement, "renew")
@@ -126,7 +127,7 @@ def _get_installment_for_change(procurement_id, item_id, installment_id):
     installment = item.get_installment(installment_id)
     if not installment:
         abort(404)
-    allowed = ma_permissions.can_edit_procurement(procurement, organization)
+    allowed = ma_permissions.can_pay_procurement(organization)
     return organization, procurement, item, installment, allowed
 
 

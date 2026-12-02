@@ -1,7 +1,9 @@
 {% from "procurement/macros/status_badges.html" import usage_badge, renewal_badge %}
 {% from "/base/html-renderer.html" import date_field %}
-{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_approve_stop=none, can_edit_details=none) %}
+{% macro render_products_table(procurements, organization, today, can_edit, can_renew=none, can_request_renewal=none, can_approve_stop=none, can_edit_details=none, can_pay=none) %}
 {% set can_edit_info = can_edit_details or can_edit %}
+{# จ่ายงวด (คอลัมน์จัดการงวด / modal จ่าย-ยกเลิกจ่าย) เฉพาะ admin · ไม่ส่ง can_pay = ใช้กติกา can_edit เดิม #}
+{% set can_pay_item = can_pay or can_edit %}
 {% set status_badges = {
   "overdue": ("badge-outline badge-error", "border-l-error"),
   "upcoming": ("badge-outline badge-warning", "border-l-warning"),
@@ -395,7 +397,7 @@
                     <th class="w-36">เลขที่ มอ เบิกจ่าย</th>
                     <th class="w-32">วันที่เบิกจ่าย</th>
                     <th class="w-32 text-right">ยอดเงิน (บาท)</th>
-                    {% if can_edit(item) and not is_draft %}<th class="w-24 text-center">จัดการ</th>{% endif %}
+                    {% if can_pay_item(item) and not is_draft %}<th class="w-24 text-center">จัดการ</th>{% endif %}
                   </tr>
                 </thead>
                 <tbody>
@@ -448,7 +450,7 @@
                         <span class="text-base-content/30">-</span>
                       {% endif %}
                     </td>
-                    {% if can_edit(item) and not is_draft %}
+                    {% if can_pay_item(item) and not is_draft %}
                     <td class="text-center">
                       {% if installment.is_paid() %}
                         <button type="button"
@@ -468,7 +470,7 @@
                   </tr>
                   {% else %}
                   <tr>
-                    <td colspan="{{ 8 if (can_edit(item) and not is_draft) else 7 }}" class="text-center text-base-content/40 py-2">ไม่มีงวดการจ่าย</td>
+                    <td colspan="{{ 8 if (can_pay_item(item) and not is_draft) else 7 }}" class="text-center text-base-content/40 py-2">ไม่มีงวดการจ่าย</td>
                   </tr>
                   {% endfor %}
                 </tbody>
@@ -624,7 +626,7 @@
   {% endif %}
 
 
-  {% if can_edit(item) and item.status != "draft" %}
+  {% if can_pay_item(item) and item.status != "draft" %}
     {% for p_item in item.get_items() %}
       {% for installment in p_item.get_sorted_installments() %}
         {% if installment.is_paid() %}

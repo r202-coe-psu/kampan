@@ -106,7 +106,7 @@ def test_item_without_payment_still_counts_toward_the_ma_total(world, client_for
 
 
 def test_editing_end_date_keeps_the_installments_and_paid_state(world, client_for, existing_ma):
-    client_for(world.responsible).post(
+    client_for(world.admin).post(
         f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}",
         data={"paid_date": "2026-11-01", "payment_number": "PAY-1", "receipt_number": "RC-1", "paid_amount": "100.00"},
     )
@@ -303,7 +303,7 @@ def test_form_rows_have_only_due_date_and_no_generate_controls(world, client_for
 
 
 def test_pay_and_unpay_append_pay_log_with_who_and_when(world, client_for, existing_ma):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
     before = datetime.datetime.now() - datetime.timedelta(seconds=5)
 
     _pay(client, world, existing_ma, paid_date="2026-11-01", payment_number="PAY-9", paid_amount="12.50")
@@ -312,7 +312,7 @@ def test_pay_and_unpay_append_pay_log_with_who_and_when(world, client_for, exist
 
     log = list(_first_installment(existing_ma).pay_log)
     assert [entry.action for entry in log] == ["paid", "unpaid", "paid"]
-    assert [entry.by.id for entry in log] == [world.responsible.id, world.responsible.id, world.admin.id]
+    assert [entry.by.id for entry in log] == [world.admin.id, world.admin.id, world.admin.id]
     assert all(entry.pressed_at >= before for entry in log)
     assert log[0].paid_date == datetime.datetime(2026, 11, 1) and log[0].payment_number == "PAY-9"
     assert log[0].paid_amount == Decimal("12.50")
@@ -341,14 +341,14 @@ def test_pay_of_other_org_ma_is_404_and_logs_nothing(world, client_for, existing
 
 
 def test_detail_page_shows_pay_log_newest_first_with_who_and_be_date(world, client_for, existing_ma):
-    _pay(client_for(world.responsible), world, existing_ma, paid_date="2026-11-01")
+    _pay(client_for(world.admin), world, existing_ma, paid_date="2026-11-01")
     client_for(world.admin).post(f"{_installment_url(existing_ma, 'unpay')}?{_q(world.org)}")
 
     html = client_for(world.admin).get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
 
     log_html = html.split("ประวัติการกด", 1)[1].split("</details>", 1)[0]
     assert log_html.index("ยกเลิกการจ่าย") < log_html.index("บันทึกจ่าย")
-    assert "Responsible" in log_html and "Admin" in log_html
+    assert "Admin" in log_html
     assert re.search(r"\d{2}/\d{2}/\d{4} \d{2}:\d{2}", log_html)
     assert str(datetime.date.today().year + 543) in log_html
     assert "จ่ายแล้ว" in html  # ปุ่มบันทึกจ่ายของงวดที่ยังไม่จ่าย
@@ -370,7 +370,7 @@ def test_pay_modal_date_is_selectable_without_default_and_all_fields_required(wo
 
 def test_edit_paid_installment_logs_edited_action_and_shows_label(world, client_for, existing_ma):
     # ครั้งที่ 1: บันทึกจ่าย
-    resp1 = _pay(client_for(world.responsible), world, existing_ma, paid_date="2026-11-01", payment_number="INV-001")
+    resp1 = _pay(client_for(world.admin), world, existing_ma, paid_date="2026-11-01", payment_number="INV-001")
     assert resp1.status_code == 302
     item = _item_doc(existing_ma)
     inst = item.installments[0]
@@ -489,7 +489,7 @@ def test_excel_import_turns_installment_mode_on_only_when_more_than_one(world, g
 
 
 def test_pay_stores_receipt_number_separately_and_logs_it(world, client_for, existing_ma):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
 
     _pay(client, world, existing_ma, payment_number="011/2569-0001", receipt_number="  RC-77  ")
 
@@ -503,7 +503,7 @@ def test_pay_stores_receipt_number_separately_and_logs_it(world, client_for, exi
 @pytest.mark.parametrize("missing", ["paid_date", "payment_number", "receipt_number", "paid_amount"])
 def test_every_pay_field_is_required(world, client_for, existing_ma, missing):
     """บันทึกจ่ายงวดต้องกรอกครบทุกช่อง ช่องไหนว่างไม่บันทึก"""
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
     url = f"{_installment_url(existing_ma, 'pay')}?{_q(world.org)}"
     data = {"paid_date": "2026-11-01", "payment_number": "011/2569-0002", "receipt_number": "RC-9", "paid_amount": "100.00"}
     data[missing] = ""
@@ -517,7 +517,7 @@ def test_every_pay_field_is_required(world, client_for, existing_ma, missing):
 
 
 def test_unpay_clears_receipt_number_but_keeps_it_in_the_log(world, client_for, existing_ma):
-    client = client_for(world.responsible)
+    client = client_for(world.admin)
     _pay(client, world, existing_ma, receipt_number="RC-1")
 
     client.post(f"{_installment_url(existing_ma, 'unpay')}?{_q(world.org)}")
@@ -525,3 +525,34 @@ def test_unpay_clears_receipt_number_but_keeps_it_in_the_log(world, client_for, 
     installment = _first_installment(existing_ma)
     assert not installment.receipt_number
     assert [entry.receipt_number for entry in installment.pay_log] == ["RC-1", "RC-1"]
+
+
+@pytest.mark.parametrize("who", ["responsible", "creator", "head"])
+def test_only_admin_can_record_payment(world, client_for, existing_ma, who):
+    """บันทึก / ยกเลิกการจ่ายงวดได้เฉพาะเจ้าหน้าที่พัสดุ (admin) ผู้รับผิดชอบและผู้สร้างทำไม่ได้"""
+    client = client_for(getattr(world, who))
+    _pay(client, world, existing_ma)
+    assert not _first_installment(existing_ma).is_paid()
+
+    _pay(client_for(world.admin), world, existing_ma)
+    assert _first_installment(existing_ma).is_paid()
+    client.post(f"{_installment_url(existing_ma, 'unpay')}?{_q(world.org)}")
+    assert _first_installment(existing_ma).is_paid()
+
+
+def test_pay_buttons_only_for_admin(world, client_for, existing_ma):
+    detail = f"/procurement/payment/{existing_ma.id}?{_q(world.org)}"
+    listing = f"/procurement/products?usage_status=&renewal_status=&{_q(world.org)}"
+    assert "/pay?" in client_for(world.admin).get(detail).get_data(as_text=True)
+    assert 'id="quick_pay_' in client_for(world.admin).get(listing).get_data(as_text=True)
+    for user in (world.responsible, world.creator):
+        assert "/pay?" not in client_for(user).get(detail).get_data(as_text=True)
+        assert 'id="quick_pay_' not in client_for(user).get(listing).get_data(as_text=True)
+
+
+def test_detail_header_does_not_show_disbursement_number(world, client_for, existing_ma):
+    existing_ma.psu_disbursement_number = "011/69-0011"
+    existing_ma.save()
+    html = client_for(world.admin).get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
+    header = html.split("หัวสัญญา (Contract Summary Header)", 1)[1].split("</section>", 1)[0]
+    assert "สัญญา MA" in header and "011/69-0011" not in header
