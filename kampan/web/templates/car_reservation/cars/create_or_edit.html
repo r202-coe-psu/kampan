@@ -3,6 +3,7 @@
 {% from '/car_reservation/components/car_photo.html' import CarPhoto %}
 
 {% block title %}{{ 'แก้ไขรถ' if car else 'เพิ่มรถ' }}{% endblock %}
+{% block page_icon %}ph-car{% endblock %}
 
 {% block page_subtitle %}{{ 'แก้ไขข้อมูลรถของหน่วยงาน' if car else 'เพิ่มรถคันใหม่ให้ผู้จัดรถเลือกใช้งาน' }}{% endblock %}
 

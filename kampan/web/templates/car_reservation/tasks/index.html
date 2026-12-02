@@ -2,6 +2,7 @@
 {% from '/base/components/empty_state.html' import EmptyState %}
 
 {% block title %}รายการงาน{% endblock %}
+{% block page_icon %}ph-user{% endblock %}
 
 {% block page_actions %}
 <a class="btn btn-outline btn-sm" href="{{ url_for('car_reservation.tasks.summary', organization_id=organization.id) }}" data-role="summary-link">

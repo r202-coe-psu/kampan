@@ -20,16 +20,22 @@
         </div>
         <main class="w-full flex-1 px-4 py-6 lg:px-10">
           <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div class="min-w-0">
-              <h1 class="flex items-center gap-4 font-bold">
-                <span class="text-3xl font-bold">
-                  {% block dashboard_title %}{{ self.title() }}{% endblock %}
-                </span>
-              </h1>
-              {% set subtitle %}{% block page_subtitle %}{% endblock %}{% endset %}
-              {% if subtitle | trim %}
-              <p class="mt-1 text-sm text-base-content/60" data-role="page-subtitle">{{ subtitle }}</p>
+            <div class="flex min-w-0 items-center gap-4">
+              {% set page_icon %}{% block page_icon %}{% endblock %}{% endset %}
+              {% if page_icon | trim %}
+              <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-content" data-role="page-icon"><i class="ph {{ page_icon | trim }} text-2xl" aria-hidden="true"></i></span>
               {% endif %}
+              <div class="min-w-0">
+                <h1 class="flex items-center gap-4 font-bold">
+                  <span class="text-3xl font-bold">
+                    {% block dashboard_title %}{{ self.title() }}{% endblock %}
+                  </span>
+                </h1>
+                {% set subtitle %}{% block page_subtitle %}{% endblock %}{% endset %}
+                {% if subtitle | trim %}
+                <p class="mt-1 text-sm text-base-content/60" data-role="page-subtitle">{{ subtitle }}</p>
+                {% endif %}
+              </div>
             </div>
             {% set actions %}{% block page_actions %}{% endblock %}{% endset %}
             {% if actions | trim %}
