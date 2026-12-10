@@ -303,7 +303,7 @@
         }
 
         // Budget limitation checking
-        const maxFund = parseFloat("{{ total_fund or 0 }}");
+        const maxFund = Money.toSatang("{{ total_fund or 0 }}");
         const submitBtn = document.getElementById('submit-btn');
         const priceErrorMsg = document.getElementById('price-error-msg');
         const totalPriceText = document.getElementById('total-price-text');
@@ -316,18 +316,13 @@
                     let qs = card.querySelector('input[name*="quantity"]');
                     let as = card.querySelector('input[name*="amount"]');
                     if (qs && as) {
-                        let qty = parseInt(qs.value) || 0;
-                        let val = parseFloat(as.value) || 0;
-                        total += (qty * val);
+                        total += Money.multiply(as.value, parseInt(qs.value) || 0);
                     }
                 });
             }
 
             if (totalPriceText) {
-                totalPriceText.textContent = '฿' + total.toLocaleString('en-US', {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                });
+                totalPriceText.textContent = '฿' + Money.formatDisplay(total);
             }
 
             if (total > maxFund) {

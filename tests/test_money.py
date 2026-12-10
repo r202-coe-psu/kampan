@@ -611,3 +611,18 @@ def test_admin_approval_rejects_fund_amount_with_more_than_two_places(
         assert models.Reservation.objects(requisition=requisition).count() == 0
         mas.reload()
         assert mas.reservable_amount == Decimal("100000.00")
+
+
+def test_money_field_renders_satang_step_and_keeps_every_satang():
+    """input เงินต้องกรอกสตางค์ได้ครบ 2 ตำแหน่ง (step=0.01) และไม่ปัดค่าที่ผู้ใช้กรอก"""
+    from werkzeug.datastructures import MultiDict
+    from wtforms import Form
+
+    class MoneyForm(Form):
+        amount = forms.procurement.money_field("amount")
+
+    assert 'step="0.01"' in MoneyForm().amount()
+    form = MoneyForm(formdata=MultiDict({"amount": "1234567.89"}))
+    assert form.validate()
+    assert form.amount.data == Decimal("1234567.89")
+    assert not MoneyForm(formdata=MultiDict({"amount": "10.005"})).validate()

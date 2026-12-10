@@ -11,7 +11,7 @@
           {% if current_user.get_picture() %}
           <div class="w-12 rounded-full"><img src="{{ current_user.get_picture() }}" alt="รูปโปรไฟล์"></div>
           {% else %}
-          <div class="w-12 rounded-full bg-primary/10 text-primary"><i class="ph ph-user text-2xl"></i></div>
+          <div class="w-12 h-12 rounded-full bg-primary/10 text-primary flex items-center justify-center"><i class="ph ph-user text-2xl"></i></div>
           {% endif %}
         </div>
         <div class="min-w-0">
