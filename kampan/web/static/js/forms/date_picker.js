@@ -108,6 +108,10 @@ function initDatePickersIn(root) {
 
     const fixed = popover.classList.contains("fixed");
     if (fixed) {
+      // .modal-box ของ daisyUI มี transform + overflow ทำให้ fixed ถูกตัด/วางผิดที่
+      // ย้ายปฏิทินไปอยู่ใน <dialog> (ไม่มี transform) เพื่อให้วางตามหน้าจอจริง
+      const dialog = container.closest("dialog");
+      if (dialog && popover.parentElement !== dialog) dialog.appendChild(popover);
       button.addEventListener("click", function () {
         positionFixedPopover(button, popover);
         requestAnimationFrame(function () { positionFixedPopover(button, popover); });
