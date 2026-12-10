@@ -112,7 +112,7 @@ def test_manual_hides_requisition_when_flag_off(set_flag, get_manual, role):
 def test_manual_flag_off_title_and_numbering(set_flag, get_manual):
     _, html = get_manual("admin")
 
-    assert "คู่มือการใช้งานระบบจัดการสัญญา (MA)" in html
+    assert "คู่มือการใช้งานระบบจัดการ MA" in html
     assert "ระบบขอซื้อขอจ้าง" not in html
     assert "MAS" not in html
     assert "แหล่งเงิน" not in html

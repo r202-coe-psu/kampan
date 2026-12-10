@@ -55,7 +55,7 @@ def test_new_manual_names_the_organization_and_only_covers_ma(legacy_flag, get_m
     html = get_manual("admin").get_data(as_text=True)
 
     assert "[TEST] Manual Org" in html
-    assert "ระบบจัดการสัญญา (MA)" in html
+    assert "ระบบจัดการ MA" in html
     # ไม่พูดถึงระบบที่ปิดอยู่
     assert "MAS" not in html
     assert "/procurement/requisitions" not in html

@@ -1,6 +1,6 @@
 {% extends '/procurement/base/default-procurement-page.html' %}
 
-{# คู่มือระบบจัดการสัญญา (MA) ฉบับใหม่ · เขียนจากหน้าจอและสิทธิ์จริงของระบบ ไม่รวม MAS / ขอซื้อขอจ้าง #}
+{# คู่มือระบบจัดการ MA ฉบับใหม่ · เขียนจากหน้าจอและสิทธิ์จริงของระบบ ไม่รวม MAS / ขอซื้อขอจ้าง #}
 {% set sections = [
   ('overview', 'ph-users-three', 'ภาพรวมและสิทธิ์ของแต่ละบทบาท'),
   ('list', 'ph-list-checks', 'หน้ารายการ MA'),
@@ -37,8 +37,8 @@
 </div>
 {% endmacro %}
 
-{% block title %}คู่มือการใช้งาน ระบบจัดการสัญญา (MA){% endblock %}
-{% block dashboard_title %}คู่มือการใช้งาน ระบบจัดการสัญญา (MA){% endblock %}
+{% block title %}คู่มือการใช้งาน ระบบจัดการ MA{% endblock %}
+{% block dashboard_title %}คู่มือการใช้งาน ระบบจัดการ MA{% endblock %}
 {% block breadcrumbs %}{% endblock %}
 
 {% block content %}
@@ -50,7 +50,7 @@
         <i class="ph ph-book-open-text text-3xl"></i>
       </div>
       <div>
-        <h1 class="text-2xl font-bold text-base-content">คู่มือการใช้งานระบบจัดการสัญญา (MA)</h1>
+        <h1 class="text-2xl font-bold text-base-content">คู่มือการใช้งานระบบจัดการ MA</h1>
         <p class="mt-1 text-sm text-base-content/70">
           ใช้บันทึกสัญญาบำรุงรักษา ซอฟต์แวร์ และบริการของหน่วยงาน <span class="font-semibold">{{ organization.name }}</span>
           ติดตามวันหมดอายุและงวดจ่ายเงิน รับอีเมลแจ้งเตือน และขอต่ออายุหรือไม่ต่ออายุสัญญา
@@ -122,7 +122,7 @@
 
       {# ------------------------------------------------ 2 #}
       <section id="list" class="scroll-mt-4 border border-base-300 bg-base-100 rounded-2xl p-6 shadow-sm">
-        {{ heading('list', 'ph-list-checks', '2. หน้ารายการ MA', 'เข้าจากหน้าเลือกระบบ กดการ์ด "ระบบจัดการสัญญา (MA)"') }}
+        {{ heading('list', 'ph-list-checks', '2. หน้ารายการ MA', 'เข้าจากหน้าเลือกระบบ กดการ์ด "ระบบจัดการ MA"') }}
 
         {% call step(1, 'เลือกมุมมองจากเมนูด้านซ้าย') %}
           <p><b>รายการบำรุงรักษา</b> แสดง MA ทุกสถานะ · <b>รอต่ออายุ</b> สัญญาที่ผู้รับผิดชอบขอแล้ว รอ admin อนุมัติ · <b>ต่ออายุแล้ว</b> · <b>ไม่ต่ออายุ</b></p>

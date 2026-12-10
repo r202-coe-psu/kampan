@@ -11,7 +11,7 @@ DAIRY_TIME_TO_UPDATE_STATUS_PROCUREMENT = "00:01"
 KAMPAN_EMAIL_SENDER_NAME = "DIIS INVENTORY"
 DAIRY_TIME_TO_SEND_PAYMENT_NOTIFICATION = "00:10"
 
-# ระบบขอซื้อขอจ้าง + แหล่งเงิน (MAS) ปิดไว้ก่อน เหลือแต่ระบบจัดการสัญญา (MA)
+# ระบบขอซื้อขอจ้าง + แหล่งเงิน (MAS) ปิดไว้ก่อน เหลือแต่ระบบจัดการ MA
 PROCUREMENT_REQUISITION_ENABLED = False
 # หน้าอัปโหลดไฟล์นำเข้า MA/MAS (/admin/upload_files) ปิดไว้ก่อน
 PROCUREMENT_UPLOAD_FILES_ENABLED = False
