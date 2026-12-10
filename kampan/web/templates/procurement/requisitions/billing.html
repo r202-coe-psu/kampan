@@ -375,11 +375,9 @@
           const amountInput = document.querySelector('.source-amount[data-item-id="' + itemId + '"][data-reservation-id="' + reservationId + '"]');
 
           if (priceInput && qtyInput && amountInput) {
-              const price = parseFloat(priceInput.value) || 0;
-              const qty = parseFloat(qtyInput.value) || 0;
-              const computedAmount = price * qty;
+              const computedAmount = Money.multiply(priceInput.value, qtyInput.value);
 
-              amountInput.value = computedAmount ? computedAmount.toFixed(2) : '';
+              amountInput.value = computedAmount ? Money.format(computedAmount) : '';
               updateItemTotal(itemId);
           }
       }
@@ -390,20 +388,17 @@
 
           document.querySelectorAll('.source-amount[data-item-id="' + itemId + '"]').forEach(function(input) {
               if (!input.disabled && input.value) {
-                  total += parseFloat(input.value) || 0;
+                  total += Money.toSatang(input.value);
               }
           });
 
           if (totalInput) {
-              totalInput.value = total ? total.toFixed(2) : '';
+              totalInput.value = total ? Money.format(total) : '';
           }
 
           const totalDisplay = document.getElementById('item-total-display-' + itemId);
           if (totalDisplay) {
-              totalDisplay.textContent = total ? total.toLocaleString('th-TH', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2
-              }) : '0.00';
+              totalDisplay.textContent = total ? Money.formatDisplay(total) : '0.00';
           }
 
           updateSummaryTable();
@@ -422,7 +417,7 @@
               const amountInput = document.querySelector(
                   '.source-amount[data-item-id="' + itemId + '"][data-reservation-id="' + reservationId + '"]'
               );
-              const amount = parseFloat((amountInput && amountInput.value) || 0) || 0;
+              const amount = Money.toSatang(amountInput && amountInput.value);
               reservationTotals[reservationId] = (reservationTotals[reservationId] || 0) + amount;
           });
 
@@ -430,10 +425,7 @@
               const cell = document.getElementById('summary-used-' + reservationId);
               if (cell) {
                   const total = reservationTotals[reservationId];
-                  cell.textContent = '฿' + total.toLocaleString('th-TH', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                  });
+                  cell.textContent = '฿' + Money.formatDisplay(total);
               }
           });
       }
@@ -463,10 +455,10 @@
                   const reservationId = sourceToggle.getAttribute('data-reservation-id');
                   const amountInput = document.querySelector('.source-amount[data-item-id="' + itemId + '"][data-reservation-id="' + reservationId + '"]');
                   const qtyInput = document.querySelector('.source-item-qty[data-item-id="' + itemId + '"][data-reservation-id="' + reservationId + '"]');
-                  const reservedMoney = parseFloat(reservationLimits[reservationId] || 0);
-                  const amountVal = parseFloat((amountInput && amountInput.value) || 0);
+                  const reservedMoney = Money.toSatang(reservationLimits[reservationId]);
+                  const amountVal = Money.toSatang(amountInput && amountInput.value);
                   const qtyVal = parseInt((qtyInput && qtyInput.value) || 0, 10);
-                  if (!amountInput || !amountInput.value || parseFloat(amountInput.value) <= 0) {
+                  if (!amountInput || !amountInput.value || Money.toSatang(amountInput.value) <= 0) {
                       alert('กรุณากรอกจำนวนเงินของแหล่งเงินที่เลือกให้ถูกต้อง');
                       valid = false;
                   }

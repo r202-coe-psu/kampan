@@ -850,23 +850,17 @@
           var inputs = document.querySelectorAll('input[data-usage-item-id="' + itemId + '"]');
           var total = 0;
           inputs.forEach(function(input) {
-              var v = parseFloat(input.value);
-              if (!isNaN(v)) {
-                  total += v;
-              }
+              total += Money.toSatang(input.value);
           });
 
           var amountInput = document.getElementById('payment-amount-' + itemId);
           if (amountInput) {
-              amountInput.value = total.toFixed(2);
+              amountInput.value = Money.format(total);
           }
 
           var totalText = document.getElementById('usage-total-text-' + itemId);
           if (totalText) {
-              totalText.textContent = '฿' + total.toLocaleString('th-TH', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-              });
+              totalText.textContent = '฿' + Money.formatDisplay(total);
           }
       }
 
