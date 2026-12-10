@@ -468,12 +468,11 @@ def billing_modal(requisition_timeline_id):
                 "id": str(reservation.id),
                 "mas_code": reservation.mas.mas_code if reservation.mas else "-",
                 "mas_name": reservation.mas.description if reservation.mas else "-",
-                "reserved_amount": float(reservation.amount or 0),
-                "used_amount": float(
+                "reserved_amount": to_money(reservation.amount),
+                "used_amount": to_money(
                     (requisition_timeline.fund_usage_amounts or {}).get(
                         str(reservation.id), 0
                     )
-                    or 0
                 ),
             }
         )
@@ -564,8 +563,9 @@ def billing_modal(requisition_timeline_id):
         # Generate JSON payloads for JavaScript to avoid Jinja/formatter issues
         reservation_limits_dict = {}
         for reservation in reservations:
-            reservation_limits_dict[str(reservation.id)] = float(
-                reservation.amount or 0
+            # ส่งเป็นข้อความทศนิยม 2 ตำแหน่ง ไม่ใช้ float เพื่อไม่ให้เงินคลาดเคลื่อน
+            reservation_limits_dict[str(reservation.id)] = str(
+                to_money(reservation.amount)
             )
         reservation_limits_json = json.dumps(reservation_limits_dict)
 
