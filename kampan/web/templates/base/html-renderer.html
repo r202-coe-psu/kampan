@@ -377,7 +377,7 @@ file_input -->
   calendar_id='calendar',
   readonly=False, field_id='', compact=False, hide_label=False, aria_label="", required=False,
   clearable=False, placeholder_text="", fixed_popover=False, show_errors=True, auto_init=True,
-  input_class="", buddhist=False, value=None) %}
+  input_class="", buddhist=False, value=None, error_class="text-sm") %}
   {# buddhist=True: แสดงปี พ.ศ. (ป้ายใต้ปุ่มและหัวปฏิทิน) ส่วนค่าที่ส่งกลับยังเป็น ISO ค.ศ. · value: ใช้แทน field.data #}
   {% set fid = field_id if field_id else field.id %}
   {% set current = value if value else field.data %}
@@ -441,7 +441,7 @@ file_input -->
       </div>
 
       {% if field.errors and show_errors %}
-        <p class="fieldset-label text-error text-sm mt-1">
+        <p class="fieldset-label text-error {{ error_class }} mt-1">
           {% for error in field.errors %}
             {% if 'This field is required' in error %}
               กรุณากรอกข้อมูล

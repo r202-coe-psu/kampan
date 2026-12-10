@@ -81,8 +81,8 @@
 
 {# วันที่ในฟอร์ม MA: date_field (Cally) แสดงปี พ.ศ. ค่าที่ส่งกลับเป็น ISO ค.ศ. ไม่ใช้ <input type="date"> #}
 {% macro date_picker(field, required=False, clearable=False) %}
-  {{ date_field(field, required=required, clearable=clearable, auto_init=False, show_errors=False, buddhist=True) }}
-  {{ field_errors(field) }}
+  {# error แสดงในตัว fieldset ของ date_field (show_errors) ถ้าวางนอก fieldset จะกลายเป็นช่อง grid เพิ่มแล้ว layout เลื่อน #}
+  {{ date_field(field, required=required, clearable=clearable, auto_init=False, show_errors=True, error_class="text-xs", buddhist=True) }}
 {% endmacro %}
 
 {% macro textarea_field(field, wrapper_class="") %}
@@ -196,8 +196,9 @@
 {% endmacro %}
 
 {% macro installment_row(f) %}
-  <div class="installment-row flex items-center gap-2">
-    <span class="installment-number font-semibold text-base-content/70 w-16 shrink-0 text-right text-sm"></span>
+  {# items-start: error ใต้ช่องขยายความสูงเฉพาะช่องนั้น ปุ่ม/เลขงวดไม่ลอยขึ้น (ความสูงช่อง input-sm = h-8) #}
+  <div class="installment-row flex items-start gap-2">
+    <span class="installment-number font-semibold text-base-content/70 w-16 shrink-0 text-right text-sm h-8 flex items-center justify-end"></span>
     <div class="flex-1 min-w-0 max-w-56">
       {{ f.installment_id() }}
       {{ date_field(f.due_date, compact=True, hide_label=True, aria_label="วันที่", placeholder_text="เลือกวันที่", fixed_popover=True, show_errors=False, auto_init=False, input_class="installment-due", buddhist=True) }}

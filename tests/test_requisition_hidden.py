@@ -315,7 +315,7 @@ def test_select_system_card_goes_to_ma_list_when_flag_off(world, client_for, set
 
     # ปุ่ม MA ต้องเปิดรายการแบบไม่กรอง (usage_status/renewal_status ว่าง) ไม่ใช่ตัวกรองตั้งต้น
     assert f'href="/procurement/products?{_q(world)}&amp;usage_status=&amp;renewal_status="' in html
-    assert "ระบบจัดการสัญญา (MA)" in html
+    assert "ระบบจัดการ MA" in html
     assert "ระบบขอซื้อขอจ้าง" not in html
     assert "/procurement/requisitions/renewal_requested" not in html
 
@@ -327,7 +327,7 @@ def test_select_system_card_unchanged_when_flag_on(world, client_for, set_flag):
 
     assert f'href="/procurement/requisitions/renewal_requested?{_q(world)}"' in html
     assert "ระบบขอซื้อขอจ้าง" in html
-    assert "ระบบจัดการสัญญา (MA)" not in html
+    assert "ระบบจัดการ MA" not in html
 
 
 @pytest.mark.parametrize(

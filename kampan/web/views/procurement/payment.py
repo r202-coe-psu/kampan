@@ -16,6 +16,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from kampan import models
+from kampan.utils.form_errors import first_form_error
 from kampan.web import forms
 
 from . import ma_permissions
@@ -195,8 +196,7 @@ def pay_installment(procurement_id, item_id, installment_id):
 
     form = forms.procurement.InstallmentPaymentForm()
     if not form.validate_on_submit():
-        errors = [error for field_errors in form.errors.values() for error in field_errors]
-        flash(errors[0] if errors else "ข้อมูลการจ่ายไม่ถูกต้อง", "error")
+        flash(first_form_error(form, "ข้อมูลการจ่ายไม่ถูกต้อง"), "error")
         return redirect(redirect_url)
 
     payment_number = (form.payment_number.data or "").strip() or None
