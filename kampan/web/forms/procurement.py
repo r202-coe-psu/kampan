@@ -39,6 +39,8 @@ def money_field(label: str, required: bool = True) -> fields.DecimalField:
         label,
         places=2,
         rounding=None,
+        # step=0.01 ให้ browser บังคับสตางค์ 2 ตำแหน่งก่อนส่ง (server ตรวจซ้ำด้วย MoneyPlaces)
+        render_kw={"step": "0.01"},
         validators=[
             presence,
             validators.NumberRange(min=0, max=1e12, message=MONEY_RANGE_MESSAGE),

@@ -504,8 +504,7 @@
       itemRows.forEach(row => {
         const amountInput = row.querySelector('input[name$="-amount"]');
         if (amountInput) {
-          const amount = parseFloat(amountInput.value) || 0;
-          total += amount;
+          total += Money.toSatang(amountInput.value);
         }
       });
       return total;

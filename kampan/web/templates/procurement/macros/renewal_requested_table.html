@@ -911,32 +911,23 @@
             if (!checked) {
                 input.value = '';
             }
-            const totalElem = document.getElementById('allocated-sum-' + itemId);
-            if (totalElem) {
-                const required = parseFloat(totalElem.dataset.required || '0');
-            }
-            // recalc on toggle
-            const requiredTotal = parseFloat(document.getElementById('allocated-sum-' + itemId)?.dataset.required || '0');
-            // if dataset not set yet, pass NaN safe by reading from hidden arg on call
-            // we will always call recalc with explicit total from oninput
+            // recalc จะถูกเรียกพร้อมยอดที่ต้องจัดสรรจาก oninput เสมอ
         }
 
         function recalcAllocation(itemId, requiredTotal) {
             let sum = 0;
             document.querySelectorAll('input.fund-amount-' + itemId).forEach(inp => {
                 if (!inp.disabled && inp.value) {
-                    sum += parseFloat(inp.value) || 0;
+                    sum += Money.toSatang(inp.value);
                 }
             });
+            const requiredSatang = Money.toSatang(requiredTotal);
             const display = document.getElementById('allocated-sum-' + itemId);
             if (display) {
-                display.textContent = sum.toLocaleString(undefined, {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                });
+                display.textContent = Money.formatDisplay(sum);
                 display.dataset.required = requiredTotal;
-                if (requiredTotal > 0) {
-                    if (Math.abs(sum - requiredTotal) < 0.005) {
+                if (requiredSatang > 0) {
+                    if (sum === requiredSatang) {
                         display.classList.remove('text-error');
                         display.classList.add('text-success');
                     } else {
@@ -958,8 +949,8 @@
             for (const cb of checked) {
                 const masId = cb.getAttribute('data-mas-id');
                 const amtInput = document.querySelector('input.fund-amount-' + itemId + '[data-mas-id="' + masId + '"]');
-                const val = parseFloat(amtInput?.value || '0');
-                if (!amtInput || isNaN(val) || val <= 0) {
+                const val = Money.toSatang(amtInput?.value);
+                if (!amtInput || val <= 0) {
                     alert('กรุณากรอกจำนวนเงินสำหรับแหล่งเงินที่เลือกให้ถูกต้อง');
                     return false;
                 }
@@ -967,10 +958,10 @@
             // optional: enforce sum == requiredTotal (comment out ifไม่ต้องการบังคับ)
             let sum = 0;
             document.querySelectorAll('input.fund-amount-' + itemId).forEach(inp => {
-                if (!inp.disabled && inp.value) sum += parseFloat(inp.value) || 0;
+                if (!inp.disabled && inp.value) sum += Money.toSatang(inp.value);
             });
-            if (requiredTotal > 0 && Math.abs(sum - requiredTotal) > 0.005) {
-                if (!confirm('ยอดที่จัดสรร (฿' + sum.toLocaleString() + ') ไม่เท่ากับยอดต้องจัดสรร (' + requiredTotal.toLocaleString() + '). ต้องการดำเนินการต่อหรือไม่?')) {
+            if (Money.toSatang(requiredTotal) > 0 && sum !== Money.toSatang(requiredTotal)) {
+                if (!confirm('ยอดที่จัดสรร (฿' + Money.formatDisplay(sum) + ') ไม่เท่ากับยอดต้องจัดสรร (' + requiredTotal.toLocaleString() + '). ต้องการดำเนินการต่อหรือไม่?')) {
                     return false;
                 }
             }
