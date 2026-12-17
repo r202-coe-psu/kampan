@@ -7,9 +7,12 @@
 <p class="tl-pick-hint" data-role="picker-hint"><i class="ph ph-info" aria-hidden="true"></i> {{ picker_error }}</p>
 {% else %}
 {% set pick = timeline.picker %}
-<p class="tl-pick-window" data-role="picker-window">
+{% set requested_group = timeline.groups | selectattr('is_requested') | first %}
+<p class="tl-pick-window" data-role="picker-window"
+   {% if requested_group %}data-requested-kind="{{ requested_group.key }}" data-requested-label="{{ requested_group.label }}"{% endif %}>
   <span class="tl-pick-window-chip" aria-hidden="true"></span>
   ช่วงเวลาคำขอ ({{ pick.window_start | format_thai_datetime_short_month }} – {{ pick.window_end | format_thai_datetime_short_month }})
+  {% if requested_group %}<span class="badge badge-sm badge-primary badge-soft" data-role="picker-requested-kind">ขอ{{ requested_group.label }}</span>{% endif %}
   <span class="text-base-content/60">· ตารางแสดงก่อน-หลัง 2 วัน</span>
 </p>
 {% set id_prefix = 'pk' %}

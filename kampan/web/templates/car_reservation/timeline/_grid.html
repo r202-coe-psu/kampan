@@ -69,7 +69,7 @@
           {% endfor %}
           {% if pick %}
           <div class="tl-window" data-role="request-window" style="left: {{ pick.left_pct }}%; width: {{ pick.width_pct }}%"
-               title="ช่วงเวลาของคำขอ {{ pick.window_start | format_thai_datetime_short_month }} – {{ pick.window_end | format_thai_datetime_short_month }}"></div>
+               data-tip="ช่วงเวลาของคำขอ {{ pick.window_start | format_thai_datetime_short_month }} – {{ pick.window_end | format_thai_datetime_short_month }}"></div>
           {% endif %}
           {% if timeline.now_pct is not none %}
           <div class="tl-now" data-role="now-line" style="left: {{ timeline.now_pct }}%"></div>
@@ -84,7 +84,7 @@
           <button type="button" class="tl-group-toggle" aria-expanded="{{ 'false' if group.collapsed else 'true' }}"
                   {% if pick %}data-pk-toggle{% else %}data-tl-toggle{% endif %}="{{ group_key }}">
             <i class="ph ph-caret-down" aria-hidden="true"></i>
-            {{ group.label }}
+            <span data-role="group-label">{{ group.label }}</span>
             <span class="badge badge-sm badge-neutral badge-soft" data-role="group-count">{{ group.car_count }}</span>
             {% if pick and group.is_requested %}<span class="badge badge-sm badge-primary badge-soft" data-role="requested-kind">ประเภทที่ขอ</span>{% endif %}
           </button>

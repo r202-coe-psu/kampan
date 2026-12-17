@@ -37,7 +37,7 @@
     </button>
     {% if show_count %}<p class="text-sm" data-role="picker-count" {% if requested is none and not requested_input %}hidden{% endif %}></p>{% endif %}
   </div>
-  <div id="car-picker-panel" class="flex flex-col gap-2" data-role="picker-panel">
+  <div id="car-picker-panel" class="flex flex-col gap-3" data-role="picker-panel">
   <p class="text-sm text-base-content/70" data-role="picker-active">กดแถวรถที่ว่างในตารางเพื่อเลือก (กดแถวที่เลือกแล้วซ้ำเพื่อยกเลิก)</p>
   {# ค้นหารถในตารางตามเลขทะเบียน (กรองฝั่งเบราว์เซอร์ ไม่มี name จึงไม่ถูกส่งไปกับฟอร์ม) #}
   <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -52,6 +52,20 @@
     </label>
   </div>
   <div role="status" class="alert alert-warning alert-soft py-2 text-sm" data-role="picker-notice" hidden></div>
+  {# ยืนยันเมื่อกดเลือกรถที่ประเภทไม่ตรงกับที่ผู้ขอขอ (เตือน ไม่บังคับ) ข้อความเติมโดย _picker_scripts.html
+     ไม่มี modal-backdrop: ตอนซ้อนกับ modal อนุมัติ backdrop ไปอยู่แถวใหม่ของ grid ดันกล่องขึ้นบนและโชว์ปุ่ม "ปิด" (ปิดด้วยปุ่มยกเลิก/Esc) #}
+  <dialog class="modal" data-role="type-mismatch-modal">
+    <div class="modal-box max-w-sm">
+      <h3 class="flex items-center gap-2 text-lg font-bold">
+        <i class="ph ph-warning text-warning" aria-hidden="true"></i> รถไม่ตรงประเภทที่ขอ
+      </h3>
+      <p class="py-3" data-role="type-mismatch-text"></p>
+      <div class="modal-action">
+        <button type="button" class="btn btn-ghost" data-role="type-mismatch-cancel">ยกเลิก</button>
+        <button type="button" class="btn btn-warning" data-role="type-mismatch-confirm">เลือกคันนี้</button>
+      </div>
+    </div>
+  </dialog>
   {% if reload %}
   <div id="car-picker-params" data-role="picker-params" hidden>
     {% for name in ('start', 'end', 'kind', 'driver', 'selected', 'slot') %}
