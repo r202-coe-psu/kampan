@@ -141,10 +141,12 @@
           var toggle = head.querySelector('[data-pk-toggle]');
           if (toggle) toggle.setAttribute('aria-expanded', String(!isCollapsed));
           var matches = 0;
+          // ประเภทที่ผู้ขอขอไม่ถูกซ่อนแม้ไม่ว่าง: ให้เห็นว่ามีรถประเภทนี้แต่ติดงาน (ไม่ใช่ดูเหมือนไม่มีในระบบ)
+          var keepBusy = head.dataset.requested === '1';
           body.querySelectorAll('[data-role="car-row"]').forEach(function (row) {
             if (row.dataset.group !== key) return;
             var match = (!query || normalize(row.dataset.plate).indexOf(query) >= 0)
-              && !(hideBusy && row.dataset.selectable === '0');
+              && !(hideBusy && !keepBusy && row.dataset.selectable === '0');
             if (match) matches++;
             row.hidden = query ? !match : (isCollapsed || !match);
           });
@@ -235,20 +237,65 @@
         syncParams(false);
       }
 
+      // ประเภทของรถคันนี้ไม่ตรงกับที่ผู้ขอขอ: คืน {kind, type} เป็นป้าย (รถไม่ระบุประเภทไม่นับว่าต่าง) ไม่งั้น null
+      function typeMismatch(row) {
+        var windowEl = root.querySelector('[data-role="picker-window"]');
+        var kind = windowEl && windowEl.dataset.requestedKind;
+        var type = row.dataset.vehicleType || '';
+        if (!kind || !type || type === kind) return null;
+        var label = root.querySelector('[data-role="group-head"][data-group="' + type + '"] [data-role="group-label"]');
+        return { kind: windowEl.dataset.requestedLabel, type: label ? label.textContent.trim() : type };
+      }
+
+      var mismatchModal = root.querySelector('[data-role="type-mismatch-modal"]');
+      var pendingRow = null;
+      if (mismatchModal) {
+        // ย้ายออกไปไว้ใต้ <body>: ถ้าซ้อนอยู่ใน modal อนุมัติ จะได้ layout ของ modal แม่ (ไม่กึ่งกลางจอ และปุ่ม backdrop โผล่)
+        // showModal ยังขึ้นเหนือ modal แม่เพราะอยู่ใน top layer ทีหลัง
+        document.body.appendChild(mismatchModal);
+        mismatchModal.querySelector('[data-role="type-mismatch-confirm"]').addEventListener('click', function () {
+          var row = pendingRow;
+          pendingRow = null;
+          mismatchModal.close();
+          if (row) choose(row);
+        });
+        mismatchModal.querySelector('[data-role="type-mismatch-cancel"]').addEventListener('click', function () { mismatchModal.close(); });
+        mismatchModal.addEventListener('close', function () { pendingRow = null; });
+        // คลิกนอกกล่อง (ตัว dialog เอง) = ยกเลิก แทน modal-backdrop
+        mismatchModal.addEventListener('click', function (event) { if (event.target === mismatchModal) mismatchModal.close(); });
+      }
+
+      function choose(row) {
+        if (!setValue(slots[active], row.dataset.carId)) return;
+        activate(nextEmpty(active));
+        setNotice('');
+        render();
+      }
+
       function pick(row) {
-        if (!row || row.dataset.selectable !== '1') return;
+        if (!row) return;
+        if (row.dataset.selectable !== '1') {
+          setNotice('รถ ' + (row.dataset.plate || '') + ' ไม่ว่างในช่วงเวลาของคำขอ เลือกไม่ได้ กรุณาเลือกคันอื่น');
+          return;
+        }
         var id = row.dataset.carId;
         var owner = indexOfCar(id);
         if (owner === active) {
           setValue(slots[active], '');
-        } else if (owner >= 0) {
-          return; // เลือกในช่องอื่นแล้ว: ล้างที่ช่องนั้นก่อน
-        } else {
-          if (!setValue(slots[active], id)) return;
-          activate(nextEmpty(active));
+          setNotice('');
+          render();
+          return;
         }
-        setNotice('');
-        render();
+        if (owner >= 0) return; // เลือกในช่องอื่นแล้ว: ล้างที่ช่องนั้นก่อน
+        var mismatch = typeMismatch(row);
+        if (mismatch && mismatchModal) {
+          pendingRow = row;
+          mismatchModal.querySelector('[data-role="type-mismatch-text"]').textContent =
+            'ผู้ขอขอ' + mismatch.kind + ' แต่ ' + (row.dataset.plate || '') + ' เป็น' + mismatch.type + ' ต้องการเลือกคันนี้หรือไม่?';
+          mismatchModal.showModal();
+          return;
+        }
+        choose(row);
       }
 
       // หลังโหลดตารางใหม่: ใส่การเลือกกลับ รถที่กลายเป็นไม่ว่างถูกล้างพร้อมแจ้ง
@@ -357,5 +404,35 @@
     }
     initAll();
     document.addEventListener('DOMContentLoaded', initAll);
+
+    // tooltip ช่วงเวลาคำขอในตัวตาราง: แถบช่วงคำขออยู่ใต้แถวรถ (ชี้ไม่ถึง) จึงเทียบตำแหน่งเมาส์กับกรอบแถบเอง
+    // ไม่ขึ้นทับแท่งงาน (มี tooltip ของตัวเอง) และไม่รับคลิก การเลือกแถวรถจึงเหมือนเดิม
+    var tip = null;
+    document.addEventListener('mousemove', function (event) {
+      var body = event.target.closest && event.target.closest('.tl-pick .tl-body');
+      var band = body && body.querySelector('[data-role="request-window"]');
+      var rect = band && band.getBoundingClientRect();
+      var inside = rect && !event.target.closest('.tl-tip, .tl-car')
+        && event.clientX >= rect.left - 3 && event.clientX <= rect.right + 3
+        && event.clientY >= rect.top && event.clientY <= rect.bottom;
+      if (!inside) { if (tip) tip.hidden = true; return; }
+      // วางใน .tl-body (ไม่ใช่ document.body) เพราะตารางอยู่ใน <dialog> ที่อยู่ top layer บังของนอก dialog
+      if (!tip || tip.parentNode !== body) {
+        if (tip) tip.remove();
+        tip = document.createElement('div');
+        tip.className = 'tl-window-tip';
+        tip.setAttribute('role', 'tooltip');
+        body.appendChild(tip);
+      }
+      var box = body.getBoundingClientRect();
+      tip.textContent = band.dataset.tip;
+      tip.hidden = false;
+      // ชิดขอบขวาของกล่องตาราง: ย้ายไปฝั่งซ้ายของเมาส์ ไม่ให้โดนขอบตารางตัด
+      var view = (body.closest('.tl-scroll') || body).getBoundingClientRect();
+      var x = event.clientX + 12;
+      if (x + tip.offsetWidth > view.right - 4) x = Math.max(view.left + 4, event.clientX - 12 - tip.offsetWidth);
+      tip.style.left = (x - box.left) + 'px';
+      tip.style.top = (event.clientY - box.top + 14) + 'px';
+    });
   })();
 </script>

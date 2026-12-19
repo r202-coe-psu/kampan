@@ -70,7 +70,7 @@
     box-shadow: 0 1px 2px color-mix(in oklab, var(--color-base-content) 15%, transparent);
   }
   #calendar .fc-dayGridMonth-button,
-  #calendar .fc-timeGridWeek-button,
+  #calendar .fc-dayRowsWeek-button,
   #calendar .fc-timeGridDay-button,
   #calendar .fc-listMonth-button {
     padding: .3rem .9rem;
@@ -198,6 +198,38 @@
   #calendar .fc-list-event-dot { border-color: var(--tone, var(--color-base-content)); }
   #calendar .fc-list-event:hover td { background: var(--color-base-200); }
 
+  /* มุมมองสัปดาห์แบบวันเป็นแถว (renderDayRows): คอลัมน์ซ้ายคือวัน แกนนอนคือ 00:00-24:00 */
+  #calendar .fc-dayrows-view { overflow-y: auto; }
+  #calendar .dr { --dr-day: 6rem; --dr-lane: 1.75rem; min-width: 48rem; }
+  #calendar .dr-row { display: grid; grid-template-columns: var(--dr-day) 1fr; border-bottom: 1px solid var(--color-base-300); }
+  #calendar .dr-head { position: sticky; top: 0; z-index: 3; background: var(--color-base-100); }
+  #calendar .dr-hours { display: grid; grid-template-columns: repeat(12, 1fr); }
+  #calendar .dr-hours span { padding: .35rem .25rem; font-size: .7rem; border-left: 1px solid var(--color-base-300); color: color-mix(in oklab, var(--color-base-content) 60%, transparent); }
+  #calendar .dr-day {
+    display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; text-align: left;
+    border-right: 1px solid var(--color-base-300); cursor: pointer;
+  }
+  #calendar button.dr-day:hover .dr-num { background: color-mix(in oklab, var(--color-primary) 10%, transparent); }
+  #calendar .dr-weekday { font-size: .75rem; min-width: 3.25rem; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
+  #calendar .dr-num { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 9999px; font-size: 1.05rem; }
+  #calendar .dr-row.is-today .dr-weekday { color: var(--color-primary); font-weight: 600; }
+  #calendar .dr-row.is-today .dr-num { background: color-mix(in oklab, var(--color-primary) 14%, transparent); color: var(--color-primary); font-weight: 600; }
+  #calendar .dr-track {
+    position: relative;
+    min-height: calc(var(--lanes) * var(--dr-lane) + .75rem);
+    background-image: linear-gradient(to right, var(--color-base-300) 1px, transparent 1px);
+    background-size: calc(100% / 12) 100%;
+  }
+  #calendar .dr-row.is-weekend .dr-track { background-color: color-mix(in oklab, var(--color-base-content) 3%, transparent); }
+  #calendar .dr-bar {
+    position: absolute; top: calc(.375rem + var(--lane) * var(--dr-lane)); height: calc(var(--dr-lane) - .3rem);
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; line-height: 1.5; font-weight: 500;
+    box-shadow: 0 0 0 1px var(--color-base-100);
+  }
+  #calendar .dr-bar.is-cont-left { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  #calendar .dr-bar.is-cont-right { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  #calendar .dr-now { position: absolute; top: 0; bottom: 0; border-left: 2px solid var(--color-error); z-index: 2; pointer-events: none; }
+
   /* จอแคบ (มือถือแนวนอน/แนวตั้ง): ตัวอักษรในปฏิทินเล็กลง ให้คอลัมน์ที่แคบยังอ่านรายการได้ */
   @media (max-width: 1023px) {
     #calendar .fc-toolbar-title { font-size: 1.125rem; }
@@ -242,7 +274,100 @@
           + `<span class="day-header-number">${arg.date.getDate()}</span>`,
       };
     }
+    async function openModal(id) {
+      try {
+        const response = await fetch(modalUrl.replace('RESERVATION_ID', id));
+        if (!response.ok) throw new Error('Network response was not ok');
+        document.getElementById('modal_container').innerHTML = await response.text();
+      } catch (error) {
+        console.error('Error loading modal:', error);
+      }
+    }
+
+    // มุมมองสัปดาห์แบบ "วันเป็นแถว เวลาเป็นแกนนอน" (FullCalendar ตัวฟรีไม่มี จึงวาดเอง)
+    // คำขอเป็นแถบแนวนอนในแถวของแต่ละวันที่มันครอบ ชนกันแยกเป็นหลายเลน กดแถบเปิดรายละเอียด กดชื่อวันเปิดมุมมองรายวัน
+    const ROW_HOURS = 24;
+    function wallDate(marker) {
+      // marker ของ FullCalendar เก็บเวลาท้องถิ่นไว้ในฟิลด์ UTC
+      return new Date(marker.getUTCFullYear(), marker.getUTCMonth(), marker.getUTCDate());
+    }
+    function renderDayRows(props) {
+      const root = document.createElement('div');
+      root.className = 'dr';
+      const first = wallDate(props.dateProfile.activeRange.start);
+      const now = new Date();
+      const head = document.createElement('div');
+      head.className = 'dr-row dr-head';
+      head.innerHTML = '<div class="dr-day"></div><div class="dr-hours">'
+        + Array.from({ length: ROW_HOURS / 2 }, (_, i) => `<span>${String(i * 2).padStart(2, '0')}:00</span>`).join('')
+        + '</div>';
+      root.appendChild(head);
+      const events = typeof calendar === 'undefined' ? [] : calendar.getEvents();
+      for (let d = 0; d < 7; d++) {
+        const dayStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() + d);
+        const dayEnd = new Date(first.getFullYear(), first.getMonth(), first.getDate() + d + 1);
+        const span = dayEnd - dayStart;
+        const items = events
+          .filter((e) => e.start && e.start < dayEnd && (e.end || e.start) > dayStart)
+          .sort((a, b) => a.start - b.start);
+        const laneEnds = [];
+        const row = document.createElement('div');
+        const isToday = now >= dayStart && now < dayEnd;
+        row.className = 'dr-row' + (isToday ? ' is-today' : '') + ([0, 6].includes(dayStart.getDay()) ? ' is-weekend' : '');
+        const label = document.createElement('button');
+        label.type = 'button';
+        label.className = 'dr-day';
+        label.title = 'เปิดมุมมองรายวัน';
+        label.innerHTML = `<span class="dr-weekday">${dayStart.toLocaleDateString('th-TH', { weekday: 'long' }).replace(/^วัน/, '')}</span>`
+          + `<span class="dr-num">${dayStart.getDate()}</span>`;
+        label.addEventListener('click', () => calendar.changeView('timeGridDay', dayStart));
+        row.appendChild(label);
+        const track = document.createElement('div');
+        track.className = 'dr-track';
+        items.forEach((e) => {
+          const s = Math.max(e.start, dayStart);
+          const f = Math.min(e.end || e.start, dayEnd);
+          let lane = laneEnds.findIndex((end) => end <= s);
+          if (lane < 0) { lane = laneEnds.length; laneEnds.push(0); }
+          laneEnds[lane] = f;
+          const bar = document.createElement('button');
+          bar.type = 'button';
+          bar.className = 'fc-event dr-bar ' + e.classNames.join(' ')
+            + (e.start < dayStart ? ' is-cont-left' : '') + ((e.end || e.start) > dayEnd ? ' is-cont-right' : '');
+          bar.style.left = ((s - dayStart) / span * 100) + '%';
+          bar.style.width = `max(${(f - s) / span * 100}%, 1.5rem)`;
+          bar.style.setProperty('--lane', lane);
+          bar.title = e.title;
+          bar.textContent = e.title;
+          bar.addEventListener('click', () => openModal(e.id));
+          track.appendChild(bar);
+        });
+        track.style.setProperty('--lanes', Math.max(laneEnds.length, 1));
+        if (isToday) {
+          const line = document.createElement('div');
+          line.className = 'dr-now';
+          line.style.left = ((now - dayStart) / span * 100) + '%';
+          track.appendChild(line);
+        }
+        row.appendChild(track);
+        root.appendChild(row);
+      }
+      return { domNodes: [root] };
+    }
+    const dayRowsPlugin = FullCalendar.createPlugin({
+      name: 'dayRows',
+      views: {
+        dayRowsWeek: { buttonText: 'สัปดาห์' },
+        dayRowsWeek: {
+          classNames: ['fc-dayrows-view'],
+          duration: { weeks: 1 },
+          content: renderDayRows,
+        },
+      },
+    });
+
     const calendar = new FullCalendar.Calendar(calendarEl, {
+      plugins: [dayRowsPlugin],
       locale: 'th',
       initialView: 'dayGridMonth',
       // สูงพอดีหน้าจอ ตารางเวลาเลื่อนขึ้นลงอยู่ข้างในปฏิทินแทนการเลื่อนทั้งหน้า
@@ -267,7 +392,7 @@
       moreLinkHint: function (n) { return `ดูอีก ${n} รายการ`; },
       moreLinkText: function (n) { return `+ อีก ${n} รายการ`; },
       noEventsText: 'ไม่มีการจองรถในเดือนนี้',
-      headerToolbar: { left: 'today prev,next title', center: '', right: 'dayGridMonth,timeGridWeek,timeGridDay,listMonth' },
+      headerToolbar: { left: 'today prev,next title', center: '', right: 'dayGridMonth,dayRowsWeek,timeGridDay,listMonth' },
       // กดวันที่ (ตัวเลขวันหรือหัวคอลัมน์) เพื่อเปิดมุมมองรายวันของวันนั้น
       navLinks: true,
       navLinkDayClick: 'timeGridDay',
@@ -289,18 +414,9 @@
       slotLabelFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
       eventTimeFormat: { hour: '2-digit', minute: '2-digit', hour12: false },
       views: {
-        timeGridWeek: { dayHeaderContent: dayHeaderStacked },
         timeGridDay: { dayHeaderContent: dayHeaderStacked },
       },
-      eventClick: async function (info) {
-        try {
-          const response = await fetch(modalUrl.replace('RESERVATION_ID', info.event.id));
-          if (!response.ok) throw new Error('Network response was not ok');
-          document.getElementById('modal_container').innerHTML = await response.text();
-        } catch (error) {
-          console.error('Error loading modal:', error);
-        }
-      },
+      eventClick: function (info) { openModal(info.event.id); },
     });
 
     calendar.render();

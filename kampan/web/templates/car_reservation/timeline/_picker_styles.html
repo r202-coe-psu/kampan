@@ -1,6 +1,9 @@
 {# CSS ของตัวเลือกรถในฟอร์มจัดรถ: ต่อจาก CSS ของตารางรถ (include ครั้งเดียวต่อหน้า แทน _styles.html) #}
 {% include "/car_reservation/timeline/_styles.html" %}
 <style>
+  /* --pk-soft: เส้นเน้นสี primary แบบจาง (primary เป็นน้ำเงินเข้ม เส้นทึบดูหนักเกิน) */
+  /* ที่ :root เพราะกรอบช่องจัดรถ (assignment-slot) อยู่นอก .tl-picker */
+  :root { --pk-soft: color-mix(in oklab, var(--color-primary) 40%, transparent); }
   .tl-picker { --pk-window: var(--color-primary); }
   .tl-picker.htmx-request [data-role="picker-body"] { opacity: .55; transition: opacity .15s; }
 
@@ -16,26 +19,36 @@
     border: 1px dashed var(--color-base-300); border-radius: var(--radius-box);
     background: var(--color-base-200); color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
   }
-  .tl-pick-window { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; font-size: .8rem; }
+  .tl-pick-window { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .625rem; font-size: .8rem; }
   /* legend ของแถบช่วงเวลาคำขอ: แถบสีทึบเล็ก ๆ (ไม่ใช่กล่องมีขอบ ซึ่งดูเหมือน checkbox ที่ต้องติ๊ก) */
   .tl-pick-window-chip { width: 1.4rem; height: .45rem; border-radius: 9999px; background: var(--pk-window); opacity: .55; }
 
   /* ตารางในฟอร์ม: คอลัมน์รถกว้างขึ้นให้พอใส่ป้ายไม่ว่าง/ผู้ขอ และเตี้ยกว่าหน้าตารางรถ */
-  .tl-pick { --tl-car-col: 15rem; --tl-lane: 1.75rem; }
+  .tl-pick { --tl-car-col: 15rem; --tl-lane: 2.25rem; }
   @media (max-width: 40rem) { .tl-pick { --tl-car-col: 9.5rem; } }
-  .tl-pick .tl-scroll { max-height: 55vh; }
-  .tl-pick .tl-row { min-height: calc(var(--tl-lanes) * var(--tl-lane) + .75rem); }
-  .tl-pick .tl-tip { top: calc(.375rem + var(--lane, 0) * var(--tl-lane) + .15rem); height: calc(var(--tl-lane) - .3rem); }
+  /* ไม่มี scroll แนวตั้งซ้อนในตาราง: ให้ตารางยาวเต็มแล้วเลื่อนทั้งโมดอลแทน (แนวนอนยัง scroll ได้) */
+  .tl-pick .tl-scroll { max-height: none; overflow-y: visible; }
+  .tl-pick .tl-row { min-height: calc(var(--tl-lanes) * var(--tl-lane) + 1.25rem); }
+  .tl-pick .tl-car { padding-top: .625rem; padding-bottom: .625rem; }
+  .tl-pick .tl-tip { top: calc(.625rem + var(--lane, 0) * var(--tl-lane) + .2rem); height: calc(var(--tl-lane) - .4rem); }
+  .tl-pick .tl-group-toggle { padding-top: .6rem; padding-bottom: .6rem; }
 
   /* แถบไฮไลต์ช่วงของคำขอ พาดทุกแถว (อยู่ในชั้นพื้นหลังเดียวกับเส้นแบ่งวัน) */
   .tl-window {
     position: absolute; top: 0; bottom: 0;
     background: color-mix(in oklab, var(--pk-window) 6%, transparent);
-    border-left: 2px solid var(--pk-window);
-    border-right: 2px solid var(--pk-window);
+    border-left: 1px solid var(--pk-soft);
+    border-right: 1px solid var(--pk-soft);
     min-width: 2px;
   }
 
+  /* tooltip ช่วงเวลาคำขอ: ลอยตามเมาส์เมื่อชี้ในแถบช่วงคำขอของตัวตาราง (_picker_scripts.html) ไม่รับคลิก */
+  .tl-window-tip {
+    position: absolute; z-index: 8; pointer-events: none; white-space: nowrap;
+    padding: .25rem .5rem; font-size: .75rem; border-radius: var(--radius-field);
+    background: var(--color-neutral); color: var(--color-neutral-content);
+  }
+  .tl-window-tip[hidden] { display: none; }
   .tl-car-pick { display: flex; flex-direction: column; align-items: flex-start; gap: .15rem; margin-top: .15rem; font-size: .68rem; line-height: 1.25; white-space: normal; }
   .tl-car-pick:empty { display: none; }
   .tl-car-clash { overflow-wrap: anywhere; color: color-mix(in oklab, var(--color-base-content) 75%, transparent); }
@@ -72,7 +85,7 @@
     background: color-mix(in oklab, var(--color-success) 10%, var(--color-base-100));
     border-color: color-mix(in oklab, var(--color-success) 55%, transparent);
   }
-  .tl-slot[data-active="1"] .tl-slot-pick, .tl-slot-sum[data-active="1"] .tl-slot-pick { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+  .tl-slot[data-active="1"] .tl-slot-pick, .tl-slot-sum[data-active="1"] .tl-slot-pick { border-color: var(--pk-soft); box-shadow: 0 0 0 1px var(--pk-soft); }
   .tl-slot-sum[hidden] { display: none; }
 
   /* แถบสลับคันที่กำลังเลือก (toggle) ของโมดอลอนุมัติ: คันที่ใช้งานอยู่เด่น คันที่เลือกรถแล้วแสดงทะเบียนสีเขียว */
@@ -87,11 +100,11 @@
   .tl-slot[data-filled="1"] .tl-slot-tab-plate { font-weight: 700; color: color-mix(in oklab, var(--color-success) 70%, black); }
   .tl-slot[data-filled="1"] .tl-slot-tab-plate::before { content: "\2713\00a0"; }
   .tl-slot[data-active="1"] .tl-slot-tab {
-    border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary);
+    border-color: var(--pk-soft); box-shadow: 0 0 0 1px var(--pk-soft);
     background: color-mix(in oklab, var(--color-primary) 8%, var(--color-base-100));
   }
   .tl-driver-load { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: .75rem; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
   .tl-driver-load[hidden] { display: none; }
-  [data-role="assignment-slot"].is-picking { border-color: var(--color-primary); box-shadow: 0 0 0 1px var(--color-primary); }
+  [data-role="assignment-slot"].is-picking { border-color: var(--pk-soft); box-shadow: 0 0 0 1px var(--pk-soft); }
   .pk-select-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 0; }
 </style>
