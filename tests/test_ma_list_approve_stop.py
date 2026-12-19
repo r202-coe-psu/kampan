@@ -8,7 +8,7 @@ from test_ma_structure import _q, client_for, existing_ma, world  # noqa: F401
 
 def _stop(client, existing_ma, world):
     return client.post(
-        f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop"}
+        f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop", "stop_reason": "[TEST] เหตุผล"}
     )
 
 

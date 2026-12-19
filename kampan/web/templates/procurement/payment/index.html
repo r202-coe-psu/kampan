@@ -72,6 +72,13 @@
     </div>
   {% endif %}
 
+  {% if procurement.status == "disactive" and procurement.stop_reason %}
+    <div role="alert" class="alert alert-soft alert-error text-base-content shadow-xs rounded-xl" id="stop-reason-notice">
+      <i class="ph ph-prohibit text-xl"></i>
+      <span><span class="font-semibold">เหตุผลที่ไม่ต่ออายุ:</span> <span class="whitespace-pre-line break-words">{{ procurement.stop_reason }}</span></span>
+    </div>
+  {% endif %}
+
   {% if renewed_to_ma %}
     <div role="alert" class="alert alert-soft alert-info text-base-content shadow-xs rounded-xl">
       <i class="ph ph-arrow-circle-right text-xl"></i>

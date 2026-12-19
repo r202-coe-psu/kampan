@@ -175,6 +175,8 @@ LEGACY_REVIEW_STATUSES = ("active", "pending")
 REVIEW_STATUSES = ("review",) + LEGACY_REVIEW_STATUSES
 
 # สิ่งที่ผู้รับผิดชอบขอ (field ``renewal_request``)
+STOP_REASON_MAX_LENGTH = 500
+
 RENEWAL_REQUEST_CHOICES = [
     ("renew", "ขอต่ออายุ"),
     ("stop", "ขอไม่ต่ออายุ"),
@@ -646,6 +648,8 @@ class Procurement(me.Document):
     status = me.StringField(choices=RENEWAL_STATUS_CHOICES, default="review")
     # ผู้รับผิดชอบขออะไรไว้ตอน status = renewal-requested (renew / stop)
     renewal_request = me.StringField(choices=RENEWAL_REQUEST_CHOICES)
+    # เหตุผลที่ไม่ต่ออายุ (ผู้รับผิดชอบกรอกตอนกด "ไม่ต่ออายุ") · ล้างเมื่อเปลี่ยนเป็นขอต่ออายุ · MA เก่าที่ไม่ต่ออายุก่อนมี field นี้จะว่าง
+    stop_reason = me.StringField(max_length=STOP_REASON_MAX_LENGTH)
     # สถานะการใช้งาน: คำนวณตอนบันทึกและ controller อัปเดตรายวัน (ค่าที่เก็บอาจค้างถ้า controller ไม่รัน)
     usage_status = me.StringField(choices=USAGE_STATUS_CHOICES)
 
