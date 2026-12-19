@@ -688,12 +688,12 @@ def test_responsible_stop_takes_effect_immediately_and_only_for_the_responsible(
 
     # คนที่ไม่ได้เป็นผู้รับผิดชอบ (แม้เป็น admin) กดไม่ได้
     for user in (world.admin_a, org_a_members.head, org_a_members.manager):
-        client_for(user).post(url, data={"request": "stop"})
+        client_for(user).post(url, data={"request": "stop", "stop_reason": "[TEST] เหตุผล"})
         procurement_a.reload()
         assert procurement_a.status == "pending"
 
     # ผู้รับผิดชอบกดแล้วเป็นไม่ต่ออายุทันที ไม่ต้องให้ admin ยืนยัน
-    client_for(org_a_members.staff).post(url, data={"request": "stop"})
+    client_for(org_a_members.staff).post(url, data={"request": "stop", "stop_reason": "[TEST] เหตุผล"})
     procurement_a.reload()
     assert procurement_a.status == "disactive"
 

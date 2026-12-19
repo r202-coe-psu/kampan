@@ -501,6 +501,10 @@
           <span><span class="font-semibold block"><i class="ph ph-x"></i> ไม่ต่ออายุ</span><span class="text-sm text-base-content/60">มีผลทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน (แก้ไข MA ไม่ได้ระหว่างนี้)</span></span>
         </label>
       </div>
+      <fieldset class="fieldset mb-4 hidden" id="renewal_stop_reason_box">
+        <legend class="fieldset-legend">เหตุผลที่ไม่ต่ออายุ <span class="text-error">*</span></legend>
+        <textarea name="stop_reason" id="renewal_stop_reason" rows="3" maxlength="500" class="textarea textarea-bordered w-full" placeholder="ระบุเหตุผลที่ไม่ต่ออายุ MA นี้" disabled></textarea>
+      </fieldset>
       <div role="alert" class="alert alert-info alert-soft mb-4"><i class="ph ph-info"></i><span class="text-sm">เปลี่ยนระหว่างต่ออายุกับไม่ต่ออายุได้จนกว่า MA จะหมดอายุ</span></div>
       <div class="modal-action">
         <button type="button" class="btn btn-outline" onclick="document.getElementById('renewal_request_modal').close()">ยกเลิก</button>
@@ -518,13 +522,26 @@
     document.getElementById('renewal_request_form').action = button.dataset.requestUrl;
     document.getElementById('renewal_request_current').textContent = current ? 'สถานะปัจจุบัน: ' + RENEWAL_LABEL[current] + ' · เลือกใหม่แล้วกดยืนยัน' : 'เลือกแล้วกดยืนยัน';
     var submit = document.getElementById('renewal_request_submit');
-    submit.disabled = true;
+    var reasonBox = document.getElementById('renewal_stop_reason_box');
+    var reason = document.getElementById('renewal_stop_reason');
+    reason.value = '';
+    // ช่องเหตุผลขึ้นเมื่อเลือก "ไม่ต่ออายุ" เท่านั้น และต้องกรอกก่อนกดยืนยัน
+    function syncRenewalForm() {
+      var chosen = document.querySelector('[data-renewal-choice]:checked');
+      var isStop = !!chosen && chosen.value === 'stop';
+      reasonBox.classList.toggle('hidden', !isStop);
+      reason.disabled = !isStop;
+      reason.required = isStop;
+      submit.disabled = !chosen || (isStop && !reason.value.trim());
+    }
+    reason.oninput = syncRenewalForm;
     document.querySelectorAll('[data-renewal-choice]').forEach(function (radio) {
       radio.checked = false;
       radio.disabled = radio.value === current;
       radio.closest('label').classList.toggle('opacity-50', radio.disabled);
-      radio.onchange = function () { submit.disabled = false; };
+      radio.onchange = syncRenewalForm;
     });
+    syncRenewalForm();
     document.getElementById('renewal_request_modal').showModal();
   }
 </script>
