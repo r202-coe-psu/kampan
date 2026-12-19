@@ -12,6 +12,7 @@ from kampan.models.procurement import (
     RESPONSIBLE_REQUIRED_MESSAGE,
     MAX_SUB_ITEMS_MESSAGE,
     MAX_SUB_ITEMS_PER_ITEM,
+    STOP_REASON_MAX_LENGTH,
     check_item_sum,
 )
 from kampan.utils.date_utils import format_thai_date_input, parse_thai_date
@@ -21,6 +22,8 @@ from .money_validators import MoneyPlaces
 MONEY_RANGE_MESSAGE = "จำนวนเงินต้องอยู่ระหว่าง 0 ถึง 1,000,000,000,000"
 REQUIRED_MESSAGE = "กรุณากรอกข้อมูล"
 MONEY_INVALID_MESSAGE = "จำนวนเงินไม่ถูกต้อง"
+STOP_REASON_REQUIRED_MESSAGE = "กรุณากรอกเหตุผลที่ไม่ต่ออายุ"
+STOP_REASON_TOO_LONG_MESSAGE = f"เหตุผลต้องไม่เกิน {STOP_REASON_MAX_LENGTH} ตัวอักษร"
 
 
 class MoneyDecimalField(fields.DecimalField):
@@ -411,6 +414,18 @@ class ProcurementHeaderForm(FlaskForm):
 
 class ConfirmActionForm(FlaskForm):
     """ปุ่มยืนยันที่ไม่มีช่องกรอก (ยกเลิกบันทึกจ่าย, ไม่ต่ออายุ): บังคับ POST + CSRF ผ่าน validate_on_submit"""
+
+
+class RenewalRequestForm(FlaskForm):
+    """ผู้รับผิดชอบเลือก ขอต่ออายุ / ไม่ต่ออายุ · ไม่ต่ออายุต้องกรอกเหตุผล (ตรวจใน validate_stop_reason)"""
+
+    request = fields.StringField(validators=[validators.AnyOf(["renew", "stop"])])
+    stop_reason = fields.TextAreaField(validators=[validators.Length(max=STOP_REASON_MAX_LENGTH, message=STOP_REASON_TOO_LONG_MESSAGE)])
+
+    def validate_stop_reason(self, field):
+        field.data = (field.data or "").strip()
+        if self.request.data == "stop" and not field.data:
+            raise ValidationError(STOP_REASON_REQUIRED_MESSAGE)
 
 
 PAYMENT_NUMBER_REQUIRED_MESSAGE = "กรุณากรอกเลขที่ ม.อ.เบิกจ่ายของงวดนี้ก่อนบันทึกจ่าย"

@@ -392,7 +392,7 @@ def test_non_renewal_workflow_responsible_decides_directly(world, client_for, ex
 
     # 2. กดไม่ต่ออายุ: สถานะเป็น disactive ทันที
     response = responsible.post(
-        f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop"}
+        f"/procurement/requisitions/{existing_ma.id}/renewal-request?{_q(world.org)}", data={"request": "stop", "stop_reason": "[TEST] เหตุผล"}
     )
     assert response.status_code == 302
     existing_ma.reload()

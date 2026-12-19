@@ -82,18 +82,21 @@ INVALID_REQUEST_MESSAGE = "คำขอไม่ถูกต้องหรื�
 RENEWAL_REQUEST_LABELS = {"renew": "ขอต่ออายุ", "stop": "ไม่ต่ออายุ"}
 
 
-def claim_for_renewal_request(procurement, organization, request_value: str, allow_switch: bool = True) -> bool:
+def claim_for_renewal_request(
+    procurement, organization, request_value: str, allow_switch: bool = True, stop_reason: str | None = None
+) -> bool:
     """เปลี่ยนสถานะตามที่ผู้รับผิดชอบเลือก แบบ atomic · คืน False ถ้าสถานะเปลี่ยนไปแล้ว (เช่นกดซ้ำ)
     - ``renew`` (ขอต่ออายุ): review / disactive → renewal-requested รอ admin อนุมัติ (ผู้รับผิดชอบเปลี่ยนคำขอระหว่างรอไม่ได้เพราะมีแค่ต่ออายุ)
     - ``stop`` (ไม่ต่ออายุ): review / renewal-requested → disactive ทันที ไม่ต้องรอเจ้าหน้าที่พัสดุยืนยัน
+    ``stop_reason`` = เหตุผลที่ไม่ต่ออายุ (เก็บตอน stop · ล้างตอน renew)
     ``allow_switch=False`` = จองจากรอตรวจสอบเท่านั้น (ทางคำขอซื้อเดิม) · การตรวจว่า MA หมดอายุหรือยังอยู่ที่ผู้เรียก"""
     if request_value == "stop":
         condition = Q(status__in=[*REVIEW_STATUSES, "renewal-requested"])
-        updates = dict(set__status="disactive", unset__renewal_request=True)
+        updates = dict(set__status="disactive", unset__renewal_request=True, set__stop_reason=stop_reason)
     else:
         statuses = [*REVIEW_STATUSES, "disactive"] if allow_switch else list(REVIEW_STATUSES)
         condition = Q(status__in=statuses)
-        updates = dict(set__status="renewal-requested", set__renewal_request="renew")
+        updates = dict(set__status="renewal-requested", set__renewal_request="renew", unset__stop_reason=True)
     return bool(
         models.Procurement.objects(
             condition,
@@ -131,15 +134,20 @@ def request_renewal(requisition_procurement_id):
 
     procurement = ma_permissions.get_visible_procurement_or_404(requisition_procurement_id, organization)
     list_url = _back_to_list_url(organization)
-    request_value = request.form.get("request")
-    if not forms.procurement.ConfirmActionForm().validate_on_submit() or request_value not in RENEWAL_REQUEST_LABELS:
-        flash(INVALID_REQUEST_MESSAGE, "error")
+    form = forms.procurement.RenewalRequestForm()
+    if not form.validate_on_submit():
+        errors = [error for field_errors in form.errors.values() for error in field_errors]
+        reason_errors = form.stop_reason.errors
+        flash(reason_errors[0] if reason_errors else INVALID_REQUEST_MESSAGE, "error")
         return redirect(list_url)
+    request_value = form.request.data
     if not ma_permissions.can_request_renewal(procurement, organization):
         flash(PROCUREMENT_RENEWAL_FORBIDDEN_MESSAGE, "error")
         return redirect(list_url)
 
-    if not claim_for_renewal_request(procurement, organization, request_value):
+    if not claim_for_renewal_request(
+        procurement, organization, request_value, stop_reason=form.stop_reason.data if request_value == "stop" else None
+    ):
         flash(PROCUREMENT_NOT_PENDING_MESSAGE, "error")
         return redirect(list_url)
     if request_value == "stop":

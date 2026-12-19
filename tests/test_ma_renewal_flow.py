@@ -150,7 +150,10 @@ def test_legacy_status_values_are_read_as_review_and_still_filter_and_render(wor
 
 
 def _request(client, ma, world, value, org=None):
-    return client.post(_url(ma, "renewal-request", world, org), data={"request": value})
+    data = {"request": value}
+    if value == "stop":
+        data["stop_reason"] = "[TEST] เหตุผล"
+    return client.post(_url(ma, "renewal-request", world, org), data=data)
 
 
 def test_responsible_request_renew_moves_review_to_renewal_requested(world, client_for, existing_ma):
@@ -618,3 +621,54 @@ def test_renewal_request_has_no_extra_badge_in_list_but_detail_notice_for_renew(
     detail = client.get(f"/procurement/payment/{ma.id}?{_q(world.org)}").get_data(as_text=True)
     notice = re.search(r'<div[^>]*id="renewal-request-notice"[^>]*>', detail)
     assert notice and 'data-renewal-request="renew"' in notice.group(0)
+
+
+# ---------------------------------------------------------------------------
+# เหตุผลที่ไม่ต่ออายุ
+# ---------------------------------------------------------------------------
+
+
+def _post_stop(client, ma, world, **extra):
+    return client.post(_url(ma, "renewal-request", world), data={"request": "stop", **extra})
+
+
+@pytest.mark.parametrize("reason", [None, "", "   \n "])
+def test_stop_without_reason_is_rejected(world, client_for, existing_ma, reason):
+    extra = {} if reason is None else {"stop_reason": reason}
+    _post_stop(client_for(world.responsible), existing_ma, world, **extra)
+
+    assert _state(existing_ma) == ("review", None)
+    assert not models.Procurement.objects(id=existing_ma.id).first().stop_reason
+
+
+def test_stop_reason_too_long_is_rejected(world, client_for, existing_ma):
+    _post_stop(client_for(world.responsible), existing_ma, world, stop_reason="ก" * 501)
+
+    assert _state(existing_ma) == ("review", None)
+
+
+def test_stop_saves_trimmed_reason_and_shows_it_on_detail_page(world, client_for, existing_ma):
+    client = client_for(world.responsible)
+    _post_stop(client, existing_ma, world, stop_reason="  งบประมาณหมด  ")
+
+    ma = models.Procurement.objects(id=existing_ma.id).first()
+    assert (ma.status, ma.stop_reason) == ("disactive", "งบประมาณหมด")
+    detail = client.get(f"/procurement/payment/{existing_ma.id}?{_q(world.org)}").get_data(as_text=True)
+    assert 'id="stop-reason-notice"' in detail and "งบประมาณหมด" in detail
+
+
+def test_switching_back_to_renew_clears_the_reason(world, client_for, existing_ma):
+    client = client_for(world.responsible)
+    _post_stop(client, existing_ma, world, stop_reason="งบประมาณหมด")
+    _request(client, existing_ma, world, "renew")
+
+    ma = models.Procurement.objects(id=existing_ma.id).first()
+    assert (ma.status, ma.stop_reason) == ("renewal-requested", None)
+
+
+def test_renew_ignores_a_submitted_reason(world, client_for, existing_ma):
+    client_for(world.responsible).post(
+        _url(existing_ma, "renewal-request", world), data={"request": "renew", "stop_reason": "ไม่ควรถูกเก็บ"}
+    )
+
+    assert not models.Procurement.objects(id=existing_ma.id).first().stop_reason
