@@ -145,3 +145,51 @@ def test_edit_roles_refused_shows_an_error_toast_with_the_reason(world):
     toasts = _toasts(response.get_data(as_text=True))
     assert [category for category, _ in toasts] == ["error"]
     assert "บันทึกไม่สำเร็จ" in toasts[0][1]
+
+
+def _edit_acting(world, roles, acting):
+    return world.client.post(
+        world.edit_url,
+        data={
+            "first_name": "Member",
+            "last_name": "Members",
+            "email": "member@test.com",
+            "appointment": "",
+            "roles": roles,
+            "acting_roles": acting,
+        },
+    )
+
+
+def test_edit_roles_marks_a_selected_role_as_acting_and_shows_it(world):
+    response = _edit_acting(world, ["staff", "dispatcher"], ["dispatcher"])
+
+    world.member_role.reload()
+    assert world.member_role.acting_roles == ["dispatcher"]
+    page = world.client.get(response.headers["Location"]).get_data(as_text=True)
+    assert "ผู้จัดรถ · รักษาการ" in page
+    assert "พนักงาน · รักษาการ" not in page
+
+
+def test_edit_roles_ignores_acting_for_a_role_that_is_not_selected(world):
+    response = _edit_acting(world, ["staff"], ["dispatcher"])
+
+    assert response.status_code == 302
+    world.member_role.reload()
+    assert world.member_role.acting_roles == []
+
+
+def test_edit_roles_can_clear_acting_but_keep_the_role(world):
+    _edit_acting(world, ["dispatcher"], ["dispatcher"])
+
+    _edit_acting(world, ["dispatcher"], [])
+
+    world.member_role.reload()
+    assert world.member_role.roles == ["dispatcher"]
+    assert world.member_role.acting_roles == []
+
+
+def test_add_member_page_has_no_acting_checkbox(world):
+    html = world.client.get(world.add_url).get_data(as_text=True)
+
+    assert 'name="acting_roles"' not in html

@@ -4,18 +4,18 @@
    ใช้งาน:
      {% from '/base/components/role_badge.html' import RoleBadge, RoleBadges %}
      {{ RoleBadge('admin', 'ผู้ดูแล/เจ้าหน้าที่พัสดุ') }}
-     {{ RoleBadges(org_user.role_items()) }}     {# รายการ [(key, label), ...] #}
+     {{ RoleBadges(org_user.role_items(), acting_roles=org_user.acting_roles) }}     {# รายการ [(key, label), ...] #}
 #}
 
-{% macro RoleBadge(role_key, label, size='md', wrap=False) %}
+{% macro RoleBadge(role_key, label, size='md', wrap=False, acting=False) %}
 {# เขียนชื่อ class ขนาดเต็มให้ Tailwind หาเจอ: badge-sm badge-md #}
-<span class="badge {{ 'badge-sm' if size == 'sm' else 'badge-md' }} role-badge role-{{ role_key | replace(' ', '-') }}{% if wrap %} role-badge-wrap{% endif %}">{{ label }}</span>
+<span class="badge {{ 'badge-sm' if size == 'sm' else 'badge-md' }} role-badge role-{{ role_key | replace(' ', '-') }}{% if wrap %} role-badge-wrap{% endif %}">{{ label }}{% if acting %} · รักษาการ{% endif %}</span>
 {%- endmacro %}
 
-{% macro RoleBadges(role_items, empty='-') %}
+{% macro RoleBadges(role_items, empty='-', acting_roles=()) %}
 {% if role_items %}
 <span class="flex flex-wrap gap-1">
-  {% for role_key, label in role_items %}{{ RoleBadge(role_key, label) }}{% endfor %}
+  {% for role_key, label in role_items %}{{ RoleBadge(role_key, label, acting=role_key in acting_roles) }}{% endfor %}
 </span>
 {% else %}{{ empty }}{% endif %}
 {%- endmacro %}

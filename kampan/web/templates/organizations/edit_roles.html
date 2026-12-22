@@ -54,16 +54,25 @@
     {# 2. ตำแหน่งในองค์กร #}
     <section class="segment border border-base-300 bg-base-100 rounded-2xl p-6 shadow-sm">
       {{ StepTitle(2, "ตำแหน่งในองค์กร", "เลือกได้มากกว่าหนึ่ง กำหนดว่าเห็นเมนูและอนุมัติอะไรได้บ้าง") }}
-      <div class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div class="mt-4 grid grid-cols-1 gap-2 2xl:grid-cols-2">
         {% for role_key, role_label in form.roles.choices %}
-        <label class="flex cursor-pointer items-center gap-3 rounded-box border border-base-300 px-3 py-2.5 hover:bg-base-200 has-[:checked]:border-primary has-[:checked]:bg-primary/5">
-          <input type="checkbox" class="checkbox checkbox-primary checkbox-sm" name="{{ form.roles.name }}"
-            value="{{ role_key }}" {% if form.roles.data and role_key in form.roles.data %}checked{% endif %} />
-          {{ RoleBadge(role_key, role_label, wrap=True) }}
-        </label>
+        <div class="flex items-center justify-between gap-3 rounded-box border border-base-300 px-3 hover:bg-base-200 has-[:checked]:border-primary has-[:checked]:bg-primary/5" data-role-row>
+          <label class="flex grow cursor-pointer items-center gap-3 py-2.5">
+            <input type="checkbox" class="checkbox checkbox-primary checkbox-sm" name="{{ form.roles.name }}"
+              value="{{ role_key }}" {% if form.roles.data and role_key in form.roles.data %}checked{% endif %} />
+            {{ RoleBadge(role_key, role_label, wrap=True) }}
+          </label>
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 py-2.5 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
+            <input type="checkbox" class="checkbox checkbox-xs" name="{{ form.acting_roles.name }}"
+              value="{{ role_key }}" aria-label="รักษาการ {{ role_label }}"
+              {% if form.acting_roles.data and role_key in form.acting_roles.data %}checked{% endif %} />
+            รักษาการ
+          </label>
+        </div>
         {% endfor %}
       </div>
       {{ FieldErrors(form.roles) }}
+      {{ FieldErrors(form.acting_roles) }}
     </section>
   </div>
 
@@ -88,7 +97,18 @@
     var summary = form.querySelector('[data-summary]');
     var submit = form.querySelector('[data-submit]');
 
+    // ติ๊กรักษาการได้เฉพาะ role ที่เลือกไว้ ถอด role แล้วรักษาการหลุดตาม
+    function syncActing() {
+      form.querySelectorAll('[data-role-row]').forEach(function (row) {
+        var role = row.querySelector('input[name="{{ form.roles.name }}"]');
+        var acting = row.querySelector('input[name="{{ form.acting_roles.name }}"]');
+        acting.disabled = !role.checked;
+        if (!role.checked) acting.checked = false;
+      });
+    }
+
     function update() {
+      syncActing();
       var roles = form.querySelectorAll('input[name="{{ form.roles.name }}"]:checked').length;
       submit.disabled = roles === 0;
       summary.textContent = roles === 0

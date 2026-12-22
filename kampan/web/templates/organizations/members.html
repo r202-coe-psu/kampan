@@ -83,7 +83,7 @@
             {{ org_user.display_appointment() }}
             {% endif %}
           </td>
-          <td>{{ RoleBadges(org_user.role_items()) }}</td>
+          <td>{{ RoleBadges(org_user.role_items(), acting_roles=org_user.acting_roles) }}</td>
           <td>{{ org_user.division.name if org_user.division else '-' }}</td>
           <td class="whitespace-nowrap">
             {{ org_user.created_date.strftime('%d/%m/%Y') if org_user.created_date else "-" }}
@@ -100,7 +100,7 @@
       <p class="font-semibold break-words">{{ org_user.display_fullname() }}</p>
       <p class="text-sm text-base-content/70 break-all">{{ org_user.display_email() }}</p>
       {% if org_user.appointment %}<p class="text-sm break-words">{{ org_user.appointment }}</p>{% endif %}
-      <div class="mt-2">{{ RoleBadges(org_user.role_items()) }}</div>
+      <div class="mt-2">{{ RoleBadges(org_user.role_items(), acting_roles=org_user.acting_roles) }}</div>
       <p class="mt-2 text-sm text-base-content/60">
         แผนก {{ org_user.division.name if org_user.division else '-' }}
         · เพิ่มเมื่อ {{ org_user.created_date.strftime('%d/%m/%Y') if org_user.created_date else "-" }}

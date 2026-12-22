@@ -232,6 +232,7 @@ def edit_roles(organization_id, org_user_id):
         for key, label in models.organizations.ORGANIZATION_ROLES
         if key in dict(organization.available_roles()) or key in org_user.roles
     ]
+    form.acting_roles.choices = form.roles.choices
 
     if not form.validate_on_submit():
         if form.errors:
@@ -253,6 +254,7 @@ def edit_roles(organization_id, org_user_id):
     org_user.email = form.email.data
     org_user.appointment = form.appointment.data
     org_user.roles = form.roles.data
+    org_user.acting_roles = form.acting_roles.data
     org_user.last_modifier = current_user._get_current_object()
     org_user.last_ip_address = request.headers.get(
         "X-Forwarded-For", request.remote_addr

@@ -144,7 +144,7 @@
           {{ org_user.division.name if org_user.division else "ยังไม่ระบุแผนก" }}{% if org_user.appointment %}, {{ org_user.appointment }}{% endif %}
         </p>
       </div>
-      <div class="flex flex-wrap items-center gap-1 sm:max-w-[50%] sm:justify-end">{{ RoleBadges(org_user.role_items()) }}</div>
+      <div class="flex flex-wrap items-center gap-1 sm:max-w-[50%] sm:justify-end">{{ RoleBadges(org_user.role_items(), acting_roles=org_user.acting_roles) }}</div>
       <span class="text-sm text-base-content/60 sm:w-28 sm:text-right">{{ org_user.created_date.strftime('%d/%m/%Y %H:%M') }}</span>
       <a class="btn btn-ghost btn-sm" href="{{ url_for('organizations.members.edit_roles', organization_id=organization.id, org_user_id=org_user.id) }}">แก้ไข</a>
     </li>

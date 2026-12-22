@@ -80,7 +80,7 @@
                 <span class="badge badge-sm badge-warning badge-soft mt-1">รอเข้าสู่ระบบ</span>
                 {% endif %}
               </td>
-              <td>{{ RoleBadges(member.role_items()) }}</td>
+              <td>{{ RoleBadges(member.role_items(), acting_roles=member.acting_roles) }}</td>
               <td class="whitespace-nowrap">{{ member.created_date.strftime('%d/%m/%Y') if member.created_date else '-' }}</td>
               <td class="whitespace-nowrap text-right">{{ MemberActions(member) }}</td>
             </tr>
@@ -96,7 +96,7 @@
           {% if member.status == 'pending' %}
           <span class="badge badge-sm badge-warning badge-soft mt-1">รอเข้าสู่ระบบ</span>
           {% endif %}
-          <div class="mt-2">{{ RoleBadges(member.role_items()) }}</div>
+          <div class="mt-2">{{ RoleBadges(member.role_items(), acting_roles=member.acting_roles) }}</div>
           <p class="mt-2 text-sm text-base-content/60">เพิ่มเมื่อ {{ member.created_date.strftime('%d/%m/%Y') if member.created_date else '-' }}</p>
           <div class="mt-2 flex flex-wrap gap-1">{{ MemberActions(member) }}</div>
         </div>
