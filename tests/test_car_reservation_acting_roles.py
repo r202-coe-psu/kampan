@@ -192,3 +192,46 @@ def test_inserted_job_by_an_acting_dispatcher_is_recorded(world):
     flow.submit_insert(inserted, world.dispatcher, world.car, world.driver)
 
     assert [a.is_acting for a in inserted.step_approvals] == [True]
+    assert "(รักษาการแทนผู้จัดรถ)" in detail_html(world, inserted)
+
+
+def test_every_dispatcher_entry_in_the_history_says_acting(world):
+    """ลดจำนวนรถ แก้ OT และรับทราบการยกเลิก ต้องบอกตรงกับรายการอนุมัติ"""
+    set_acting(world, "dispatcher")
+    reservation = world.reservation(approved_steps=1)
+    reservation.details.vehicle_count = 2
+    reservation.save()
+
+    flow.approve(
+        reservation,
+        world.dispatcher,
+        car=world.car,
+        driver=world.driver,
+        reduce_reason="รถไม่พอ",
+    )
+    flow.set_overtime(
+        reservation, world.dispatcher, reservation.assignments[0], True
+    )
+    flow.cancel(reservation, world.requester, "เลื่อนงาน")
+    flow.confirm_cancel(reservation, world.dispatcher)
+
+    logs = [log for log in reservation.audit_logs if log.step_key == "dispatcher"]
+    assert {log.action: log.is_acting for log in logs} == {
+        "vehicle_count_reduced": True,
+        "approved": True,
+        "overtime_changed": True,
+        "cancel_confirmed": True,
+    }
+
+
+def test_a_long_acting_director_name_keeps_its_closing_bracket(world):
+    director = world.holders["physical_director"]
+    director.first_name = "ว่าที่ร้อยตรีหญิงพิมพ์ลภัสรดา"
+    director.last_name = "วงศ์สุวรรณประเสริฐศักดิ์"
+    director.save()
+    set_acting(world, "physical_director")
+    reservation = world.reservation(province_scope="out_of_province")
+
+    text = pdf_text(world.paper(world.org_admin, reservation))
+
+    assert "...)" in text

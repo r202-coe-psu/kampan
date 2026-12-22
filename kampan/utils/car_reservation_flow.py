@@ -648,6 +648,7 @@ def submit_insert(app, dispatcher, car, driver, is_overtime=False):
     app.route_snapshot = list(INSERT_ROUTE)
     app.current_step = len(app.route_snapshot)
     app.status = "active"
+    is_acting = is_acting_for_step(app, dispatcher, "dispatcher")
     app.step_approvals.append(
         models.car_reservations.StepApproval(
             step_key="dispatcher",
@@ -656,10 +657,17 @@ def submit_insert(app, dispatcher, car, driver, is_overtime=False):
             decided_by=dispatcher,
             decided_at=datetime.datetime.now(),
             comment=INSERT_COMMENT,
-            is_acting=is_acting_for_step(app, dispatcher, "dispatcher"),
+            is_acting=is_acting,
         )
     )
-    _log(app, "submitted", dispatcher, comment=INSERT_COMMENT)
+    _log(
+        app,
+        "submitted",
+        dispatcher,
+        step_key="dispatcher",
+        comment=INSERT_COMMENT,
+        is_acting=is_acting,
+    )
     app.save()
 
 
@@ -1393,6 +1401,7 @@ def approve(
                         new=str(len(inputs)),
                     )
                 ],
+                is_acting=is_acting,
             )
         audit_comment = "จัดรถ " + ", ".join(
             f"{car_.license_plate} พนักงานขับรถ {driver_.get_name()}"
@@ -1515,7 +1524,13 @@ def confirm_cancel(app, user):
     if not can_confirm_cancel(app, user):
         raise FlowError("ไม่มีสิทธิ์รับทราบการยกเลิก")
     app.status = "cancelled"
-    _log(app, "cancel_confirmed", user, step_key="dispatcher")
+    _log(
+        app,
+        "cancel_confirmed",
+        user,
+        step_key="dispatcher",
+        is_acting=is_acting_for_step(app, user, "dispatcher"),
+    )
     _save_if(app, status="cancel_requested")
 
 
@@ -1584,6 +1599,7 @@ def set_overtime(app, user, assignment, is_overtime):
             {"is_overtime": _yes_no(is_overtime)},
             {"is_overtime": f"{label} ({_plate(assignment)})" if note else label},
         ),
+        is_acting=is_acting_for_step(app, user, "dispatcher"),
     )
     if not _update_assignment(
         app,
