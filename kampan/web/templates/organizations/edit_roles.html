@@ -62,8 +62,8 @@
               value="{{ role_key }}" {% if form.roles.data and role_key in form.roles.data %}checked{% endif %} />
             {{ RoleBadge(role_key, role_label, wrap=True) }}
           </label>
-          <label class="flex shrink-0 cursor-pointer items-center gap-2 py-2.5 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50">
-            <input type="checkbox" class="checkbox checkbox-xs" name="{{ form.acting_roles.name }}"
+          <label class="flex shrink-0 cursor-pointer items-center gap-2 py-2.5 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:text-base-content/50">
+            <input type="checkbox" class="checkbox checkbox-xs disabled:opacity-60" name="{{ form.acting_roles.name }}"
               value="{{ role_key }}" aria-label="รักษาการ {{ role_label }}"
               {% if form.acting_roles.data and role_key in form.acting_roles.data %}checked{% endif %} />
             รักษาการ
