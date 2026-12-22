@@ -156,7 +156,7 @@
           <p class="text-sm text-base-content/60">{{ log.created_date.strftime('%d/%m/%Y %H:%M') }}</p>
           <p>
             <span class="font-medium">{{ log.get_action_display() }}</span>
-            {% if log.step_label %}<span>({{ log.step_label }})</span>{% endif %}
+            {% if log.step_label %}<span>({{ log.get_step_display() }})</span>{% endif %}
             โดย {{ log.actor.get_name() if log.actor else '-' }}
           </p>
           {% if log.comment %}<p class="text-base-content/70">{{ log.comment }}</p>{% endif %}
@@ -169,7 +169,7 @@
           </div>
           <dialog id="{{ dialog_id }}" class="modal">
             <div class="modal-box max-w-2xl">
-              <h3 class="text-lg font-bold">{{ log.get_action_display() }}{% if log.step_label %} ({{ log.step_label }}){% endif %}</h3>
+              <h3 class="text-lg font-bold">{{ log.get_action_display() }}{% if log.step_label %} ({{ log.get_step_display() }}){% endif %}</h3>
               <p class="text-sm text-base-content/60">โดย {{ log.actor.get_name() if log.actor else '-' }} · {{ log.created_date.strftime('%d/%m/%Y %H:%M') }}</p>
               {% if log.comment %}<p class="mt-1 text-base-content/70">{{ log.comment }}</p>{% endif %}
               <div class="mt-4 overflow-x-auto bg-base-100 rounded-box border border-base-300">

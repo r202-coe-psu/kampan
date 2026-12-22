@@ -97,6 +97,14 @@ AUDIT_ACTIONS = [
 ]
 
 
+ACTING_PREFIX = "รักษาการแทน"
+
+
+def acting_position(label: str, is_acting: bool) -> str:
+    """ชื่อตำแหน่งที่แสดง: นำหน้าด้วย "รักษาการแทน" เมื่อตัดสินในฐานะรักษาการ"""
+    return f"{ACTING_PREFIX}{label}" if is_acting and label else label
+
+
 class StepApproval(me.EmbeddedDocument):
     step_key = me.StringField(required=True)
     label = me.StringField()
@@ -106,6 +114,8 @@ class StepApproval(me.EmbeddedDocument):
     comment = me.StringField(default="")
     # ลายเซ็น (PNG) ณ ตอนอนุมัติ: เอกสารที่พิมพ์ซ้ำภายหลังใช้ลายเซ็นนี้ ไม่ใช่ลายเซ็นที่ผู้ใช้เปลี่ยนทีหลัง
     signature = me.BinaryField()
+    # ตัดสินในฐานะรักษาการ ณ ตอนนั้น (สถานะรักษาการของสมาชิกเปลี่ยนได้ภายหลัง)
+    is_acting = me.BooleanField(default=False)
 
 
 class FieldChange(me.EmbeddedDocument):
@@ -125,11 +135,15 @@ class ReservationAuditLog(me.EmbeddedDocument):
     created_date = me.DateTimeField(required=True, default=datetime.datetime.now)
     step_key = me.StringField(default="")
     step_label = me.StringField(default="")
+    is_acting = me.BooleanField(default=False)
     comment = me.StringField(default="")
     changes = me.ListField(me.EmbeddedDocumentField(FieldChange))
 
     def get_action_display(self):
         return dict(AUDIT_ACTIONS).get(self.action, self.action)
+
+    def get_step_display(self) -> str:
+        return acting_position(self.step_label, self.is_acting)
 
 
 class DomesticDetails(me.EmbeddedDocument):
