@@ -12,6 +12,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from kampan import models
 from kampan.utils import car_reservation_flow as flow
 from kampan.utils.car_reservation_paper_layouts import (
     LAYOUTS,
@@ -186,7 +187,10 @@ class Signer:
     """ผู้อนุมัติหนึ่งขั้นที่อนุมัติแล้ว: ข้อมูลที่พิมพ์ในช่องลงนาม"""
 
     def __init__(self, approval):
-        self.position = approval.label or flow.step_label(approval.step_key)
+        self.is_acting = approval.is_acting
+        self.position = models.car_reservations.acting_position(
+            approval.label or flow.step_label(approval.step_key), approval.is_acting
+        )
         self.name = _user_name(approval.decided_by)
         self.decided_at = approval.decided_at
         # การอนุมัติก่อนเก็บ snapshot ไม่มีลายเซ็นของตอนอนุมัติ: ใช้ลายเซ็นปัจจุบันแทน
@@ -262,7 +266,29 @@ def _draw_image(pdf, data, x0, x1, y_bottom, height):
     )
 
 
+def _cover(pdf: canvas.Canvas, x0: float, x1: float, y: float) -> None:
+    """ปิดข้อความหนึ่งบรรทัดของแบบฟอร์มด้วยสีขาว"""
+    pdf.saveState()
+    pdf.setFillGray(1)
+    pdf.rect(x0, PAGE_H - y - 1, x1 - x0, 18, stroke=0, fill=1)
+    pdf.restoreState()
+
+
+def _draw_acting(pdf: canvas.Canvas, sign: Sign, signer: Signer) -> None:
+    if sign.preprinted_name:
+        x0, x1, y, align, size = sign.preprinted_name
+        _cover(pdf, x0, x1, y)
+        _draw_text(pdf, f"({signer.name})", x0, x1, y, align, size)
+    if sign.acting:
+        x0, x1, y, align, size = sign.acting
+        prefix = models.car_reservations.ACTING_PREFIX
+        text = prefix if sign.acting_before_position else f"({prefix})"
+        _draw_text(pdf, text, x0, x1, y, align, size)
+
+
 def _draw_sign(pdf, sign, signer):
+    if signer.is_acting:
+        _draw_acting(pdf, sign, signer)
     if sign.check:
         _draw_check(pdf, *sign.check)
     if sign.image and signer.signature:
