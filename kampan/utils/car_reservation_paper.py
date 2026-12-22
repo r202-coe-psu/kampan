@@ -218,14 +218,19 @@ def _fit(text, width, size):
     return size
 
 
-def _draw_text(pdf, text, x0, x1, y, align, size):
-    """วาดข้อความในช่อง x0..x1 บรรทัดที่ขอบล่าง y (ย่อขนาดให้พอดีช่อง)"""
+def _draw_text(pdf, text, x0, x1, y, align, size, template="{}"):
+    """วาดข้อความในช่อง x0..x1 บรรทัดที่ขอบล่าง y (ย่อขนาดให้พอดีช่อง)
+
+    template = ส่วนที่ครอบข้อความและห้ามถูกตัด เช่น "({})"
+    """
     if text in (None, ""):
         return
-    text = str(text)
+    inner = str(text)
+    text = template.format(inner)
     size = _fit(text, x1 - x0, size)
-    while len(text) > 1 and pdfmetrics.stringWidth(text, FONT_NAME, size) > x1 - x0:
-        text = text[:-4] + "..."  # ยังล้นช่องแม้ย่อสุดแล้ว: ตัดท้ายข้อความ (ข้อมูลเต็มอยู่ในหน้าคำขอ)
+    while len(inner) > 1 and pdfmetrics.stringWidth(text, FONT_NAME, size) > x1 - x0:
+        inner = inner[:-4] + "..."  # ยังล้นช่องแม้ย่อสุดแล้ว: ตัดท้ายข้อความ (ข้อมูลเต็มอยู่ในหน้าคำขอ)
+        text = template.format(inner)
     pdf.setFont(FONT_NAME, size)
     baseline = PAGE_H - (y - BASELINE_LIFT)
     if align == "center":
@@ -278,7 +283,7 @@ def _draw_acting(pdf: canvas.Canvas, sign: Sign, signer: Signer) -> None:
     if sign.preprinted_name:
         x0, x1, y, align, size = sign.preprinted_name
         _cover(pdf, x0, x1, y)
-        _draw_text(pdf, f"({signer.name})", x0, x1, y, align, size)
+        _draw_text(pdf, signer.name, x0, x1, y, align, size, template="({})")
     if sign.acting:
         x0, x1, y, align, size = sign.acting
         prefix = models.car_reservations.ACTING_PREFIX

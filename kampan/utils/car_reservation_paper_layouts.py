@@ -357,7 +357,7 @@ ABROAD = Layout(
             name=(271, 391, 696.5, "center", 14),
             date=(396, 540, 696.5, "left", 12),
             date_prefix=True,
-            acting=(533, 590, 684.5, "left", 13),
+            acting=(533, 575, 684.5, "left", 13),
         ),
         "president": Sign(
             image=(275, 385, 744, 24),
