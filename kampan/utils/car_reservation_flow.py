@@ -409,8 +409,9 @@ def can_view_timeline(organization, user):
 ASSIGNMENT_REVEAL_BUSINESS_DAYS = 3
 # ฝ่ายจัดรถและผู้อนุมัติของกองเห็นรถและ พขร. ทันที (หัวหน้าฝ่ายของผู้ขอรอเหมือนผู้ขอ)
 FLEET_ROLES = ("admin", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
-# ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
+# ช่องในประวัติที่บอกว่าส่งต่อให้ใคร (หน้ารายละเอียดแสดงแยกจากการแก้ไขอื่น)
 APPROVER_CHANGE_FIELD = "approver"
+# ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
 ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
 ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
 # สถานะที่ซ่อนความคืบหน้าจากผู้ขอจนถึงวันเปิดเผย (ปฏิเสธ/ยกเลิก/เสร็จแล้วเห็นเสมอ)
