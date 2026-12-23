@@ -358,3 +358,84 @@ def test_cancelling_what_was_not_sent_changes_nothing(world):
     assert flow.ALREADY_HANDLED in response.get_data(as_text=True)
     assert history(app_) == []
     assert notices(world, world.finance) == []
+
+
+# --- เบิกแล้ว / แก้กลับ --------------------------------------------------------
+
+
+def test_finance_marks_a_request_reimbursed_and_only_the_sender_is_told(world, mail_queue):
+    app_ = world.sent()
+
+    response = world.post(world.finance, app_, "complete", follow=True)
+
+    assert "บันทึกว่าเบิกแล้ว" in response.get_data(as_text=True)
+    assert history(app_) == ["reimbursement_sent", "reimbursement_completed"]
+    assert app_.reimbursed_at is not None and app_.reimbursed_by == world.finance
+    assert app_.reimbursement_sent_by == world.dispatcher
+    assert notices(world, world.dispatcher) == [("reimbursement_completed", "กรุงเทพฯ")]
+    for other in (world.requester, world.driver, world.admin, world.finance):
+        assert notices(world, other) == []
+    assert emails(mail_queue) == []
+
+
+def test_a_reimbursed_request_can_no_longer_be_cancelled_or_sent(world):
+    app_ = world.sent()
+    world.post(world.finance, app_, "complete")
+
+    for action in ("cancel", "send"):
+        response = world.post(world.dispatcher, app_, action, follow=True, reason="x")
+        assert flow.ALREADY_HANDLED in response.get_data(as_text=True)
+
+    assert history(app_) == ["reimbursement_sent", "reimbursement_completed"]
+    assert app_.reimbursement_sent_at is not None
+
+
+def test_finance_reopens_a_reimbursed_request_without_telling_anyone(world, mail_queue):
+    app_ = world.sent()
+    world.post(world.finance, app_, "complete")
+    before = len(notices(world, world.dispatcher))
+
+    response = world.post(world.finance, app_, "reopen", follow=True)
+
+    assert "แก้กลับเป็นรอเบิกแล้ว" in response.get_data(as_text=True)
+    assert history(app_)[-1] == "reimbursement_reopened"
+    assert app_.reimbursed_at is None and app_.reimbursed_by is None
+    assert app_.reimbursement_sent_at is not None
+    assert len(notices(world, world.dispatcher)) == before
+    assert emails(mail_queue) == []
+    # แก้กลับแล้วผู้จัดรถดึงใบกลับได้อีก
+    world.post(world.dispatcher, app_, "cancel", reason="ส่งผิดใบ")
+    assert app_.reload().reimbursement_sent_at is None
+
+
+def test_admins_can_mark_reimbursed_and_reopen(world, create_user):
+    for admin in (world.admin, create_user("Root", "Person", roles=["admin"])):
+        app_ = world.sent()
+        world.post(admin, app_, "complete")
+        world.post(admin, app_, "reopen")
+        assert history(app_)[1:] == ["reimbursement_completed", "reimbursement_reopened"]
+
+
+@pytest.mark.parametrize("role", ["dispatcher", "staff", "driver", "head", "president"])
+def test_people_without_the_finance_role_cannot_mark_or_reopen(world, role):
+    waiting, done = world.sent(), world.sent()
+    world.post(world.finance, done, "complete")
+    someone = world.member("Someone", role)
+
+    assert refused(world.post(someone, waiting, "complete"))
+    assert refused(world.post(someone, done, "reopen"))
+    assert history(waiting) == ["reimbursement_sent"]
+    assert history(done) == ["reimbursement_sent", "reimbursement_completed"]
+
+
+def test_marking_twice_or_marking_an_unsent_request_is_already_handled(world):
+    done, unsent = world.sent(), world.reservation()
+    world.post(world.finance, done, "complete")
+
+    for app_, action in ((done, "complete"), (unsent, "complete"), (unsent, "reopen")):
+        response = world.post(world.finance, app_, action, follow=True)
+        assert flow.ALREADY_HANDLED in response.get_data(as_text=True)
+
+    assert history(done) == ["reimbursement_sent", "reimbursement_completed"]
+    assert history(unsent) == []
+    assert len(notices(world, world.dispatcher)) == 1

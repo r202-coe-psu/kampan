@@ -79,3 +79,32 @@ def cancel(request_id):
         email.notify_in_app(reservation, "reimbursement_cancelled", reason=reason)
         flash("ยกเลิกการส่งเบิกแล้ว", "success")
     return back(reservation)
+
+
+@module.route("/<request_id>/reimbursement/complete", methods=["POST"])
+@acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
+def complete(request_id):
+    user, access = viewer()
+    if not access.can_view_queue:
+        abort(403)
+    reservation = request_views.get_request_or_404(request_id)
+    if not forms.post_action.PostActionForm().validate_on_submit():
+        abort(400)
+    if change(lambda: reimbursement.complete(reservation, user)):
+        email.notify_in_app(reservation, "reimbursement_completed")
+        flash("บันทึกว่าเบิกแล้ว", "success")
+    return back(reservation)
+
+
+@module.route("/<request_id>/reimbursement/reopen", methods=["POST"])
+@acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
+def reopen(request_id):
+    user, access = viewer()
+    if not access.can_view_queue:
+        abort(403)
+    reservation = request_views.get_request_or_404(request_id)
+    if not forms.post_action.PostActionForm().validate_on_submit():
+        abort(400)
+    if change(lambda: reimbursement.reopen(reservation, user)):
+        flash("แก้กลับเป็นรอเบิกแล้ว", "success")
+    return back(reservation)

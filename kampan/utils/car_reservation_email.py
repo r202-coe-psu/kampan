@@ -109,6 +109,8 @@ def people_for(reservation, event):
         people = [reservation.creator]
     elif event in ("reimbursement_sent", "reimbursement_cancelled"):
         people = _role_members(reservation, "finance")
+    elif event == "reimbursement_completed":
+        people = [reservation.reimbursement_sent_by]
     else:
         people = []
     if event in PROGRESS_REVEALING_EVENTS and not car_reservation_flow.can_see_progress(
@@ -227,6 +229,7 @@ IN_APP_TITLES = {
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
     "reimbursement_sent": "มีงานรอเบิก",
     "reimbursement_cancelled": "ผู้จัดรถยกเลิกการส่งเบิก",
+    "reimbursement_completed": "การเงินเบิกแล้ว",
 }
 
 
@@ -267,7 +270,7 @@ def _notice_of(reservation, event, reason=""):
 
 
 def notify_in_app(reservation, event, actor=None, reason=""):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed และ reimbursement_cancelled ไม่มีอีเมล)"""
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed, reimbursement_cancelled/completed ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
     common = _notice_of(reservation, event, reason)
