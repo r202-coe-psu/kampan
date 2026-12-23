@@ -182,6 +182,27 @@ test เดิมอื่นที่พังถือเป็น regression 
 2. ผู้ดูแลระบบเปิด role finance ให้ สนอ. ในหน้าตั้งค่าหน่วยงาน
 3. ตั้งสมาชิกอย่างน้อยหนึ่งคนให้ถือ role finance
 
+ต้อง restart web และ RQ worker เป็นโค้ดใหม่พร้อมกัน โค้ดเดิมเปิดใบที่ส่งเบิกแล้วไม่ได้ (`FieldDoesNotExist`)
+
+### ถอยกลับ (rollback) หลังมีคนใช้แล้ว
+
+หยุด web และ worker, สำรองฐานข้อมูล (ข้อมูลการเบิกจะหายจากระบบ), รันคำสั่งนี้ใน `mongosh` แล้วจึงเปิดโค้ดเดิม
+
+```javascript
+db.car_reservations.updateMany({}, {
+  $unset: { reimbursement_sent_at: "", reimbursement_sent_by: "", reimbursed_at: "", reimbursed_by: "" },
+  $pull: { audit_logs: { action: /^reimbursement_/ } },
+});
+for (const name of ["organization_user_roles", "temporary_users"]) {
+  // คนที่ถือ finance อย่างเดียวต้องเหลืออย่างน้อยหนึ่ง role ไม่อย่างนั้นบันทึกสมาชิกไม่ได้
+  db[name].updateMany({ roles: ["finance"] }, { $set: { roles: ["staff"] } });
+  db[name].updateMany({ roles: "finance" }, { $pull: { roles: "finance" } });
+}
+db.organization_user_roles.updateMany({ acting_roles: "finance" }, { $pull: { acting_roles: "finance" } });
+db.organizations.updateMany({ enabled_roles: "finance" }, { $pull: { enabled_roles: "finance" } });
+db.email_templates.deleteMany({ type: "car_reservation_reimbursement_sent" });
+```
+
 ## 8. ไม่อยู่ในขอบเขต
 
 - แบบฟอร์มเบิกของใบสนามบินและการคำนวณค่าสนามบิน
