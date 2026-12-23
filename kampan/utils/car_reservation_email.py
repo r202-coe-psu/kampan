@@ -122,11 +122,17 @@ def people_for(reservation, event):
 
 
 def in_app_people_for(reservation, event):
-    """ผู้รับแจ้งเตือนในระบบ: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน (อีเมลยังถึงทุกคนใน role)"""
+    """ผู้รับแจ้งเตือนในระบบ ต่างจากอีเมลสองเรื่อง: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน
+    (อีเมลยังถึงทุกคนใน role) และการโต้แย้งเวลาของใบที่ส่งเบิกแล้วถึงการเงินด้วย (อีเมลถึงผู้จัดรถอย่างเดียว)
+    """
     if event in ("approved", "approver_changed"):
         approver = car_reservation_flow.current_approver(reservation)
         return [approver] if approver else []
-    return people_for(reservation, event)
+    people = people_for(reservation, event)
+    if event == "close_disputed" and reservation.reimbursement_sent_at is not None:
+        # ใบที่ส่งเบิกแล้ว: การเงินต้องรู้ว่าเวลาที่ใช้คิดเงินถูกโต้แย้ง
+        people = [*people, *_role_members(reservation, "finance")]
+    return people
 
 
 def recipients_for(reservation, event):

@@ -458,6 +458,37 @@ def test_marking_twice_or_marking_an_unsent_request_is_already_handled(world):
     assert len(notices(world, world.dispatcher)) == 1
 
 
+# --- ผู้ขอโต้แย้งเวลาปิดงานหลังส่งเบิก ----------------------------------------------
+
+
+def dispute(world, app_):
+    app_.assignments[0].completed_at = datetime.datetime.now()
+    app_.save()
+    response = world.client(app_.creator).post(
+        f"{BASE}/{app_.id}/close_confirmation/{app_.assignments[0].assignment_id}"
+        f"?organization_id={world.org.id}",
+        data={"decision": "incorrect", "actual_end_date": "2026-11-20", "actual_end_time": "18:00"},
+    )
+    assert response.status_code == 302
+    assert history(app_)[-1] == "close_disputed"
+
+
+@pytest.mark.parametrize("state, told", [("unsent", False), ("waiting", True), ("done", True)])
+def test_finance_is_told_in_app_when_the_closing_time_of_a_sent_request_is_disputed(
+    world, mail_queue, state, told
+):
+    app_ = world.reservation() if state == "unsent" else world.sent()
+    if state == "done":
+        reimbursement.complete(app_, world.finance)
+
+    dispute(world, app_)
+
+    assert [event for event, _ in notices(world, world.finance)] == ["close_disputed"] * told
+    assert "close_disputed" in [event for event, _ in notices(world, world.dispatcher)]
+    # อีเมลยังถึงผู้จัดรถอย่างเดียวเหมือนเดิม
+    assert emails(mail_queue) == [("close_disputed", [world.dispatcher.email])]
+
+
 # --- หน้างานรอเบิก ------------------------------------------------------------
 
 
@@ -806,12 +837,15 @@ def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_his
     reimbursement.send(app_, world.dispatcher)
     reimbursement.complete(app_, world.finance)
     flow.log_document_issued(app_, world.finance, "ใบขอใช้รถ (PDF)")
+    for label in utils.car_reservation_finance.DOCUMENT_LABELS.values():
+        flow.log_document_issued(app_, world.finance, f"{label} (PDF)")
 
     for user in (world.dispatcher, world.finance, world.admin, create_user("Root", "Person", roles=["admin"])):
         doc = detail(world, user, app_)
         assert [node.get("data-state") for node in by_role(doc, "reimbursement-status")] == ["done"]
         log = by_role(doc, "audit-log")[0].text_content()
         assert "ยกเลิกการส่งเบิก" in log and "เหตุผลภายใน" in log and "เบิกแล้ว" in log
+        assert "ใบเบิกค่าใช้จ่ายในการเดินทาง" in log and "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง" in log
 
     for user in (world.requester, world.driver, world.member("Boss", "head"), world.member("Chief", "president")):
         doc = detail(world, user, app_)
@@ -830,6 +864,3 @@ def test_the_finance_documents_card_says_when_there_is_no_form(world):
     assert "ไม่มีแบบฟอร์มเบิกในระบบ" in card.text_content()
     assert by_role(detail(world, world.finance, unsent), "finance-documents") == []
     assert by_role(detail(world, world.dispatcher, airport), "finance-documents") == []
-    for label in utils.car_reservation_finance.DOCUMENT_LABELS.values():
-        flow.log_document_issued(app_, world.finance, f"{label} (PDF)")
-        assert "ใบเบิกค่าใช้จ่ายในการเดินทาง" in log and "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง" in log
