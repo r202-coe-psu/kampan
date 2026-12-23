@@ -20,7 +20,9 @@ def test_submitting_a_request_notifies_the_division_head_and_records_it_for_the_
     assert events_of(world.supervisor, world.org) == ["submitted"]
     own = notifications.inbox(world.requester, world.org)
     assert [(n.event, n.title) for n in own] == [("submitted", "คุณยื่นคำขอใช้รถแล้ว")]
-    # สิ่งที่ทำเองไม่นับเป็นเรื่องที่ยังไม่อ่าน
+    # สิ่งที่ทำเองเริ่มเป็นยังไม่อ่านเหมือนรายการอื่น จนกว่าจะกดเปิด
+    assert notifications.unread_count(world.requester, world.org) == 1
+    world.client_for(world.requester).get(f"{NOTI}/{own.first().id}/open?organization_id={world.org.id}")
     assert notifications.unread_count(world.requester, world.org) == 0
 
 
@@ -46,7 +48,7 @@ def test_dispatcher_assigning_a_driver_notifies_the_driver_and_the_next_approver
     assert events_of(world.holders["vehicle_unit_head"], world.org) == ["approved"]
     # อนุมัติเอง (ใหม่สุด) + แจ้งจากขั้นผู้บังคับบัญชา
     assert events_of(world.dispatcher, world.org) == ["approved", "approved"]
-    assert notifications.unread_count(world.dispatcher, world.org) == 1
+    assert notifications.unread_count(world.dispatcher, world.org) == 2
 
 
 NOTI = "/car_reservation/notifications"

@@ -33,7 +33,7 @@ def send(organization, users, *, module, event, title, actor=None, ref=None, mes
 
 
 def record_own_action(organization, actor, *, module, event, title, ref=None, message="", url=""):
-    """บันทึกสิ่งที่ผู้ใช้ทำเองลงแจ้งเตือนของเขา ตั้งเป็นอ่านแล้ว จะได้ไม่นับเป็นเรื่องที่ต้องดู"""
+    """บันทึกสิ่งที่ผู้ใช้ทำเองลงแจ้งเตือนของเขา (send() ข้ามคนที่ทำ) เริ่มเป็นยังไม่อ่านเหมือนรายการอื่น"""
     return models.Notification(
         organization=organization,
         user=actor,
@@ -44,7 +44,6 @@ def record_own_action(organization, actor, *, module, event, title, ref=None, me
         title=title,
         message=message,
         url=url,
-        read_at=datetime.datetime.now(),
     ).save()
 
 
