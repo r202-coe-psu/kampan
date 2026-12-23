@@ -227,6 +227,26 @@ def test_the_inbox_modal_offers_the_next_approver_too(world, second):
     assert "/inbox" in response.location
 
 
+def test_the_inbox_looks_up_the_next_approvers_once_per_step(world, monkeypatch):
+    a = world.holders["vehicle_unit_head"]
+    monkeypatch.setattr(flow, "_car_is_taken", lambda *args, **kwargs: None)
+    for _ in range(3):
+        at_vehicle_head(world, a)
+    looked_up = []
+    original = flow.eligible_approvers
+
+    def spy(organization, step_key, *args):
+        looked_up.append(step_key)
+        return original(organization, step_key, *args)
+
+    monkeypatch.setattr(flow, "eligible_approvers", spy)
+
+    doc = page(world, a, f"{INBOX}?organization_id={world.org.id}")
+
+    assert len(doc.xpath("//select[@name='next_approver']")) == 6  # สามใบ ตารางกับการ์ดมือถือ
+    assert looked_up == ["strategy_head"]
+
+
 def test_every_step_of_an_abroad_request_goes_to_the_chosen_person(world, second):
     chosen = {}
     for key in list(world.holders)[1:]:

@@ -1,4 +1,5 @@
 import datetime
+import functools
 import io
 import re
 
@@ -77,16 +78,20 @@ def chosen_user(field):
     return user
 
 
-def set_next_approver_choices(form, reservation):
+def set_next_approver_choices(form, reservation, candidates_for=None):
     """เติมช่องเลือกผู้อนุมัติขั้นถัดไป คืนข้อความเมื่อไม่มีใครดำรงตำแหน่งนั้น (อนุมัติไม่ได้)
 
     ขั้นสุดท้ายของเส้นทางไม่มีคนให้เลือก: ตัดช่องออกจากฟอร์ม
+    candidates_for(step_key) ส่งมาได้เมื่อหน้านั้นวนหลายคำขอ จะได้ไม่ query ผู้มีสิทธิ์ซ้ำต่อคำขอ
     """
     key = flow.next_step_key(reservation)
     if key is None:
         del form.next_approver
         return None
-    candidates = flow.eligible_approvers(reservation.organization, key, reservation.division)
+    if candidates_for:
+        candidates = candidates_for(key)
+    else:
+        candidates = flow.eligible_approvers(reservation.organization, key)
     forms.car_reservation.set_approver_choices(form.next_approver, flow.step_label(key), candidates)
     return None if candidates else flow.no_approver_error(key)
 
@@ -253,7 +258,7 @@ def request_filters(args):
     )
 
 
-def quick_decision_form(route, dom_id, reservation):
+def quick_decision_form(candidates_for, route, dom_id, reservation):
     """ฟอร์มใน modal อนุมัติ/ไม่อนุมัติของกล่องรออนุมัติ: next ตั้งเป็น URL กล่องนี้ และ id ไม่ซ้ำต่อ modal"""
     next_url = url_for("car_reservation.requests.inbox", organization_id=g.organization.id)
     if route == "deny":
@@ -262,7 +267,7 @@ def quick_decision_form(route, dom_id, reservation):
         form = forms.car_reservation.QuickApprovalForm(
             next=next_url, step=reservation.current_step
         )
-        form.no_approver = set_next_approver_choices(form, reservation)
+        form.no_approver = set_next_approver_choices(form, reservation, candidates_for)
     return forms.car_reservation.with_id_suffix(form, dom_id)
 
 
@@ -270,12 +275,15 @@ def quick_decision_form(route, dom_id, reservation):
 @acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
 def inbox():
     waiting = flow.inbox_for(g.organization, current_user._get_current_object())
+    candidates_for = functools.lru_cache(maxsize=None)(
+        functools.partial(flow.eligible_approvers, g.organization)
+    )
     return render_template(
         "/car_reservation/requests/inbox.html",
         organization=g.organization,
         reservations=waiting,
         step_key=flow.current_step_key,
-        quick_form=quick_decision_form,
+        quick_form=functools.partial(quick_decision_form, candidates_for),
         inbox_url=url_for(
             "car_reservation.requests.inbox", organization_id=g.organization.id
         ),
