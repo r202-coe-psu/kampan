@@ -1108,6 +1108,9 @@ def change_approver(request_id):
     form = forms.car_reservation.ApproverChangeForm()
     if not form.validate_on_submit():
         abort(400)
+    if not flow.can_see_progress(reservation, user):
+        # ตรวจก่อนเทียบขั้น: คำตอบที่ต่างกันจะบอกผู้ที่ยังไม่เห็นความคืบหน้าว่าคำขออยู่ขั้นไหน
+        abort(403)
     if form.step.data != str(reservation.current_step):
         return already_handled(reservation)
     if not flow.can_change_approver(reservation, user):

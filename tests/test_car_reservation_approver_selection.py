@@ -408,6 +408,17 @@ def test_the_change_modal_says_when_the_position_is_vacant(world):
     assert modal.xpath(".//button[@type='submit']")[0].get("disabled") is not None
 
 
+def test_guessing_the_step_does_not_reveal_it_to_the_requester(world, second):
+    b = second("vehicle_unit_head")
+    reservation = at_vehicle_head(world, world.holders["vehicle_unit_head"])
+
+    answers = {
+        change(world, world.requester, reservation, b, step=step).location for step in range(4)
+    }
+
+    assert len(answers) == 1
+
+
 def test_losing_the_role_stops_the_chosen_person_at_once(world):
     a = world.holders["vehicle_unit_head"]
     reservation = at_vehicle_head(world, a)
