@@ -307,7 +307,8 @@ class CarReservation(me.Document):
             ("organization", "assignments.car", "status", "departure_datetime"),
             ("organization", "assignments.driver", "status", "departure_datetime"),
             ("organization", "creator", "-created_date"),
-            ("organization", "-reimbursement_sent_at"),
+            # งานรอเบิกและ badge: reimbursed_at มาก่อน จึงไม่ต้องอ่านใบที่เบิกแล้วซึ่งสะสมขึ้นเรื่อย ๆ
+            ("organization", "reimbursed_at", "-reimbursement_sent_at", "-id"),
         ],
     }
 

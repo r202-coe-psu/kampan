@@ -77,7 +77,7 @@
 `kampan/models/car_reservations.py`
 - `CarReservation`: `reimbursement_sent_at`, `reimbursement_sent_by`, `reimbursed_at`, `reimbursed_by`
 - `AUDIT_ACTIONS`: `reimbursement_sent` ส่งเบิก, `reimbursement_cancelled` ยกเลิกการส่งเบิก, `reimbursement_completed` เบิกแล้ว, `reimbursement_reopened` แก้กลับเป็นรอเบิก
-- index สำหรับรายการของ finance: `("organization", "-reimbursement_sent_at")`
+- index สำหรับรายการและ badge ของ finance: `("organization", "reimbursed_at", "-reimbursement_sent_at", "-id")`
 
 ### กติกา: module ใหม่ `kampan/utils/car_reservation_reimbursement.py`
 
