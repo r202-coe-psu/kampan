@@ -1,6 +1,9 @@
 {# ส่วนประกอบเรื่องเบิก ใช้ร่วมกันในหน้างานทั้งหมด งานรอเบิก และหน้ารายละเอียด
    next_url: หน้ารายการที่ให้ปุ่มพากลับมา (ว่าง = กลับหน้ารายละเอียด) server รับเฉพาะหน้าที่อยู่ใน whitelist #}
 
+{% from '/base/components/modals.html' import ConfirmModal, DeleteModal, open_modal %}
+{% import '/base/html-renderer.html' as renderer %}
+
 {% macro ReimbursementStatus(reservation) %}
 {% if reservation.reimbursed_at %}
 <span class="badge badge-success badge-soft badge-sm tone-deep-success whitespace-nowrap font-medium align-middle" data-role="reimbursement-status" data-state="done">เบิกแล้ว {{ reservation.reimbursed_at.strftime('%d/%m/%Y') }}</span>
@@ -23,5 +26,42 @@
   <button type="submit" class="btn btn-success {{ class }}" data-role="complete"><i class="ph ph-check" aria-hidden="true"></i> เบิกแล้ว</button>
   {% endif %}
 </form>
+{% endif %}
+{% endmacro %}
+
+{# ปุ่มของผู้จัดรถ: ส่งเบิก (งานที่ยังไม่ปิดกดไม่ได้) หรือยกเลิกการส่ง เปิด modal จาก ManagerModals ของคำขอเดียวกัน
+   ปุ่มที่กดไม่ได้ใช้ aria-disabled แทน disabled เพื่อให้ focus ด้วยคีย์บอร์ดแล้ว tooltip ขึ้น #}
+{% macro ManagerAction(reservation, class='btn-sm', tooltip='tooltip-left') %}
+{% if reservation.status == 'active' %}
+<span class="tooltip {{ tooltip }}" data-tip="ต้องปิดงานก่อน">
+  <button type="button" class="btn btn-disabled {{ class }}" aria-disabled="true" aria-label="ส่งเบิก (ต้องปิดงานก่อน)" data-role="send-disabled">ส่งเบิก</button>
+</span>
+{% elif reservation.status == 'completed' and not reservation.reimbursement_sent_at %}
+<button type="button" class="btn btn-primary {{ class }}" data-role="open-send" onclick="{{ open_modal('send-' ~ reservation.id) }}">ส่งเบิก</button>
+{% elif reservation.reimbursement_sent_at and not reservation.reimbursed_at %}
+<button type="button" class="btn btn-error btn-soft {{ class }}" data-role="open-cancel-send" onclick="{{ open_modal('cancel-send-' ~ reservation.id) }}">ยกเลิกการส่ง</button>
+{% endif %}
+{% endmacro %}
+
+{# modal ของ ManagerAction วางนอกตาราง/การ์ด เพราะ dialog ในกล่องที่ซ่อนตามขนาดจอจะเปิดไม่ขึ้น #}
+{% macro ManagerModals(reservation, organization, csrf_token, warnings, cancel_form, next_url='') %}
+{% set hidden %}{{ csrf_token }}<input type="hidden" name="next" value="{{ next_url }}">{% endset %}
+{% if reservation.status == 'completed' and not reservation.reimbursement_sent_at %}
+{% call ConfirmModal('send-' ~ reservation.id, 'ส่งเบิกให้การเงิน',
+                     url_for('car_reservation.reimbursements.send', request_id=reservation.id, organization_id=organization.id),
+                     confirm_label='ยืนยันส่งเบิก', icon='ph-receipt', hidden=hidden) %}
+  <p class="break-words">{{ reservation.request_reason }} · {{ reservation.location }}</p>
+  <p class="text-sm">วันออกเดินทาง {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</p>
+  {% for warning in warnings %}
+  <div role="alert" class="alert alert-warning alert-soft mt-3 text-sm" data-role="send-warning"><i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ warning }}</span></div>
+  {% endfor %}
+{% endcall %}
+{% elif reservation.reimbursement_sent_at and not reservation.reimbursed_at %}
+{% call DeleteModal('cancel-send-' ~ reservation.id, 'ยกเลิกการส่งเบิก',
+                    url_for('car_reservation.reimbursements.cancel', request_id=reservation.id, organization_id=organization.id),
+                    confirm_label='ยืนยันยกเลิกการส่ง', cancel_label='ปิด', icon='ph-arrow-u-up-left', hidden=hidden) %}
+  <p class="break-words">{{ reservation.request_reason }} · {{ reservation.location }}</p>
+  {{ renderer.render_field(cancel_form.reason) }}
+{% endcall %}
 {% endif %}
 {% endmacro %}

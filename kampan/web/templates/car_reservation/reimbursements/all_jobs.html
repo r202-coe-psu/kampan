@@ -1,0 +1,155 @@
+{% extends "/car_reservation/base/default-page.html" %}
+{% from '/base/components/empty_state.html' import EmptyState %}
+{% from '/car_reservation/components/list_header.html' import ListHeader %}
+{% from '/car_reservation/components/reimbursement.html' import ReimbursementStatus, ManagerAction, ManagerModals %}
+{% import '/car_reservation/components/status_badge.html' as status_badge %}
+{% import '/base/html-renderer.html' as renderer %}
+{% import '/base/components/paginations/pagination.html' as paginated %}
+
+{% block title %}งานทั้งหมด{% endblock %}
+{% block page_icon %}ph-stack{% endblock %}
+{% block page_subtitle %}งานที่อนุมัติแล้วและเสร็จสิ้นของหน่วยงาน เลือกงานที่ต้องเบิกแล้วส่งให้การเงิน{% endblock %}
+
+{% block content %}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="card-body gap-4">
+    {{ ListHeader('รายการงาน', pagination.total) }}
+    <form method="get" class="flex flex-col gap-3 rounded-box border border-base-300 p-4" data-role="job-filters">
+      <input type="hidden" name="organization_id" value="{{ organization.id }}" />
+      <div class="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
+        <fieldset class="fieldset sm:col-span-2">
+          <legend class="fieldset-legend">ค้นหา</legend>
+          <label class="input w-full">
+            <i class="ph ph-magnifying-glass text-base-content/60"></i>
+            <input type="search" name="q" value="{{ filters.q }}" maxlength="128"
+                   placeholder="วัตถุประสงค์ / สถานที่" aria-label="ค้นหาวัตถุประสงค์หรือสถานที่" />
+          </label>
+        </fieldset>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">ประเภท</legend>
+          <select name="request_type" class="select w-full" aria-label="ประเภทคำขอ">
+            <option value="">ทุกประเภท</option>
+            {% for key, label in request_types %}
+            <option value="{{ key }}" {{ 'selected' if filters.request_type == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">สถานะเบิก</legend>
+          <select name="reimbursement" class="select w-full" aria-label="สถานะเบิก">
+            <option value="">ทั้งหมด</option>
+            {% for key, label in states %}
+            <option value="{{ key }}" {{ 'selected' if state == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <fieldset class="fieldset sm:col-span-2">
+          <legend class="fieldset-legend">วันออกเดินทาง</legend>
+          {% set date_from_field = {'id': 'date_from', 'name': 'date_from', 'data': filters.date_from, 'label': {'text': 'ตั้งแต่วันที่'}, 'errors': []} %}
+          {% set date_to_field = {'id': 'date_to', 'name': 'date_to', 'data': filters.date_to, 'label': {'text': 'ถึงวันที่'}, 'errors': []} %}
+          <div class="flex items-center gap-2" data-filter-dates>
+            <div class="min-w-0 flex-1">
+              {{ renderer.date_field(date_from_field, hide_label=True, clearable=True, aria_label='ตั้งแต่วันที่', placeholder_text='ตั้งแต่วันที่', auto_init=False) }}
+            </div>
+            <span class="text-base-content/60">–</span>
+            <div class="min-w-0 flex-1">
+              {{ renderer.date_field(date_to_field, hide_label=True, clearable=True, aria_label='ถึงวันที่', placeholder_text='ถึงวันที่', auto_init=False) }}
+            </div>
+          </div>
+          <script>initDatePickersIn(document.querySelector('[data-filter-dates]'));</script>
+        </fieldset>
+        <div class="flex flex-wrap justify-end gap-2 sm:col-span-2 sm:pb-1">
+          {% if filters.active or state %}
+          <a class="btn btn-ghost" href="{{ url_for('car_reservation.reimbursements.all_jobs', organization_id=organization.id) }}">
+            <i class="ph ph-x"></i> ล้างตัวกรอง
+          </a>
+          {% endif %}
+          <button type="submit" class="btn btn-primary"><i class="ph ph-funnel"></i> ค้นหา</button>
+        </div>
+      </div>
+    </form>
+    {% if reservations %}
+    <div class="hidden overflow-x-auto md:block">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>วัตถุประสงค์</th>
+            <th class="text-center">ปลายทาง</th>
+            <th class="text-center">วันออกเดินทาง</th>
+            <th class="text-center">สถานะ</th>
+            <th class="text-center">การเบิก</th>
+            <th class="w-px"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for reservation in reservations %}
+          <tr class="hover:bg-base-200/50" data-request="{{ reservation.id }}">
+            <td>
+              <a class="link link-hover font-medium" data-role="request-title"
+                 href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+              {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
+              {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
+              <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            </td>
+            <td class="text-center">{{ reservation.location }}</td>
+            <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
+            <td class="text-center">{{ status_badge.render(reservation) }}</td>
+            <td>
+              <div class="flex flex-col items-center gap-1 whitespace-nowrap">
+                {{ ReimbursementStatus(reservation) }}
+                {{ ManagerAction(reservation) }}
+              </div>
+            </td>
+            <td class="text-right">
+              <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูรายละเอียด" aria-label="ดูรายละเอียด" data-role="view-request"
+                 href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}"><i class="ph ph-eye text-lg"></i></a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="flex flex-col gap-3 md:hidden">
+      {% for reservation in reservations %}
+      <div class="card card-border bg-base-100" data-role="request-card">
+        <div class="card-body gap-2 p-4">
+          <div class="flex items-start justify-between gap-2">
+            <a class="link link-hover font-medium break-words" data-role="request-title"
+               href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+            <span class="shrink-0">{{ status_badge.render(reservation) }}</span>
+          </div>
+          <div class="text-sm text-base-content/70">
+            <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            <p class="break-words">ปลายทาง: {{ reservation.location }}</p>
+            <p>วันออกเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</p>
+          </div>
+          {% if reservation.is_urgent or reservation.is_insert or reservation.reimbursement_sent_at %}
+          <div class="flex flex-wrap gap-2">
+            {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
+            {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
+            {{ ReimbursementStatus(reservation) }}
+          </div>
+          {% endif %}
+          {{ ManagerAction(reservation, class='btn-block', tooltip='tooltip-top') }}
+          {# จอสัมผัสไม่มี hover จึงเขียนเหตุผลที่กดไม่ได้ไว้ใต้ปุ่มด้วย #}
+          {% if reservation.status == 'active' %}<p class="text-center text-xs text-base-content/60">ต้องปิดงานก่อน</p>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% for reservation in reservations %}
+    {{ ManagerModals(reservation, organization, post_form.csrf_token, send_warnings(reservation), cancel_send_form(reservation), next_url) }}
+    {% endfor %}
+    {% if pagination.pages > 1 %}
+    <nav aria-label="แบ่งหน้า" data-role="pagination">
+      {{ paginated.render_pagination(pagination, 'car_reservation.reimbursements.all_jobs', request.args) }}
+    </nav>
+    {% endif %}
+    {% elif filters.active or state %}
+    {{ EmptyState('ph-magnifying-glass', 'ไม่พบงานที่ตรงกับตัวกรอง', description='ลองเปลี่ยนคำค้นหรือล้างตัวกรอง') }}
+    {% else %}
+    {{ EmptyState('ph-stack', 'ยังไม่มีงาน', description='คำขอที่อนุมัติแล้วจะแสดงที่นี่') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

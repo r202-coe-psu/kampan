@@ -564,3 +564,168 @@ def test_the_menu_badge_counts_what_is_waiting(world):
 
     (badge,) = doc.xpath("//*[@data-testid='reimbursement-count']")
     assert badge.text_content().strip() == "2"
+
+
+# --- หน้างานทั้งหมด -----------------------------------------------------------
+
+
+def test_all_jobs_lists_approved_and_completed_requests_by_departure(world, create_org):
+    def job(day, reason, **values):
+        world.reservation(
+            request_reason=reason, departure_datetime=datetime.datetime(2026, 11, day, 8, 0), **values
+        )
+
+    job(1, "ปิดแล้วเก่า")
+    job(9, "ปิดแล้วใหม่")
+    job(5, "อนุมัติแล้ว", status="active")
+    for status in ("pending", "denied", "cancelled", "cancel_requested"):
+        job(7, status, status=status)
+    job(8, "ต่างหน่วยงาน", org=create_org("Other Org"))
+
+    expected = ["ปิดแล้วใหม่", "อนุมัติแล้ว", "ปิดแล้วเก่า"]
+    assert listed(open_page(world, world.dispatcher, "all")) == expected
+    # พารามิเตอร์สถานะของหน้า "คำขอของฉัน" ต้องไม่เปิดเผยใบนอกขอบเขต
+    assert listed(open_page(world, world.dispatcher, "all", status="pending")) == expected
+
+
+def test_only_the_dispatcher_and_admins_open_all_jobs(world, create_user):
+    for user in (world.admin, create_user("Root", "Person", roles=["admin"])):
+        assert open_page(world, user, "all") is not None
+    for user in (world.finance, world.requester, world.driver, world.member("Boss", "head")):
+        assert open_page(world, user, "all") is None
+
+
+def test_all_jobs_filters(world):
+    world.reservation(request_reason="ยังไม่ปิด", status="active")
+    world.reservation(request_reason="ยังไม่ส่ง", location="ภูเก็ต", request_type="airport")
+    world.sent(request_reason="รอเบิก", departure_datetime=datetime.datetime(2026, 11, 1, 8, 0))
+    done = world.sent(request_reason="เบิกแล้ว")
+    reimbursement.complete(done, world.finance)
+
+    def found(**params):
+        return sorted(listed(open_page(world, world.dispatcher, "all", **params)))
+
+    assert found(reimbursement="unsent") == ["ยังไม่ส่ง"]
+    assert found(reimbursement="waiting") == ["รอเบิก"]
+    assert found(reimbursement="done") == ["เบิกแล้ว"]
+    assert len(found(reimbursement="nonsense")) == 4
+    assert found(request_type="airport") == ["ยังไม่ส่ง"]
+    assert found(q="ภูเก็ต") == ["ยังไม่ส่ง"]
+    assert found(date_from="2026-11-01", date_to="2026-11-02") == ["รอเบิก"]
+    assert found(q="กรุงเทพ", reimbursement="done") == ["เบิกแล้ว"]
+    assert found(q="ไม่มีเลย") == []
+
+
+def test_each_job_shows_what_can_be_done_about_its_reimbursement(world):
+    active = world.reservation(status="active")
+    unsent = world.reservation()
+    waiting = world.sent()
+    done = world.sent()
+    reimbursement.complete(done, world.finance)
+    doc = open_page(world, world.dispatcher, "all")
+
+    def controls(app_):
+        roles = ("send-disabled", "open-send", "open-cancel-send")
+        return [role for role in roles if by_role(row_of(doc, app_), role)]
+
+    assert controls(active) == ["send-disabled"]
+    assert controls(unsent) == ["open-send"]
+    assert controls(waiting) == ["open-cancel-send"]
+    assert controls(done) == []
+    states = {
+        app_.id: [node.get("data-state") for node in by_role(row_of(doc, app_), "reimbursement-status")]
+        for app_ in (active, unsent, waiting, done)
+    }
+    assert states == {active.id: [], unsent.id: [], waiting.id: ["waiting"], done.id: ["done"]}
+
+
+def test_the_disabled_send_button_explains_itself_to_mouse_and_keyboard_users(world):
+    app_ = world.reservation(status="active")
+
+    (button,) = by_role(row_of(open_page(world, world.dispatcher, "all"), app_), "send-disabled")
+
+    # aria-disabled ไม่ใช่ disabled: ปุ่มยังรับ focus ได้ tooltip จึงขึ้นตอนใช้คีย์บอร์ด
+    assert button.get("aria-disabled") == "true" and button.get("disabled") is None
+    assert button.get("type") == "button" and button.get("onclick") is None
+    assert button.getparent().get("data-tip") == "ต้องปิดงานก่อน"
+    assert "ต้องปิดงานก่อน" in button.get("aria-label")
+
+
+def submit_modal(client, doc, dialog_id, **data):
+    """ส่งฟอร์มใน modal ตามที่เบราว์เซอร์ส่ง"""
+    (form,) = doc.xpath(f"//dialog[@id='{dialog_id}']/form[@method='post']")
+    return client.post(form.get("action"), data={**dict(form.form_values()), **data})
+
+
+def test_sending_and_cancelling_from_the_list_return_to_the_same_filtered_page(world):
+    app_ = world.reservation(request_reason="งานหนึ่ง")
+    client = world.client(world.dispatcher)
+
+    doc = open_page(world, world.dispatcher, "all", q="งานหนึ่ง", request_type="domestic")
+    location = submit_modal(client, doc, f"send-{app_.id}").headers["Location"]
+    back_page = client.get(location)
+    assert back_page.request.path == f"{BASE}/all"
+    assert back_page.request.args["q"] == "งานหนึ่ง"
+    assert back_page.request.args["request_type"] == "domestic"
+    assert history(app_) == ["reimbursement_sent"]
+
+    doc = lxml_html.fromstring(back_page.get_data(as_text=True))
+    submit_modal(client, doc, f"cancel-send-{app_.id}", reason="ส่งผิดใบ")
+    assert history(app_) == ["reimbursement_sent", "reimbursement_cancelled"]
+
+
+def warnings_for(world, app_):
+    doc = open_page(world, world.dispatcher, "all")
+    (dialog,) = doc.xpath(f"//dialog[@id='send-{app_.id}']")
+    return " ".join(node.text_content() for node in by_role(dialog, "send-warning"))
+
+
+@pytest.mark.parametrize("answer, expected", [(None, True), ("disputed", True), ("confirmed", False)])
+def test_the_send_modal_warns_about_unsettled_closing_times(world, answer, expected):
+    now = datetime.datetime.now()
+    app_ = world.reservation(
+        assignments=[
+            models.CarAssignment(car=world.car, driver=world.driver, completed_at=now, close_confirmation="confirmed"),
+            models.CarAssignment(car=world.car, driver=world.driver, completed_at=now, close_confirmation=answer),
+        ]
+    )
+
+    assert ("เวลาปิดงาน" in warnings_for(world, app_)) is expected
+    # เตือนอย่างเดียว ไม่บล็อก
+    world.post(world.dispatcher, app_, "send")
+    assert history(app_) == ["reimbursement_sent"]
+
+
+def test_the_send_modal_warns_when_no_active_finance_officer_would_be_told(world):
+    app_ = world.reservation()
+    assert "ยังไม่มีเจ้าหน้าที่การเงิน" not in warnings_for(world, app_)
+
+    models.OrganizationUserRole.objects(user=world.finance).update(set__status="disactive")
+
+    assert "ยังไม่มีเจ้าหน้าที่การเงิน จะไม่มีใครได้รับแจ้ง" in warnings_for(world, app_)
+
+
+@pytest.mark.parametrize("path, who", [("all", "dispatcher"), ("reimbursements", "finance")])
+def test_the_lists_load_permissions_once_however_many_rows_they_have(world, monkeypatch, path, who):
+    from mongomock.collection import Collection
+
+    lookups = []
+    find = Collection.find
+    monkeypatch.setattr(
+        Collection, "find", lambda self, *a, **k: lookups.append(self.name) or find(self, *a, **k)
+    )
+
+    def member_lookups():
+        lookups.clear()
+        open_page(world, getattr(world, who), path)
+        return lookups.count("organization_user_roles")
+
+    world.sent()
+    world.reservation()
+    few = member_lookups()
+    for _ in range(8):
+        world.sent()
+        world.reservation()
+
+    assert few > 0
+    assert member_lookups() == few

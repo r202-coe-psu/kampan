@@ -15,6 +15,10 @@ NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเ�
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
 
+CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
+CLOSE_DISPUTED_WARNING = "ผู้ขอแจ้งว่าเวลาปิดงานไม่ถูกต้อง"
+NO_FINANCE_WARNING = "ยังไม่มีเจ้าหน้าที่การเงิน จะไม่มีใครได้รับแจ้ง"
+
 # ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
 MANAGER_ROLES = frozenset({"dispatcher", "admin"})
 # ผู้เห็นงานรอเบิก กดเบิกแล้ว/แก้กลับ และออกเอกสารการเงิน
@@ -49,6 +53,41 @@ def can_manage(organization, user):
 
 def can_view_queue(organization, user):
     return access_for(organization, user).can_view_queue
+
+
+# ตัวกรองสถานะเบิกของหน้างานทั้งหมด ("ยังไม่ส่ง" นับเฉพาะใบที่ปิดงานแล้ว)
+STATES = [("unsent", "ยังไม่ส่ง"), ("waiting", "รอเบิก"), ("done", "เบิกแล้ว")]
+STATE_QUERIES = {
+    "unsent": {"status": "completed", "reimbursement_sent_at": None},
+    "waiting": {"reimbursement_sent_at__ne": None, "reimbursed_at": None},
+    "done": {"reimbursed_at__ne": None},
+}
+
+
+def all_jobs(organization, state=""):
+    """งานที่อนุมัติแล้วและที่เสร็จสิ้นของ org เดินทางล่าสุดขึ้นก่อน กรองตาม STATES ได้"""
+    jobs = models.CarReservation.objects(
+        organization=organization, status__in=["active", "completed"]
+    ).order_by("-departure_datetime", "-id")
+    return jobs.filter(**STATE_QUERIES[state]) if state else jobs
+
+
+def has_finance_officer(organization):
+    """มีคนได้รับแจ้งเมื่อส่งเบิกไหม (สมาชิก active ที่ถือ role finance)"""
+    return bool(flow.members_with_role(organization, "finance"))
+
+
+def send_warnings(app, has_finance):
+    """คำเตือนใน modal ส่งเบิก (เตือนอย่างเดียว ไม่บล็อก) has_finance โหลดครั้งเดียวต่อหน้า"""
+    closings = {assignment.close_confirmation_status() for assignment in app.assignments}
+    warnings = []
+    if "pending" in closings:
+        warnings.append(CLOSE_PENDING_WARNING)
+    if "disputed" in closings:
+        warnings.append(CLOSE_DISPUTED_WARNING)
+    if not has_finance:
+        warnings.append(NO_FINANCE_WARNING)
+    return warnings
 
 
 def queue(organization, done=False):

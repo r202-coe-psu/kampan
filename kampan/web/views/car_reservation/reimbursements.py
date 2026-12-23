@@ -9,7 +9,7 @@ from flask import Blueprint, abort, flash, g, redirect, render_template, request
 from flask_login import current_user
 from flask_mongoengine import Pagination
 
-from kampan import utils
+from kampan import models, utils
 from kampan.web import acl, forms
 from kampan.web.views.car_reservation import requests as request_views
 
@@ -28,6 +28,9 @@ def viewer():
 
 # หน้าที่ปุ่มพากลับไปได้: {endpoint: query string ที่คงไว้} (whitelist ไม่รับ URL อิสระ)
 RETURN_PAGES = {
+    "car_reservation.reimbursements.all_jobs": (
+        "q", "request_type", "reimbursement", "date_from", "date_to", "page",
+    ),
     "car_reservation.reimbursements.index": ("tab", "page"),
 }
 
@@ -56,6 +59,46 @@ def paginate(reservations):
     last_page = max(1, -(-reservations.count() // request_views.REQUESTS_PER_PAGE))
     page = min(max(request.args.get("page", default=1, type=int), 1), last_page)
     return Pagination(reservations, page=page, per_page=request_views.REQUESTS_PER_PAGE)
+
+
+def modal_context():
+    """ค่าที่ปุ่มและ modal ส่งเบิก/ยกเลิกการส่งต้องใช้ (โหลดครั้งเดียวต่อหน้า ใช้ได้ทุกแถว)"""
+    has_finance = reimbursement.has_finance_officer(g.organization)
+    return {
+        "send_warnings": lambda app: reimbursement.send_warnings(app, has_finance),
+        "cancel_send_form": lambda app: forms.car_reservation.with_id_suffix(
+            forms.car_reservation.ReimbursementCancelForm(formdata=None), app.id
+        ),
+    }
+
+
+@module.route("/all")
+@acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
+def all_jobs():
+    """งานทั้งหมดของ org ที่อนุมัติแล้วหรือเสร็จสิ้น ผู้จัดรถเลือกใบที่ต้องเบิกจากหน้านี้"""
+    _, access = viewer()
+    if not access.can_manage:
+        abort(403)
+    filters = request_views.request_filters(request.args)
+    filters.status = ""  # หน้านี้กรองด้วยสถานะเบิก ไม่ใช่สถานะคำขอ
+    state = request.args.get("reimbursement", "")
+    state = state if state in reimbursement.STATE_QUERIES else ""
+    pagination = paginate(
+        reimbursement.all_jobs(g.organization, state).filter(**filters.query)
+    )
+    return render_template(
+        "/car_reservation/reimbursements/all_jobs.html",
+        organization=g.organization,
+        reservations=pagination.items,
+        pagination=pagination,
+        filters=filters,
+        state=state,
+        states=reimbursement.STATES,
+        request_types=models.car_reservations.RESERVATION_TYPES,
+        post_form=forms.post_action.PostActionForm(),
+        next_url=request.full_path,
+        **modal_context(),
+    )
 
 
 @module.route("/reimbursements")
