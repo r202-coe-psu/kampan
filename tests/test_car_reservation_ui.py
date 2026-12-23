@@ -581,6 +581,24 @@ def test_detail_breadcrumb_sits_above_the_title_and_leads_to_the_list_the_viewer
         assert "ย้อนกลับ" not in words(action_bar(doc))
 
 
+def test_detail_breadcrumb_of_a_driver_who_is_also_finance_follows_the_job(
+    world, create_user, assign_user_to_org
+):
+    both = create_user("Both", "Ui")
+    assign_user_to_org(both, world.org, roles=["driver", "finance"])
+    now = datetime.datetime(2031, 1, 11, 9, 0)
+
+    def sent(driver=None):
+        return world.reservation(
+            status="completed",
+            reimbursement_sent_at=now,
+            assignments=[models.CarAssignment(car=world.car, driver=driver, completed_at=now)],
+        )
+
+    assert crumbs(detail(world, both, sent()))[0][0] == "งานรอเบิก"
+    assert crumbs(detail(world, both, sent(driver=both)))[0][0] == "รายการงาน"
+
+
 @pytest.mark.parametrize(
     "viewer, path, expected",
     [

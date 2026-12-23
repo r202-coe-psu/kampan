@@ -14,12 +14,16 @@ def reservation_list(reservation):
     organization, user = g.organization, current_user._get_current_object()
     inbox = ("รายการรออนุมัติ", "car_reservation.requests.inbox")
     tasks = ("รายการงาน", "car_reservation.tasks.index")
+    # พขร. ล้วนไม่มีเมนูคำขอของฉัน
+    own = (
+        tasks
+        if flow.is_driver_only(organization, user)
+        else ("คำขอของฉัน", "car_reservation.requests.index")
+    )
     if flow.can_act(reservation, user):
         return inbox
-    if flow.is_driver_only(organization, user):
-        return tasks
     if reservation.creator == user:
-        return "คำขอของฉัน", "car_reservation.requests.index"
+        return own
     if flow.has_role(organization, user, "driver") and any(
         assignment.driver == user for assignment in reservation.assignments
     ):
@@ -31,7 +35,7 @@ def reservation_list(reservation):
         return "งานรอเบิก", "car_reservation.reimbursements.index"
     if flow.is_approver(organization, user):
         return inbox
-    return "คำขอของฉัน", "car_reservation.requests.index"
+    return own
 
 
 def reservation_crumbs(reservation):
