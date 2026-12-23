@@ -470,6 +470,26 @@ def test_cancelling_from_a_stale_copy_keeps_the_change_in_the_history(world, sec
     assert actions[-2:] == ["approver_changed", "cancel_requested"]
 
 
+@pytest.mark.parametrize("meanwhile", ["changed", "approved", "cancelled"])
+def test_changing_from_a_stale_copy_is_refused(world, second, meanwhile):
+    a = world.holders["vehicle_unit_head"]
+    b, c = second("vehicle_unit_head"), second("vehicle_unit_head", "Third")
+    reservation = at_vehicle_head(world, a)
+    stale = models.CarReservation.objects.get(id=reservation.id)
+    if meanwhile == "changed":
+        flow.change_approver(reservation, world.dispatcher, b)
+    elif meanwhile == "approved":
+        flow.approve(reservation, a)
+    else:
+        flow.cancel(reservation, world.requester)
+    before = models.CarReservation.objects.get(id=reservation.id).to_mongo()
+
+    with pytest.raises(flow.ConcurrentChangeError):
+        flow.change_approver(stale, world.dispatcher, c)
+
+    assert models.CarReservation.objects.get(id=reservation.id).to_mongo() == before
+
+
 # --- แจ้งเตือนในระบบ (อีเมลยังถึงทุกคนใน role) ---
 
 
