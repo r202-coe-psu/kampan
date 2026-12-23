@@ -1,10 +1,11 @@
 """ผู้อนุมัติแต่ละขั้นเลือกคนของขั้นถัดไป: ใบไปถึงคนนั้นคนเดียว (#108)"""
 
+import pandas
 import pytest
 from lxml import html as lxml_html
 
 from kampan import models
-from kampan.utils import car_reservation_email
+from kampan.utils import car_reservation_email, organizations
 from kampan.utils import car_reservation_flow as flow
 from scripts.migrate_car_reservation_approvers import migrate
 from tests.test_car_reservation import (  # noqa: F401 (fixtures)
@@ -601,6 +602,70 @@ def test_the_admin_takes_over_when_the_chooser_leaves_after_being_told(world, ad
     save_roles(world, admin, world.dispatcher, ["staff"])
 
     assert lost_notices(reservation) == [world.dispatcher, admin]
+
+
+@pytest.fixture
+def waiting_for_the_head_to_choose_again(world, admin):
+    """ผู้จัดรถที่ถูกเลือกหลุดตำแหน่งแล้ว หัวหน้าฝ่ายที่เลือกเขาได้แจ้งเตือนแล้วแต่ยังไม่ได้เลือกคนใหม่"""
+    reservation = request_at_dispatcher(world)
+    save_roles(world, admin, world.dispatcher, ["staff"])
+    assert lost_notices(reservation) == [world.supervisor]
+    return reservation
+
+
+def upload_members(world, admin, user, division_name, monkeypatch):
+    row = {
+        "Email": user.email,
+        "ชื่อ-นามสกุล (ภาษากฤษ)": user.get_name(),
+        "ตำแหน่ง": "",
+        "แผนก": division_name,
+    }
+    monkeypatch.setattr(organizations.pandas, "read_excel", lambda _: pandas.DataFrame([row]))
+    with world.client_for(admin).application.test_request_context():
+        organizations.process_member_upload_file(None, world.org, admin)
+
+
+@pytest.mark.parametrize("how", ["moved", "removed", "division deleted", "excel upload"])
+def test_the_admin_takes_over_when_the_head_who_chose_leaves_the_division(
+    world, admin, how, waiting_for_the_head_to_choose_again, monkeypatch
+):
+    client, head = world.client_for(admin), membership(world, world.supervisor)
+    other = models.Division(name="Elsewhere", organization=world.org, created_by=admin).save()
+    base = f"/organizations/divisions/{world.division.id}"
+    query = f"?organization_id={world.org.id}"
+
+    if how == "moved":
+        client.post(
+            f"/organizations/divisions/{other.id}/add-member{query}", data={"members": [str(head.id)]}
+        )
+    elif how == "removed":
+        client.post(f"{base}/division_user/{head.id}/remove{query}")
+    elif how == "division deleted":
+        client.post(f"{base}/delete{query}")
+    else:
+        upload_members(world, admin, world.supervisor, "Elsewhere", monkeypatch)
+
+    head.reload()
+    assert head.division != world.division
+    assert lost_notices(waiting_for_the_head_to_choose_again) == [world.supervisor, admin]
+
+
+def test_leaving_an_unrelated_division_tells_nobody(
+    world, admin, waiting_for_the_head_to_choose_again
+):
+    head = membership(world, world.supervisor)
+    elsewhere = models.Division(name="Elsewhere", organization=world.org, created_by=admin).save()
+    head.division = elsewhere
+    head.save()
+
+    world.client_for(admin).post(
+        f"/organizations/divisions/{elsewhere.id}/division_user/{head.id}/remove"
+        f"?organization_id={world.org.id}"
+    )
+
+    head.reload()
+    assert head.division is None
+    assert lost_notices(waiting_for_the_head_to_choose_again) == [world.supervisor]
 
 
 def test_nobody_is_told_when_no_request_is_waiting_for_that_person(world, admin):

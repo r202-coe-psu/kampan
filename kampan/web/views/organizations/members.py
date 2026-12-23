@@ -266,7 +266,7 @@ def edit_roles(organization_id, org_user_id):
     )
     org_user.save()
     utils.car_reservation_email.notify_lost_approver(
-        organization, org_user.user, roles_before - active_roles(org_user)
+        organization, org_user.user, roles_before - active_roles(org_user), org_user.division
     )
     flash(f"บันทึกตำแหน่งของ {org_user.display_fullname()} แล้ว", "success")
     return redirect(
@@ -289,7 +289,9 @@ def remove_org_user(organization_id, org_user_id):
         "X-Forwarded-For", request.remote_addr
     )
     org_user.save()
-    utils.car_reservation_email.notify_lost_approver(organization, org_user.user, roles_before)
+    utils.car_reservation_email.notify_lost_approver(
+        organization, org_user.user, roles_before, org_user.division
+    )
     flash(f"นำ {org_user.display_fullname()} ออกจากองค์กรแล้ว", "success")
     return redirect(
         url_for(

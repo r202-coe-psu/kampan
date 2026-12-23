@@ -266,7 +266,7 @@ def notify_in_app(reservation, event, actor=None):
         )
 
 
-def notify_lost_approver(organization, user, lost_roles):
+def notify_lost_approver(organization, user, lost_roles, division=None):
     """user เพิ่งหลุดจาก lost_roles: แจ้งในระบบถึงคนที่เลือกผู้อนุมัติใหม่ได้ ของคำขอที่ไม่เหลือใครอนุมัติ
 
     ไม่ส่ง actor: admin ที่ถอดตำแหน่งอาจเป็นคนที่ต้องเลือกใหม่เอง และ send() ข้ามคนที่เป็น actor
@@ -274,7 +274,7 @@ def notify_lost_approver(organization, user, lost_roles):
     if user is None or not lost_roles:
         return
     for reservation in car_reservation_flow.requests_left_without_approver(
-        organization, user, lost_roles
+        organization, user, lost_roles, division
     ):
         utils_notifications.send(
             organization,
@@ -282,6 +282,14 @@ def notify_lost_approver(organization, user, lost_roles):
             title=IN_APP_TITLES["approver_lost"],
             **_notice_of(reservation, "approver_lost"),
         )
+
+
+def notify_left_division(organization, org_user, previous):
+    """org_user เพิ่งออกจากฝ่าย previous: ถ้าเป็นหัวหน้า เขาไม่ใช่คนเลือกผู้อนุมัติของคำขอฝ่ายนั้นแล้ว"""
+    if previous is None or org_user.division == previous:
+        return
+    if org_user.status == "active" and "head" in org_user.roles:
+        notify_lost_approver(organization, org_user.user, {"head"}, previous)
 
 
 _COMMENT_ACTIONS = (

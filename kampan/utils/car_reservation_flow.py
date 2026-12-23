@@ -903,9 +903,12 @@ def approver_choosers(app: "models.CarReservation") -> list:
 
 
 def requests_left_without_approver(
-    organization: "models.Organization", user: "models.User", lost_roles: set[str]
+    organization: "models.Organization",
+    user: "models.User",
+    lost_roles: set[str],
+    division: "models.Division | None" = None,
 ) -> list["models.CarReservation"]:
-    """คำขอที่ต้องมีคนเลือกผู้อนุมัติใหม่ เพราะ user เพิ่งหลุดจาก lost_roles
+    """คำขอที่ต้องมีคนเลือกผู้อนุมัติใหม่ เพราะ user เพิ่งหลุดจาก lost_roles (role head = หัวหน้าของฝ่าย division)
 
     คือคำขอที่รอ user อยู่ และคำขอที่ผู้อนุมัติหลุดไปก่อนแล้วโดย user เป็นคนที่ต้องเลือกใหม่ (หน้าที่ย้ายไป admin)
     """
@@ -920,9 +923,16 @@ def requests_left_without_approver(
         if approver is not None and _may_decide(app, approver, held_roles(organization, approver)):
             continue
         previous_key = app.route_snapshot[app.current_step - 1]
-        previous_role = "head" if previous_key == "supervisor" else previous_key
+        if previous_key == "supervisor":
+            lost_previous = (
+                "head" in lost_roles
+                and division is not None
+                and _ref_id(app.division) == _ref_id(division)
+            )
+        else:
+            lost_previous = previous_key in lost_roles
         was_waiting = key in lost_roles and _ref_id(approver) == user.id
-        was_chooser = previous_role in lost_roles and any(
+        was_chooser = lost_previous and any(
             a.step_key == previous_key and _ref_id(a.decided_by) == user.id
             for a in app.step_approvals
         )
