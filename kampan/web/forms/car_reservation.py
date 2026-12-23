@@ -841,7 +841,8 @@ def set_approver_choices(field, step_label, candidates, selected=None):
     field.label.text = f"ส่งต่อให้{step_label}"
     field.choices = [(str(candidate.user.id), candidate.label) for candidate in candidates]
     if len(candidates) != 1:
-        field.choices.insert(0, ("", f"เลือก{step_label}"))
+        # hidden: เป็นข้อความในช่องตอนยังไม่เลือก แต่ไม่อยู่ในรายการให้กด
+        field.choices.insert(0, ("", f"เลือก{step_label}", {"hidden": True}))
     if not field.data:
         field.data = selected or field.choices[0][0]
 

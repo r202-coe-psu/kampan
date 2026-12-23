@@ -140,6 +140,9 @@ def test_choices_are_every_active_holder_with_the_acting_ones_marked(world, seco
         (str(a.id), a.get_name(), False),
         (str(acting.id), f"{acting.get_name()} (รักษาการ)", False),
     ]
+    # ข้อความ "เลือก..." แสดงในช่องเท่านั้น ไม่ใช่ตัวเลือกในรายการ
+    shown = doc.xpath('//select[@name="next_approver"]/option[not(@hidden)]')
+    assert [option.get("value") for option in shown] == [str(a.id), str(acting.id)]
 
 
 def test_a_single_holder_is_preselected_and_used_when_nothing_is_sent(world):
