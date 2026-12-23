@@ -1,0 +1,8 @@
+{% import '/base/html-renderer.html' as renderer %}
+
+{# ช่องเลือกผู้อนุมัติแบบค้นหาชื่อได้: ตัวเลือกค่าว่างจาก set_approver_choices เป็นข้อความในช่อง ไม่อยู่ในรายการ #}
+{% macro ApproverSelect(field) %}
+{% set blank = field.choices | selectattr(0, 'equalto', '') | first %}
+{{ renderer.dropdown_select(field, required=True, block_empty=True, searchable=True,
+     choices=field.choices | rejectattr(0, 'equalto', '') | list, placeholder=blank[1] if blank else 'เลือก...') }}
+{% endmacro %}

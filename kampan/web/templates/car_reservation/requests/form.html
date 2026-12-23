@@ -1,4 +1,5 @@
 {% extends '/car_reservation/base/default-page.html' %}
+{% from '/car_reservation/components/approver_select.html' import ApproverSelect %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
@@ -89,7 +90,7 @@
     </div>
     {% else %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ renderer.render_select_field(form.next_approver, required=True, optionals={'required': True}) }}
+      {{ ApproverSelect(form.next_approver) }}
     </div>
     {% endif %}
     {% endcall %}

@@ -1,4 +1,5 @@
 {% extends '/car_reservation/base/default-page.html' %}
+{% from '/car_reservation/components/approver_select.html' import ApproverSelect %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
@@ -337,7 +338,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ no_approver }}</span>
       </div>
       {% elif form.next_approver %}
-      {{ renderer.render_select_field(form.next_approver, required=True, optionals={'required': True}) }}
+      {{ ApproverSelect(form.next_approver) }}
       {% endif %}
       {{ renderer.render_field(form.comment) }}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -454,7 +455,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ approver_form.no_approver }}</span>
       </div>
       {% else %}
-      {{ renderer.render_select_field(approver_form.approver, required=True, optionals={'required': True}) }}
+      {{ ApproverSelect(approver_form.approver) }}
       {% endif %}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>

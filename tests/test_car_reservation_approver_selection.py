@@ -86,10 +86,15 @@ def page(world, user, url):
     return lxml_html.fromstring(response.get_data(as_text=True))
 
 
+def pickers(doc, name):
+    """ช่องเลือกแบบค้นหาได้ (dropdown_select) ของ field ชื่อ name"""
+    return doc.xpath(f"//*[@data-dropdown-select][.//input[@type='hidden' and @name='{name}']]")
+
+
 def options(doc, name):
     return [
-        (o.get("value"), " ".join(o.text_content().split()), o.get("selected") is not None)
-        for o in doc.xpath(f"//select[@name='{name}']")[0].xpath("./option")
+        (o.get("data-value"), " ".join(o.text_content().split()), o.get("aria-selected") == "true")
+        for o in pickers(doc, name)[0].xpath(".//*[@role='option']")
     ]
 
 
@@ -137,13 +142,25 @@ def test_choices_are_every_active_holder_with_the_acting_ones_marked(world, seco
     doc = page(world, world.dispatcher, detail_url(world, reservation))
 
     assert options(doc, "next_approver") == [
-        ("", "เลือกหัวหน้าหน่วยยานพาหนะ", True),
         (str(a.id), a.get_name(), False),
         (str(acting.id), f"{acting.get_name()} (รักษาการ)", False),
     ]
     # ข้อความ "เลือก..." แสดงในช่องเท่านั้น ไม่ใช่ตัวเลือกในรายการ
-    shown = doc.xpath('//select[@name="next_approver"]/option[not(@hidden)]')
-    assert [option.get("value") for option in shown] == [str(a.id), str(acting.id)]
+    [picker] = pickers(doc, "next_approver")
+    assert picker.xpath(".//*[@data-dd-label]")[0].text == "เลือกหัวหน้าหน่วยยานพาหนะ"
+    assert picker.xpath(".//input[@type='hidden']/@value") == [""]
+
+
+def test_the_approver_picker_is_searchable_and_must_be_filled(world, second):
+    second("vehicle_unit_head")
+    reservation = request_at_dispatcher(world)
+
+    [picker] = pickers(page(world, world.dispatcher, detail_url(world, reservation)), "next_approver")
+
+    assert len(picker.xpath(".//input[contains(@class, 'dd-search-input')]")) == 1
+    # ช่องค้นหาไม่มี name จึงไม่ถูกส่งไปกับฟอร์ม
+    assert picker.xpath(".//input/@name") == ["next_approver"]
+    assert picker.get("data-block-empty") is not None
 
 
 def test_a_single_holder_is_preselected_and_used_when_nothing_is_sent(world):
@@ -213,8 +230,8 @@ def test_the_inbox_modal_offers_the_next_approver_too(world, second):
     inbox = f"{INBOX}?organization_id={world.org.id}"
 
     doc = page(world, a, inbox)
-    ids = doc.xpath("//select[@name='next_approver']/@id")
-    assert len(options(doc, "next_approver")) == 3
+    ids = doc.xpath("//input[@name='next_approver']/@id")
+    assert len(options(doc, "next_approver")) == 2
     assert len(ids) == len(set(ids)) == 2  # ตารางกับการ์ดมือถือ
 
     response = approve(
@@ -244,7 +261,7 @@ def test_the_inbox_looks_up_the_next_approvers_once_per_step(world, monkeypatch)
 
     doc = page(world, a, f"{INBOX}?organization_id={world.org.id}")
 
-    assert len(doc.xpath("//select[@name='next_approver']")) == 6  # สามใบ ตารางกับการ์ดมือถือ
+    assert len(pickers(doc, "next_approver")) == 6  # สามใบ ตารางกับการ์ดมือถือ
     assert looked_up == ["strategy_head"]
 
 
@@ -261,7 +278,7 @@ def test_every_step_of_an_abroad_request_goes_to_the_chosen_person(world, second
             data = {**step_data(world, key), "next_approver": str(chosen[next_key].id)}
         else:
             doc = page(world, actors[key], detail_url(world, reservation))
-            assert not doc.xpath("//select[@name='next_approver']")
+            assert not pickers(doc, "next_approver")
             data = step_data(world, key)
         assert approve(world, actors[key], reservation, **data).status_code == 302
 
@@ -294,7 +311,7 @@ def test_the_urgent_form_says_when_there_is_no_physical_director(world):
 
     [notice] = doc.xpath("//*[@data-role='no-approver']")
     assert "ยังไม่มีผู้ดำรงตำแหน่งผู้อำนวยการกองกายภาพ" in notice.text_content()
-    assert not doc.xpath("//select[@name='next_approver']")
+    assert not pickers(doc, "next_approver")
     [button] = doc.xpath("//*[@data-role='form-actions']//button[@type='submit']")
     assert button.get("disabled") is not None
 
@@ -405,7 +422,7 @@ def test_the_change_modal_says_when_the_position_is_vacant(world):
 
     [modal] = doc.xpath("//dialog[@id='approver-modal']")
     assert "ยังไม่มีผู้ดำรงตำแหน่งหัวหน้าหน่วยยานพาหนะ" in modal.text_content()
-    assert not modal.xpath(".//select")
+    assert not modal.xpath(".//*[@data-dropdown-select]")
     assert modal.xpath(".//button[@type='submit']")[0].get("disabled") is not None
 
 
