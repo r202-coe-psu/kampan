@@ -34,7 +34,7 @@
       {{ SearchSelect(form.driver) }}
     </div>
     {# รถของงานหลักที่ พขร. คนนี้ขับอยู่ยังเลือกได้ (งานแทรกใช้รถร่วม) รถของ พขร. คนอื่นที่ทับเวลาเลือกไม่ได้ #}
-    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, reload=true, driver_input='driver',
+    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, reload=true, driver_input='driver',
                  window_inputs=['departure_date', 'departure_time', 'return_date', 'return_time']) }}
     <div class="relative">
       {{ renderer.render_select_field(form.car) }}

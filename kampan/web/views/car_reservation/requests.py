@@ -427,6 +427,15 @@ def driver_choices_for(organization):
     ]
 
 
+def car_picker_context(timeline, picker_error):
+    """ค่าที่ macro CarPicker ใช้: ตารางรถ ข้อความแทนตาราง และช่องค้นหา/กรอง"""
+    return {
+        "timeline": timeline,
+        "picker_error": picker_error,
+        "filters": forms.car_reservation.CarPickerFilterForm(),
+    }
+
+
 def workload_label(row):
     """ชื่อ พขร. พร้อมภาระงาน (จำนวนงานย้อนหลัง) และป้ายมีงานชน ไว้เป็นตัวเลือกของช่อง พขร."""
     label = f"{row.driver.get_name()} · {row.in_hours_jobs + row.ot_jobs} งาน"
@@ -601,7 +610,7 @@ def create_urgent():
         request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
         urgent_by_dispatcher=True,
         no_approver=None if directors else flow.no_approver_error(director_key),
-        car_picker={"timeline": timeline, "picker_error": picker_error},
+        car_picker=car_picker_context(timeline, picker_error),
     )
 
 
@@ -674,7 +683,7 @@ def create_insert():
         "/car_reservation/requests/insert.html",
         organization=organization,
         form=form,
-        car_picker={"timeline": timeline, "picker_error": picker_error},
+        car_picker=car_picker_context(timeline, picker_error),
     )
 
 
@@ -792,7 +801,7 @@ def render_detail(reservation, approve_error=None):
                 kind=requested_kind_of(reservation),
                 exclude_id=reservation.id,
             )
-            car_picker = {"timeline": picker_timeline, "picker_error": picker_error}
+            car_picker = car_picker_context(picker_timeline, picker_error)
     else:
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []

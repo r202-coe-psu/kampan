@@ -249,11 +249,11 @@
       </div>
       {# ตัวเลือกรถแบบตาราง (ช่วงเวลาของคำขอคงที่ จึงไม่โหลดใหม่) <select> รถของแต่ละคันอยู่ในตารางสรุปด้านล่าง เป็นช่องที่ฟอร์มส่งจริง #}
       {% if car_picker is defined %}
-      {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, kind=requested_vehicle_kind,
+      {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, kind=requested_vehicle_kind,
                    exclude_id=reservation.id | string, requested=required_vehicle_count, show_count=false) }}
       {% endif %}
       <section class="flex flex-col gap-2" data-role="assignment-summary">
-        <h4 class="font-semibold"><i class="ph ph-list-checks" aria-hidden="true"></i> สรุปรถที่เลือกทั้งหมด</h4>
+        <h4 class="flex items-center gap-2 font-semibold"><i class="ph ph-list-checks" aria-hidden="true"></i> สรุปรถที่เลือกทั้งหมด</h4>
         {% set cols = 'md:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.2fr)_auto]' %}
         <div class="divide-y divide-base-300 rounded-box border border-base-300">
           <div class="hidden gap-x-3 bg-base-200/60 px-3 py-2 text-xs font-semibold text-base-content/70 md:grid {{ cols }}" aria-hidden="true">
@@ -293,7 +293,7 @@
       {% if form.assignments is defined %}
       <details class="rounded-box border border-base-300 bg-base-100" data-role="driver-workload">
         <summary class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm font-medium">
-          <span><i class="ph ph-users-three" aria-hidden="true"></i> ดูภาระงานพนักงานขับรถทั้งหมด (ย้อนหลัง 30 วัน)</span>
+          <span class="flex items-center gap-2"><i class="ph ph-users-three" aria-hidden="true"></i> ดูภาระงานพนักงานขับรถทั้งหมด (ย้อนหลัง 30 วัน)</span>
           <i class="ph ph-caret-down text-base-content/60" aria-hidden="true"></i>
         </summary>
         <div class="flex flex-col gap-2 border-t border-base-300 p-3">

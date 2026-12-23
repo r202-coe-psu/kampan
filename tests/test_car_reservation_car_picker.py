@@ -670,8 +670,10 @@ def test_the_picker_has_a_plate_search_box_that_is_not_submitted_with_the_form(p
     doc = lxml_html.fromstring(approve_page(picker_world, reservation))
 
     (search,) = doc.xpath("//section[@id='car-picker']//input[@data-role='picker-search']")
-    # ไม่มี name: ค้นหาอย่างเดียว ไม่ถูกส่งไปกับฟอร์มอนุมัติ
-    assert search.get("name") is None
+    # ผูกกับฟอร์มที่ไม่มีอยู่จริง: ค้นหาอย่างเดียว ไม่ถูกส่งไปกับฟอร์มอนุมัติ
+    assert search.get("form") == "car-picker-aux"
+    assert search.getparent().xpath("./i[contains(@class, 'ph-magnifying-glass')]")
+    assert not doc.xpath("//form[@id='car-picker-aux']")
     # แถวรถมีเลขทะเบียนให้ค้นหา
     assert all(row.get("data-plate") for row in doc.xpath("//*[@data-role='car-row']"))
     assert doc.xpath("//*[@data-role='picker-search-empty'][@hidden]")
@@ -683,7 +685,7 @@ def test_the_picker_has_a_hide_busy_cars_checkbox_that_is_not_submitted_with_the
 
     (box,) = doc.xpath("//section[@id='car-picker']//input[@data-role='picker-hide-busy']")
     assert box.get("type") == "checkbox"
-    assert box.get("name") is None  # กรองฝั่งเบราว์เซอร์อย่างเดียว ไม่ถูกส่งไปกับฟอร์ม
+    assert box.get("form") == "car-picker-aux"  # กรองฝั่งเบราว์เซอร์อย่างเดียว ไม่ถูกส่งไปกับฟอร์ม
     assert box.get("checked") is not None  # ซ่อนรถที่ไม่ว่างตั้งแต่แรก
     # แถวรถบอกว่าเลือกได้หรือไม่ให้สคริปต์กรอง
     assert all(row.get("data-selectable") in ("0", "1") for row in doc.xpath("//*[@data-role='car-row']"))

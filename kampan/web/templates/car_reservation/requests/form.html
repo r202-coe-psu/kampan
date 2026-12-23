@@ -47,7 +47,7 @@
     </p>
     {# ตัวเลือกรถแบบตาราง: โหลดใหม่ด้วย htmx เมื่อแก้เวลาออก-กลับ/ประเภทรถ <select> รถของแต่ละคันยังอยู่เป็นช่องที่ฟอร์มส่งจริง #}
     {% if car_picker is defined %}
-    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, kind=form.vehicle_kind.data or '',
+    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, kind=form.vehicle_kind.data or '',
                  requested_input='vehicle_count', reload=true, kind_input='vehicle_kind',
                  window_inputs=['departure_date', 'departure_time', 'return_date', 'return_time']) }}
     {% endif %}
