@@ -19,8 +19,10 @@ function filterDropdownOptions(menu, text) {
   if (empty) empty.classList.toggle("hidden", !query || visibleDropdownOptions(menu).length > 0);
 }
 
-// ใน <dialog> กล่อง modal ตัดเมนูที่ยาวเกิน จึงยกเมนูขึ้น top layer แล้ววางตามปุ่มเอง
-function placeDropdownInDialog(container) {
+// กล่องที่ตัดเมนูที่ยาวเกิน (modal และ collapse ของ DaisyUI): ยกเมนูขึ้น top layer แล้ววางตามปุ่มเอง
+const DROPDOWN_CLIPPERS = "dialog, .collapse";
+
+function placeFloatingDropdown(container) {
   const menu = container.querySelector("[data-dd-menu]");
   const list = menu.querySelector("ul");
   const button = container.querySelector("[data-dd-button]").getBoundingClientRect();
@@ -39,9 +41,9 @@ function placeDropdownInDialog(container) {
   menu.style.top = (up ? button.top - gap - menu.offsetHeight : button.bottom + gap) + "px";
 }
 
-function placeOpenDialogDropdowns() {
-  document.querySelectorAll("dialog [data-dd-menu]:popover-open").forEach(function (menu) {
-    placeDropdownInDialog(menu.closest("[data-dropdown-select]"));
+function placeFloatingDropdowns() {
+  document.querySelectorAll("[data-dd-menu]:popover-open").forEach(function (menu) {
+    placeFloatingDropdown(menu.closest("[data-dropdown-select]"));
   });
 }
 
@@ -68,10 +70,10 @@ function openDropdownSelect(container) {
     searchInput.value = "";
     filterDropdownOptions(menu, "");
   }
-  if (container.closest("dialog") && menu.showPopover) {
+  if (container.closest(DROPDOWN_CLIPPERS) && menu.showPopover) {
     menu.popover = "manual";
     menu.showPopover();
-    placeDropdownInDialog(container);
+    placeFloatingDropdown(container);
   } else {
     // เมนูชิดล่างจอ: เปิดขึ้นด้านบนถ้าที่ล่างไม่พอ
     const rect = menu.getBoundingClientRect();
@@ -114,6 +116,7 @@ function showDropdownEmptyError(container, show) {
   if (!container.hasAttribute("data-block-empty")) return;
   const button = container.querySelector("[data-dd-button]");
   let note = container.querySelector("[data-dd-error]");
+  if (!show && !note) return; // กรอบแดงที่ server ใส่มาไม่ใช่ของฟังก์ชันนี้
   if (show && !note) {
     note = document.createElement("p");
     note.dataset.ddError = "";
@@ -141,7 +144,7 @@ function initDropdownSelectsIn(root) {
     if (searchInput) {
       searchInput.addEventListener("input", function () {
         filterDropdownOptions(menu, searchInput.value);
-        placeOpenDialogDropdowns();
+        placeFloatingDropdowns();
       });
       searchInput.addEventListener("keydown", function (e) {
         if (e.isComposing) return;
@@ -214,9 +217,9 @@ document.addEventListener("submit", function (event) {
   empty.forEach(function (container) { showDropdownEmptyError(container, true); });
   empty[0].querySelector("[data-dd-button]").focus();
 }, true);
-window.addEventListener("resize", placeOpenDialogDropdowns);
-document.addEventListener("scroll", placeOpenDialogDropdowns, true);
-document.addEventListener("transitionend", placeOpenDialogDropdowns, true); // modal ที่ยังเลื่อนเข้าไม่สุดตอนเปิดเมนู
+window.addEventListener("resize", placeFloatingDropdowns);
+document.addEventListener("scroll", placeFloatingDropdowns, true);
+document.addEventListener("transitionend", placeFloatingDropdowns, true); // modal ที่ยังเลื่อนเข้าไม่สุดตอนเปิดเมนู
 
 document.addEventListener("click", function (event) {
   document.querySelectorAll("[data-dropdown-select]").forEach(function (container) {
@@ -224,3 +227,11 @@ document.addEventListener("click", function (event) {
   });
 });
 document.addEventListener("DOMContentLoaded", function () { initDropdownSelectsIn(document); });
+// ย้อนกลับ/รีโหลด: เบราว์เซอร์คืนค่า hidden input แต่ไม่คืนข้อความในช่อง จึงแสดงให้ตรงกับค่าที่จะส่งจริง
+window.addEventListener("pageshow", function () {
+  document.querySelectorAll("[data-dropdown-select]").forEach(function (container) {
+    const value = container.querySelector("input[type=hidden]").value;
+    const known = dropdownOptions(container).some(function (option) { return option.dataset.value === value; });
+    if (known || !value) setDropdownSelectValue(container, value, false);
+  });
+});
