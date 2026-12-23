@@ -1099,6 +1099,7 @@ def change_approver(request_id):
     except flow.FlowError as error:
         flash_flow_error(error)
     else:
+        utils.car_reservation_email.notify_in_app(reservation, "approver_changed")
         flash("เปลี่ยนผู้อนุมัติเรียบร้อยแล้ว", "success")
     return redirect(
         url_for(

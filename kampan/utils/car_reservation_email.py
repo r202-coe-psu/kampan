@@ -77,7 +77,7 @@ PROGRESS_REVEALING_EVENTS = ("active", "vehicle_count_reduced")
 
 
 def people_for(reservation, event):
-    """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (ใช้ทั้งอีเมลและแจ้งเตือนในระบบ)
+    """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (อีเมลใช้ตรง ๆ ส่วนแจ้งเตือนในระบบผ่าน in_app_people_for)
 
     คำขอหลายคันมี พขร. หลายคน: เหตุการณ์ที่ถึง พขร. ส่งถึงทุกคน ส่วน completed ส่งถึงผู้ขอครั้งเดียว
     (view เรียกเมื่อชุดสุดท้ายปิดงาน)
@@ -111,6 +111,14 @@ def people_for(reservation, event):
         # ผู้ขอยังไม่เห็นความคืบหน้า: เหตุการณ์ที่เปิดเผยผลไม่ถึงผู้ขอ (และผู้ติดต่อ เพราะ recipients_for ตามผู้ขอ)
         people = [person for person in people if person != reservation.creator]
     return people
+
+
+def in_app_people_for(reservation, event):
+    """ผู้รับแจ้งเตือนในระบบ: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน (อีเมลยังถึงทุกคนใน role)"""
+    if event in ("approved", "approver_changed"):
+        approver = car_reservation_flow.current_approver(reservation)
+        return [approver] if approver else []
+    return people_for(reservation, event)
 
 
 def recipients_for(reservation, event):
@@ -199,6 +207,7 @@ def email_batches(reservation, recipients, variables):
 IN_APP_TITLES = {
     "submitted": "มีคำขอใช้รถรอการอนุมัติ",
     "approved": "มีคำขอใช้รถรอการอนุมัติ",
+    "approver_changed": "มีคำขอใช้รถรอการอนุมัติ",
     "active": "คำขอใช้รถได้รับการอนุมัติ",
     "denied": "คำขอใช้รถไม่ได้รับการอนุมัติ",
     "cancel_requested": "มีคำขอยกเลิกการใช้รถ",
@@ -225,7 +234,7 @@ OWN_ACTION_TITLES = {
 
 
 def notify_in_app(reservation, event, actor=None):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned ไม่มีอีเมล)"""
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
     common = dict(
@@ -241,7 +250,7 @@ def notify_in_app(reservation, event, actor=None):
     )
     utils_notifications.send(
         reservation.organization,
-        people_for(reservation, event),
+        in_app_people_for(reservation, event),
         title=IN_APP_TITLES[event],
         actor=actor,
         **common,
