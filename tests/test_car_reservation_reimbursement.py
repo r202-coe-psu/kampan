@@ -729,3 +729,88 @@ def test_the_lists_load_permissions_once_however_many_rows_they_have(world, monk
 
     assert few > 0
     assert member_lookups() == few
+
+
+# --- หน้ารายละเอียด ------------------------------------------------------------
+
+
+MANAGER_CONTROLS = {"send-disabled", "open-send", "open-cancel-send"}
+FINANCE_CONTROLS = {"complete", "reopen"}
+
+
+def detail(world, user, app_):
+    return open_page(world, user, str(app_.id))
+
+
+def controls_on(doc):
+    return {role for role in MANAGER_CONTROLS | FINANCE_CONTROLS if by_role(doc, role)}
+
+
+def test_detail_page_offers_each_role_its_own_reimbursement_buttons(world):
+    active, unsent, waiting, done = (
+        world.reservation(status="active"), world.reservation(), world.sent(), world.sent(),
+    )
+    reimbursement.complete(done, world.finance)
+    expected = {
+        "dispatcher": [{"send-disabled"}, {"open-send"}, {"open-cancel-send"}, set()],
+        "finance": [set(), set(), {"complete"}, {"reopen"}],
+        "admin": [{"send-disabled"}, {"open-send"}, {"open-cancel-send", "complete"}, {"reopen"}],
+        "requester": [set()] * 4,
+        "driver": [set()] * 4,
+    }
+
+    for who, controls in expected.items():
+        shown = [controls_on(detail(world, getattr(world, who), app_)) for app_ in (active, unsent, waiting, done)]
+        assert shown == controls, who
+
+
+def test_a_request_still_waiting_for_approval_has_no_send_button(world):
+    app_ = world.reservation(status="pending", assignments=[])
+
+    assert controls_on(detail(world, world.dispatcher, app_)) == set()
+
+
+def test_the_dispatcher_sends_and_cancels_from_the_detail_page(world):
+    app_ = world.reservation()
+    client = world.client(world.dispatcher)
+    models.OrganizationUserRole.objects(user=world.finance).update(set__roles=["staff"])
+
+    doc = detail(world, world.dispatcher, app_)
+    assert "ยังไม่มีเจ้าหน้าที่การเงิน" in by_role(doc, "send-warning")[0].text_content()
+    response = submit_modal(client, doc, f"send-{app_.id}")
+    assert f"{BASE}/{app_.id}?" in response.headers["Location"]
+
+    submit_modal(client, detail(world, world.dispatcher, app_), f"cancel-send-{app_.id}", reason="ผิดใบ")
+    assert history(app_) == ["reimbursement_sent", "reimbursement_cancelled"]
+
+
+def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_history(world, create_user):
+    app_ = world.sent()
+    reimbursement.cancel_send(app_, world.dispatcher, "เหตุผลภายใน")
+    reimbursement.send(app_, world.dispatcher)
+    reimbursement.complete(app_, world.finance)
+    flow.log_document_issued(app_, world.finance, "ใบขอใช้รถ (PDF)")
+
+    for user in (world.dispatcher, world.finance, world.admin, create_user("Root", "Person", roles=["admin"])):
+        doc = detail(world, user, app_)
+        assert [node.get("data-state") for node in by_role(doc, "reimbursement-status")] == ["done"]
+        log = by_role(doc, "audit-log")[0].text_content()
+        assert "ยกเลิกการส่งเบิก" in log and "เหตุผลภายใน" in log and "เบิกแล้ว" in log
+
+    for user in (world.requester, world.driver, world.member("Boss", "head"), world.member("Chief", "president")):
+        doc = detail(world, user, app_)
+        assert by_role(doc, "reimbursement-status") == []
+        assert "เบิก" not in by_role(doc, "audit-log")[0].text_content()
+        assert "เหตุผลภายใน" not in doc.text_content()
+        # ประวัติออกเอกสารยังแสดงเหมือนเดิม
+        assert "ออกเอกสาร" in by_role(doc, "audit-log")[0].text_content()
+
+
+def test_the_finance_documents_card_says_when_there_is_no_form(world):
+    airport = world.sent(request_type="airport")
+    unsent = world.reservation(request_type="airport")
+
+    (card,) = by_role(detail(world, world.finance, airport), "finance-documents")
+    assert "ไม่มีแบบฟอร์มเบิกในระบบ" in card.text_content()
+    assert by_role(detail(world, world.finance, unsent), "finance-documents") == []
+    assert by_role(detail(world, world.dispatcher, airport), "finance-documents") == []

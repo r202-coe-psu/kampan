@@ -3,6 +3,7 @@
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
 {% from '/car_reservation/components/approval_steps.html' import ApprovalSteps %}
+{% from '/car_reservation/components/reimbursement.html' import ReimbursementStatus, ManagerAction, ManagerModals, FinanceAction %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot, SlotTab, SlotSummary %}
 
 {% block title %}คำขอใช้รถ{% endblock %}
@@ -48,6 +49,8 @@
     ดูตัวอย่าง PDF
   </button>
   {% endif %}
+  {% if reimbursement_access.can_manage %}{{ ManagerAction(reservation, tooltip='tooltip-bottom') }}{% endif %}
+  {% if reimbursement_access.can_view_queue %}{{ FinanceAction(reservation, organization, post_form.csrf_token) }}{% endif %}
 </div>
 {% endblock %}
 
@@ -61,6 +64,7 @@
       {% if shows_assignment and reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
       {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
       {% if off_campus %}{{ status_badge.off_campus() }}{% endif %}
+      {% if reimbursement_access.can_view_status %}{{ ReimbursementStatus(reservation) }}{% endif %}
       {% if shows_progress and reservation.status == 'pending' %}
       <span class="font-medium">รอ{{ current_step_label }}</span>
       {% endif %}
@@ -460,6 +464,9 @@
   </div>
   <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
 </dialog>
+{% endif %}
+{% if reimbursement_access.can_manage %}
+{{ ManagerModals(reservation, organization, post_form.csrf_token, send_warnings(reservation), cancel_send_form(reservation)) }}
 {% endif %}
 {% if can_cancel %}
 {% call DeleteModal('cancel-modal', 'ยกเลิกคำขอ',

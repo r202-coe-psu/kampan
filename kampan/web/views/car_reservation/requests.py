@@ -22,6 +22,7 @@ from markupsafe import Markup, escape
 from kampan import models, utils
 from kampan.web import acl, forms
 from kampan.web.views.car_reservation import feedback as feedback_view
+from kampan.web.views.car_reservation import reimbursement_modals
 from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("requests", __name__, url_prefix="/requests")
@@ -30,6 +31,7 @@ ANY_ORGANIZATION_ROLE = [role for role, _ in models.organizations.ORGANIZATION_R
 flow = utils.car_reservation_flow
 car_timeline = utils.car_timeline
 finance = utils.car_reservation_finance
+reimbursement = utils.car_reservation_reimbursement
 
 
 def car_choice_label(car):
@@ -808,6 +810,9 @@ def render_detail(reservation, approve_error=None):
     if not shows_progress:
         # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
         audit_logs = [log for log in audit_logs if log.actor == user]
+    reimbursement_access = reimbursement.access_for(g.organization, user)
+    if not reimbursement_access.can_view_status:
+        audit_logs = reimbursement.without_reimbursement_logs(audit_logs)
     return render_template(
         "/car_reservation/requests/detail.html",
         organization=g.organization,
@@ -841,10 +846,11 @@ def render_detail(reservation, approve_error=None):
         **({"car_picker": car_picker} if car_picker else {}),
         deny_form=forms.car_reservation.DenyDecisionForm(),
         close_confirmation_days=models.car_reservations.CLOSE_CONFIRMATION_DAYS,
-        finance_documents=finance.documents_for_reservation(reservation)
-        if finance.can_issue(g.organization, user)
-        else [],
+        shows_finance_documents=reimbursement_access.can_view_queue and finance.is_open(reservation),
+        finance_documents=finance.documents_for_reservation(reservation),
         finance_saved=finance.saved_docs(reservation),
+        reimbursement_access=reimbursement_access,
+        **(reimbursement_modals.modal_context() if reimbursement_access.can_manage else {}),
     )
 
 

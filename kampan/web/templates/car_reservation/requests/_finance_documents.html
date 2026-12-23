@@ -1,5 +1,5 @@
-{# เอกสารเบิกค่าใช้จ่ายของ พขร. (PDF) แสดงเมื่อคำขอเสร็จสิ้นและผู้ดูมีสิทธิออกเอกสาร (finance_documents ว่างเมื่อไม่ต้องแสดง) #}
-{% if finance_documents %}
+{# เอกสารเบิกค่าใช้จ่ายของ พขร. (PDF) แสดงแก่การเงินและ admin เมื่อส่งเบิกแล้ว ใบสนามบินไม่มีแบบฟอร์ม (finance_documents ว่าง) #}
+{% if shows_finance_documents %}
 <div class="card bg-base-100 border border-base-300 shadow-sm" data-role="finance-documents">
   <div class="card-body gap-3">
     <h2 class="card-title text-lg">เอกสารเบิกค่าใช้จ่ายพนักงานขับรถ</h2>
@@ -10,6 +10,8 @@
         {{ label }}
         {% if doc in finance_saved %}<span class="badge badge-success badge-sm shrink-0" data-role="finance-saved">บันทึกแล้ว</span>{% endif %}
       </a>
+      {% else %}
+      <p class="text-sm text-base-content/60">ไม่มีแบบฟอร์มเบิกในระบบ</p>
       {% endfor %}
     </div>
   </div>

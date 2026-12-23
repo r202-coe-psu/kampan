@@ -34,6 +34,11 @@ class Access:
     can_manage: bool = False
     can_view_queue: bool = False
 
+    @property
+    def can_view_status(self):
+        """เห็นป้ายสถานะเบิกและประวัติเรื่องเบิก (ผู้ขอ พขร. และผู้อนุมัติไม่เห็น)"""
+        return self.can_manage or self.can_view_queue
+
 
 def access_for(organization, user) -> Access:
     """สิทธิ์ของ user ด้วย query เดียว เมนู ปุ่ม และ route ใช้ตัวนี้ร่วมกัน ลิงก์ที่เห็นจึงกดแล้วไม่เจอ 403"""
@@ -97,6 +102,11 @@ def queue(organization, done=False):
         reimbursement_sent_at__ne=None,
         **({"reimbursed_at__ne": None} if done else {"reimbursed_at": None}),
     ).order_by("-reimbursement_sent_at", "-id")
+
+
+def without_reimbursement_logs(logs):
+    """ประวัติสำหรับผู้ที่ไม่มีสิทธิ์เห็นเรื่องเบิก"""
+    return [log for log in logs if not log.action.startswith("reimbursement_")]
 
 
 def _change(app, user, action, *, expected, values, comment=""):

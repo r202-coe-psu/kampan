@@ -11,6 +11,7 @@ from flask_mongoengine import Pagination
 
 from kampan import models, utils
 from kampan.web import acl, forms
+from kampan.web.views.car_reservation import reimbursement_modals
 from kampan.web.views.car_reservation import requests as request_views
 
 module = Blueprint("reimbursements", __name__, url_prefix="/requests")
@@ -61,17 +62,6 @@ def paginate(reservations):
     return Pagination(reservations, page=page, per_page=request_views.REQUESTS_PER_PAGE)
 
 
-def modal_context():
-    """ค่าที่ปุ่มและ modal ส่งเบิก/ยกเลิกการส่งต้องใช้ (โหลดครั้งเดียวต่อหน้า ใช้ได้ทุกแถว)"""
-    has_finance = reimbursement.has_finance_officer(g.organization)
-    return {
-        "send_warnings": lambda app: reimbursement.send_warnings(app, has_finance),
-        "cancel_send_form": lambda app: forms.car_reservation.with_id_suffix(
-            forms.car_reservation.ReimbursementCancelForm(formdata=None), app.id
-        ),
-    }
-
-
 @module.route("/all")
 @acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
 def all_jobs():
@@ -97,7 +87,7 @@ def all_jobs():
         request_types=models.car_reservations.RESERVATION_TYPES,
         post_form=forms.post_action.PostActionForm(),
         next_url=request.full_path,
-        **modal_context(),
+        **reimbursement_modals.modal_context(),
     )
 
 
