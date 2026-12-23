@@ -1297,7 +1297,9 @@ def finance_document(request_id, doc):
     reservation = get_request_or_404(request_id)
     if doc not in finance.documents_for(reservation.request_type):
         abort(404)
-    if reservation.status != "completed":
+    if not finance.is_open(reservation) or not finance.can_issue(
+        g.organization, current_user._get_current_object()
+    ):
         abort(403)
     saved = finance.saved_document(reservation, doc)
     form = forms.car_reservation_finance.FinanceForm(obj=saved)

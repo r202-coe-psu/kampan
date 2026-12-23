@@ -76,8 +76,8 @@ def thai_baht_text(amount):
 # ข้อมูลและกติกาของเอกสาร
 # ---------------------------------------------------------------------------
 
-# ผู้ออกเอกสารเบิก: หัวหน้า ผู้อนุมัติทุกขั้น และ admin ของ org (admin ของระบบผ่านอยู่แล้ว)
-FINANCE_ROLES = ("admin", "head", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
+# ผู้ออกเอกสารเบิก: การเงินและ admin ของ org (admin ของระบบผ่านอยู่แล้ว)
+FINANCE_ROLES = ("admin", "finance")
 
 # เอกสารที่ออกได้ของใบขอแต่ละประเภท (airport ไม่มีเอกสารเบิก)
 DOCUMENTS_BY_REQUEST_TYPE = {
@@ -126,9 +126,14 @@ def can_issue(organization, user):
     )
 
 
+def is_open(reservation):
+    """เอกสารการเงินของใบขอนี้เปิดได้แล้ว: เสร็จสิ้นและผู้จัดรถส่งเบิกแล้ว (รอเบิกหรือเบิกแล้ว)"""
+    return reservation.status == "completed" and reservation.reimbursement_sent_at is not None
+
+
 def documents_for_reservation(reservation):
-    """เอกสารที่ออกได้ของใบขอนี้: เฉพาะที่เสร็จสิ้นแล้ว คืน [(key, ชื่อเอกสาร)]"""
-    if reservation.status != "completed":
+    """เอกสารที่ออกได้ของใบขอนี้: เฉพาะที่ส่งเบิกแล้ว (is_open) คืน [(key, ชื่อเอกสาร)]"""
+    if not is_open(reservation):
         return []
     return [(doc, DOCUMENT_LABELS[doc]) for doc in documents_for(reservation.request_type)]
 

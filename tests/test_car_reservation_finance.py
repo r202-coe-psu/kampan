@@ -76,6 +76,8 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
     assign_user_to_org(s.requester, org, roles=["staff"])
     s.driver = create_user("สมชาย", "ใจดี")
     assign_user_to_org(s.driver, org, roles=["driver"])
+    s.finance = create_user("Money", "Finance")
+    assign_user_to_org(s.finance, org, roles=["finance"])
     s.head = create_user("Head", "Finance")
     assign_user_to_org(s.head, org, roles=["head"])
     s.dispatcher = create_user("Dispatcher", "Finance")
@@ -89,7 +91,8 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
 
     s.client_for = client_for
 
-    def reservation(request_type="domestic", status="completed"):
+    def reservation(request_type="domestic", status="completed", sent=True):
+        """ใบที่เสร็จสิ้นถูกส่งเบิกแล้ว (เอกสารการเงินเปิดได้หลังส่งเบิกเท่านั้น)"""
         return models.CarReservation(
             organization=org,
             creator=s.requester,
@@ -104,6 +107,7 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
             status=status,
             route_snapshot=["supervisor", "dispatcher"],
             current_step=2,
+            reimbursement_sent_at=datetime.datetime(2026, 11, 21, 9, 0) if sent else None,
             assignments=[
                 models.CarAssignment(
                     car=s.car,
@@ -144,7 +148,7 @@ def pdf_text(response):
 def test_finance_downloads_a_travel_expense_pdf_filled_with_the_trip_and_the_money(world):
     reservation = world.reservation()
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data=finance_data()
     )
 
@@ -166,7 +170,7 @@ def test_finance_downloads_a_travel_expense_pdf_filled_with_the_trip_and_the_mon
 def test_domestic_trip_offers_both_the_travel_and_the_allowance_documents(world):
     reservation = world.reservation("domestic")
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "allowance"),
         data=finance_data(allowance_days="0.5", allowance_amount="150", meal_rate_1="", meal_days_1="", meal_rate_2="", meal_days_2=""),
     )
@@ -181,7 +185,7 @@ def test_domestic_trip_offers_both_the_travel_and_the_allowance_documents(world)
 def test_welfare_and_abroad_trips_only_have_the_travel_document(world):
     for request_type in ("welfare", "abroad"):
         reservation = world.reservation(request_type)
-        client = world.client_for(world.head)
+        client = world.client_for(world.finance)
 
         travel = client.post(finance_url(world, reservation, "travel"), data=finance_data())
         allowance = client.post(finance_url(world, reservation, "allowance"), data=finance_data())
@@ -192,26 +196,28 @@ def test_welfare_and_abroad_trips_only_have_the_travel_document(world):
 
 def test_airport_trip_has_no_finance_document(world):
     reservation = world.reservation("airport")
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
 
     for doc in ("travel", "allowance"):
         assert client.post(finance_url(world, reservation, doc), data=finance_data()).status_code == 404
 
 
-@pytest.mark.parametrize("who", ["requester", "driver"])
+@pytest.mark.parametrize("who", ["requester", "driver", "head", "dispatcher"])
 def test_people_without_a_finance_role_are_refused(world, who):
     reservation = world.reservation()
 
-    response = world.client_for(getattr(world, who)).post(
-        finance_url(world, reservation, "travel"), data=finance_data()
-    )
+    for method in ("get", "post"):
+        response = getattr(world.client_for(getattr(world, who)), method)(
+            finance_url(world, reservation, "travel"), data=finance_data()
+        )
+        assert response.status_code in (302, 403)
+        assert "login" in response.headers.get("Location", "login")
+    assert saved_records(world, reservation).count() == 0
 
-    assert response.status_code in (302, 403)
-    assert response.mimetype != "application/pdf"
 
-
-@pytest.mark.parametrize("who", ["head", "dispatcher", "org_admin"])
-def test_head_approvers_and_org_admin_may_issue_the_documents(world, who):
+@pytest.mark.parametrize("who", ["finance", "org_admin", "system_admin"])
+def test_finance_and_admins_may_issue_the_documents(world, create_user, who):
+    world.system_admin = create_user("Root", "Finance", roles=["admin"])
     reservation = world.reservation()
 
     response = world.client_for(getattr(world, who)).post(
@@ -221,11 +227,44 @@ def test_head_approvers_and_org_admin_may_issue_the_documents(world, who):
     assert response.status_code == 200
 
 
+def test_the_documents_open_only_after_the_request_is_sent_and_keep_the_old_numbers(world):
+    reservation = world.reservation()
+    client = world.client_for(world.finance)
+    client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
+    reservation.update(unset__reimbursement_sent_at=1)
+
+    for user in (world.finance, world.org_admin):
+        refused = world.client_for(user).get(finance_url(world, reservation, "travel"))
+        assert refused.status_code in (302, 403)
+        page = world.client_for(user).get(f"{BASE}/{reservation.id}?organization_id={world.org.id}")
+        assert "/finance/" not in page.get_data(as_text=True)
+
+    utils.car_reservation_reimbursement.send(reservation.reload(), world.dispatcher)
+    page = client.get(finance_url(world, reservation, "travel")).get_data(as_text=True)
+    assert 'value="ศธ 0521.1/123"' in page
+    utils.car_reservation_reimbursement.complete(reservation, world.finance)
+    assert client.get(finance_url(world, reservation, "travel")).status_code == 200
+
+
+def test_finance_prints_the_request_paper_only_after_it_is_sent(world):
+    sent, unsent = world.reservation(), world.reservation(sent=False)
+
+    def paper(user, reservation):
+        return world.client_for(user).get(f"{BASE}/{reservation.id}/paper?organization_id={world.org.id}")
+
+    assert paper(world.finance, sent).mimetype == "application/pdf"
+    assert paper(world.finance, unsent).status_code in (302, 403)
+    # คนที่พิมพ์ได้อยู่เดิมไม่ขึ้นกับการส่งเบิก
+    for user in (world.requester, world.head, world.dispatcher, world.org_admin):
+        assert paper(user, unsent).mimetype == "application/pdf"
+        assert paper(user, sent).mimetype == "application/pdf"
+
+
 @pytest.mark.parametrize("status", ["pending", "active", "denied", "cancelled"])
 def test_a_trip_that_is_not_completed_has_no_finance_document(world, status):
     reservation = world.reservation(status=status)
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data=finance_data()
     )
 
@@ -236,7 +275,7 @@ def test_a_trip_that_is_not_completed_has_no_finance_document(world, status):
 def test_finance_form_asks_for_the_money_before_downloading(world):
     reservation = world.reservation()
 
-    response = world.client_for(world.head).get(finance_url(world, reservation, "travel"))
+    response = world.client_for(world.finance).get(finance_url(world, reservation, "travel"))
 
     html = response.get_data(as_text=True)
     assert response.status_code == 200
@@ -249,18 +288,21 @@ def test_detail_page_offers_the_allowed_documents_to_finance_roles_once_complete
     reservation = world.reservation("domestic")
     url = f"{BASE}/{reservation.id}?organization_id={world.org.id}"
 
-    head_html = world.client_for(world.head).get(url).get_data(as_text=True)
-    requester_html = world.client_for(world.requester).get(url).get_data(as_text=True)
+    finance_html = world.client_for(world.finance).get(url).get_data(as_text=True)
+    others = [
+        world.client_for(user).get(url).get_data(as_text=True)
+        for user in (world.requester, world.head, world.dispatcher)
+    ]
 
-    assert f"/requests/{reservation.id}/finance/travel" in head_html
-    assert f"/requests/{reservation.id}/finance/allowance" in head_html
-    assert "/finance/" not in requester_html
+    assert f"/requests/{reservation.id}/finance/travel" in finance_html
+    assert f"/requests/{reservation.id}/finance/allowance" in finance_html
+    assert all("/finance/" not in html for html in others)
 
 
 def test_detail_page_hides_the_documents_for_airport_and_unfinished_trips(world):
     airport = world.reservation("airport")
     pending = world.reservation("domestic", status="pending")
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
 
     for reservation in (airport, pending):
         html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
@@ -320,7 +362,7 @@ def test_finance_paper_prints_the_first_assignments_driver_name(world, create_us
     )
     reservation.save()
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data=finance_data()
     )
 
@@ -335,7 +377,7 @@ def test_travel_times_printed_are_the_actual_start_and_end_the_duration_is_count
 ):
     reservation = world.reservation()
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data=finance_data()
     )
 
@@ -351,7 +393,7 @@ def saved_records(world, reservation):
 
 def test_saving_keeps_the_numbers_in_their_own_collection_and_reopens_the_form_with_them(world):
     reservation = world.reservation()
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
 
     response = client.post(
         finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"}
@@ -359,7 +401,7 @@ def test_saving_keeps_the_numbers_in_their_own_collection_and_reopens_the_form_w
 
     assert response.status_code == 302
     (record,) = saved_records(world, reservation)
-    assert (record.doc, record.organization, record.created_by) == ("travel", world.org, world.head)
+    assert (record.doc, record.organization, record.created_by) == ("travel", world.org, world.finance)
     assert record.memo_number == "ศธ 0521.1/123"
     assert record.memo_date == datetime.date(2026, 11, 18)
     assert record.meal_rate_1 == Decimal("380.00") and record.evidence_count == 2
@@ -371,7 +413,7 @@ def test_saving_keeps_the_numbers_in_their_own_collection_and_reopens_the_form_w
 
 def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, monkeypatch):
     reservation = world.reservation()
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
     client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
     finance = utils.car_reservation_finance
     real_lookup = finance.saved_document
@@ -395,7 +437,7 @@ def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, m
 
 def test_the_travel_and_allowance_documents_are_saved_separately_and_updated_in_place(world):
     reservation = world.reservation()
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
 
     client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
     client.post(
@@ -416,7 +458,7 @@ def test_the_travel_and_allowance_documents_are_saved_separately_and_updated_in_
 def test_downloading_also_saves_the_numbers(world):
     reservation = world.reservation()
 
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data={**finance_data(), "action": "download"}
     )
 
@@ -426,7 +468,7 @@ def test_downloading_also_saves_the_numbers(world):
 
 def test_detail_page_marks_which_documents_have_been_saved(world):
     reservation = world.reservation()
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
     client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
 
     html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
@@ -484,7 +526,7 @@ def checked(root, row_label, cell_label):
 
 
 def download_docx(world, reservation, doc, **overrides):
-    response = world.client_for(world.head).post(
+    response = world.client_for(world.finance).post(
         finance_url(world, reservation, doc),
         data={**finance_data(**overrides), "action": "download_docx"},
     )
@@ -593,7 +635,7 @@ def test_word_allowance_document_fills_the_allowance_row(world):
 
 def test_finance_form_offers_pdf_and_word_downloads(world):
     html = (
-        world.client_for(world.head)
+        world.client_for(world.finance)
         .get(finance_url(world, world.reservation(), "travel"))
         .get_data(as_text=True)
     )
@@ -608,7 +650,7 @@ def issued_logs(reservation):
 
 
 def post_finance(world, reservation, doc, action):
-    return world.client_for(world.head).post(
+    return world.client_for(world.finance).post(
         finance_url(world, reservation, doc), data={**finance_data(), "action": action}
     )
 
@@ -620,7 +662,7 @@ def test_downloading_a_finance_pdf_records_who_issued_it_in_the_history(world):
 
     assert response.status_code == 200
     (log,) = issued_logs(reservation)
-    assert log.actor == world.head
+    assert log.actor == world.finance
     assert log.comment == "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน (PDF)"
     assert log.get_action_display() == "ออกเอกสาร"
 
@@ -631,14 +673,14 @@ def test_downloading_a_finance_word_file_records_it_in_the_history(world):
     post_finance(world, reservation, "allowance", "download_docx")
 
     (log,) = issued_logs(reservation)
-    assert log.actor == world.head
+    assert log.actor == world.finance
     assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (Word)"
 
 
 def test_downloading_without_an_action_counts_as_a_pdf_download(world):
     reservation = world.reservation()
 
-    world.client_for(world.head).post(finance_url(world, reservation, "allowance"), data=finance_data())
+    world.client_for(world.finance).post(finance_url(world, reservation, "allowance"), data=finance_data())
 
     (log,) = issued_logs(reservation)
     assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (PDF)"
@@ -660,7 +702,7 @@ def test_a_refused_or_invalid_finance_download_leaves_no_history(world):
         finance_url(world, reservation, "travel"), data={**finance_data(), "action": "download"}
     )
     post_finance(world, pending, "travel", "download")
-    world.client_for(world.head).post(
+    world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"),
         data={**finance_data(memo_date="not-a-date"), "action": "download"},
     )
@@ -671,7 +713,7 @@ def test_a_refused_or_invalid_finance_download_leaves_no_history(world):
 
 def test_detail_page_history_shows_the_finance_document_issue_and_who_issued_it(world):
     reservation = world.reservation()
-    client = world.client_for(world.head)
+    client = world.client_for(world.finance)
     client.post(
         finance_url(world, reservation, "travel"), data={**finance_data(), "action": "download_docx"}
     )
@@ -682,5 +724,5 @@ def test_detail_page_history_shows_the_finance_document_issue_and_who_issued_it(
 
     entry = html.split('data-role="audit-log"', 1)[1].split("</ul>", 1)[0]
     assert "ออกเอกสาร" in entry
-    assert "Head Finance" in entry
+    assert "Money Finance" in entry
     assert "(Word)" in entry

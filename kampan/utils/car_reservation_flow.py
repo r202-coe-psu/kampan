@@ -527,6 +527,7 @@ REQUEST_ROW_FIELDS = (
     "creator",
     "organization",
     "assignments",
+    "reimbursement_sent_at",
 )
 
 
@@ -1001,7 +1002,7 @@ def can_print_paper(
     app: "models.CarReservation", user: "models.User | None", roles: ViewerRoles | None = None
 ) -> bool:
     """ออกใบขอใช้รถได้เมื่อคำขออนุมัติแล้ว (active) หรือเสร็จสิ้น (completed) และเฉพาะ
-    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org
+    ผู้ขอ, ผู้อนุมัติ/หัวหน้าฝ่าย (รวมผู้จัดรถ) หรือ admin ของ org ส่วนการเงินออกได้เฉพาะใบที่ส่งเบิกแล้ว
 
     คำขอที่อนุมัติแล้วแต่ผู้ดูยังไม่เห็นผล (can_see_progress) ยังออกไม่ได้ เพราะใบขอบอกว่าอนุมัติแล้ว
     """
@@ -1013,6 +1014,7 @@ def can_print_paper(
         _ref_id(app.creator) == user.id
         or is_approver(app.organization, user)
         or has_role(app.organization, user, "admin")
+        or (app.reimbursement_sent_at is not None and has_role(app.organization, user, "finance"))
     )
 
 

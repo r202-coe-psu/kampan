@@ -7,6 +7,7 @@
 import dataclasses
 import datetime
 
+from kampan.utils import car_reservation_finance as finance
 from kampan.utils import car_reservation_flow as flow
 
 NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
@@ -16,7 +17,7 @@ REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยก�
 # ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
 MANAGER_ROLES = frozenset({"dispatcher", "admin"})
 # ผู้เห็นงานรอเบิก กดเบิกแล้ว/แก้กลับ และออกเอกสารการเงิน
-FINANCE_ROLES = frozenset({"finance", "admin"})
+FINANCE_ROLES = frozenset(finance.FINANCE_ROLES)
 # เงื่อนไขใน DB ของใบที่ส่งแล้วและการเงินยังไม่ปิด
 WAITING = {"reimbursement_sent_at": {"$ne": None}, "reimbursed_at": None}
 
