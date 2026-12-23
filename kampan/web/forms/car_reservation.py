@@ -1131,6 +1131,14 @@ class CancelRequestForm(ThaiFlaskForm):
     )
 
 
+class ReimbursementCancelForm(ThaiFlaskForm):
+    reason = fields.TextAreaField(
+        "เหตุผลที่ยกเลิกการส่งเบิก",
+        render_kw={"placeholder": "ระบุเหตุผลให้การเงินทราบ"},
+        validators=[validators.DataRequired(), validators.Length(max=516)],
+    )
+
+
 class CloseConfirmationForm(ThaiFlaskForm):
     """ผู้ขอยืนยันเวลาปิดงานของ พขร.: ถูกต้อง หรือ ไม่ถูกต้อง พร้อมเวลาสิ้นสุดจริง (และหมายเหตุ)"""
 

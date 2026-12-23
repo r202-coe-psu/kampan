@@ -11,6 +11,7 @@ from kampan.utils import car_reservation_flow as flow
 
 NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
+REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
 
 # ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
 MANAGER_ROLES = frozenset({"dispatcher", "admin"})
@@ -56,4 +57,21 @@ def send(app, user):
             "reimbursement_sent_at": datetime.datetime.now(),
             "reimbursement_sent_by": user.to_dbref(),
         },
+    )
+
+
+def cancel_send(app, user, reason):
+    """ดึงใบกลับเป็นยังไม่ส่ง ตัวเลขในเอกสารการเงินที่บันทึกไว้ไม่ถูกลบ"""
+    if not can_manage(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    reason = (reason or "").strip()
+    if not reason:
+        raise flow.FlowError(REASON_REQUIRED)
+    _change(
+        app,
+        user,
+        "reimbursement_cancelled",
+        expected={"reimbursement_sent_at": {"$ne": None}},
+        values={"reimbursement_sent_at": None, "reimbursement_sent_by": None},
+        comment=reason,
     )

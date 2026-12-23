@@ -289,3 +289,72 @@ def test_an_organization_can_write_its_own_reimbursement_email(world):
 
     assert subject == "เบิก กรุงเทพฯ"
     assert body.startswith("จาก Requester")
+
+
+# --- ยกเลิกการส่ง ------------------------------------------------------------
+
+
+def test_cancelling_a_send_puts_the_request_back_and_tells_finance_why(world, mail_queue):
+    app_ = world.sent()
+
+    response = world.post(world.dispatcher, app_, "cancel", follow=True, reason="ส่งผิดใบ")
+
+    assert "ยกเลิกการส่งเบิกแล้ว" in response.get_data(as_text=True)
+    assert history(app_) == ["reimbursement_sent", "reimbursement_cancelled"]
+    assert app_.reimbursement_sent_at is None and app_.reimbursement_sent_by is None
+    log = app_.audit_logs[-1]
+    assert (log.actor, log.comment, log.get_action_display()) == (
+        world.dispatcher, "ส่งผิดใบ", "ยกเลิกการส่งเบิก",
+    )
+    ((event, message),) = notices(world, world.finance)
+    assert event == "reimbursement_cancelled"
+    assert "กรุงเทพฯ" in message and "ส่งผิดใบ" in message
+    assert emails(mail_queue) == []
+
+
+@pytest.mark.parametrize("reason", ["", "   ", "ก" * 517])
+def test_cancelling_a_send_needs_a_usable_reason(world, reason):
+    app_ = world.sent()
+
+    response = world.post(world.dispatcher, app_, "cancel", follow=True, reason=reason)
+
+    assert "ยกเลิกการส่งเบิกไม่สำเร็จ" in response.get_data(as_text=True)
+    assert history(app_) == ["reimbursement_sent"]
+    assert app_.reimbursement_sent_at is not None
+
+
+def test_the_longest_place_and_reason_still_reach_finance(world):
+    app_ = world.sent(location="ส" * 516)
+
+    world.post(world.dispatcher, app_, "cancel", reason="ห" * 516)
+
+    ((_, message),) = notices(world, world.finance)
+    assert "ส" * 400 in message and message.count("ห") >= 516
+
+
+def test_a_cancelled_send_can_be_sent_again(world):
+    app_ = world.sent()
+
+    world.post(world.admin, app_, "cancel", reason="ส่งผิดใบ")
+    world.post(world.dispatcher, app_, "send")
+
+    assert history(app_)[-2:] == ["reimbursement_cancelled", "reimbursement_sent"]
+    assert app_.reimbursement_sent_by == world.dispatcher
+
+
+def test_finance_and_others_cannot_cancel_a_send(world):
+    app_ = world.sent()
+
+    for user in (world.finance, world.requester, world.driver):
+        assert refused(world.post(user, app_, "cancel", reason="x"))
+    assert history(app_) == ["reimbursement_sent"]
+
+
+def test_cancelling_what_was_not_sent_changes_nothing(world):
+    app_ = world.reservation()
+
+    response = world.post(world.dispatcher, app_, "cancel", follow=True, reason="x")
+
+    assert flow.ALREADY_HANDLED in response.get_data(as_text=True)
+    assert history(app_) == []
+    assert notices(world, world.finance) == []

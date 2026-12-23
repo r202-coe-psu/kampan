@@ -96,6 +96,7 @@ AUDIT_ACTIONS = [
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
     ("document_issued", "ออกเอกสาร"),
     ("reimbursement_sent", "ส่งเบิก"),
+    ("reimbursement_cancelled", "ยกเลิกการส่งเบิก"),
 ]
 
 

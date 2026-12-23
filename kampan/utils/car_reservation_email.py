@@ -107,7 +107,7 @@ def people_for(reservation, event):
         people = _drivers_of(reservation)
     elif event == "vehicle_count_reduced":
         people = [reservation.creator]
-    elif event == "reimbursement_sent":
+    elif event in ("reimbursement_sent", "reimbursement_cancelled"):
         people = _role_members(reservation, "finance")
     else:
         people = []
@@ -226,6 +226,7 @@ IN_APP_TITLES = {
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
     "reimbursement_sent": "มีงานรอเบิก",
+    "reimbursement_cancelled": "ผู้จัดรถยกเลิกการส่งเบิก",
 }
 
 
@@ -243,12 +244,20 @@ OWN_ACTION_TITLES = {
 }
 
 
-def _notice_of(reservation, event):
+def _message_with_reason(place, reason):
+    """สถานที่ + เหตุผล ไม่เกินความยาวของ Notification.message (ตัดสถานที่ เหตุผลอยู่ครบ)"""
+    if not reason:
+        return place
+    reason = f" (เหตุผล: {reason})"
+    return place[: models.Notification.message.max_length - len(reason)] + reason
+
+
+def _notice_of(reservation, event, reason=""):
     return dict(
         module="car_reservation",
         event=event,
         ref=reservation,
-        message=reservation.location,
+        message=_message_with_reason(reservation.location, reason),
         url=url_for(
             "car_reservation.requests.detail",
             request_id=reservation.id,
@@ -257,11 +266,11 @@ def _notice_of(reservation, event):
     )
 
 
-def notify_in_app(reservation, event, actor=None):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
+def notify_in_app(reservation, event, actor=None, reason=""):
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed และ reimbursement_cancelled ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
-    common = _notice_of(reservation, event)
+    common = _notice_of(reservation, event, reason)
     utils_notifications.send(
         reservation.organization,
         in_app_people_for(reservation, event),
