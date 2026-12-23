@@ -4,6 +4,7 @@ import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from lxml import html as lxml_html
 
 from kampan import models, utils
 from kampan.utils import notifications
@@ -439,3 +440,127 @@ def test_marking_twice_or_marking_an_unsent_request_is_already_handled(world):
     assert history(done) == ["reimbursement_sent", "reimbursement_completed"]
     assert history(unsent) == []
     assert len(notices(world, world.dispatcher)) == 1
+
+
+# --- หน้างานรอเบิก ------------------------------------------------------------
+
+
+def open_page(world, user, path, **params):
+    query = "&".join(f"{key}={value}" for key, value in params.items())
+    response = world.client(user).get(f"{BASE}/{path}?organization_id={world.org.id}&{query}")
+    if refused(response):
+        return None
+    assert response.status_code == 200
+    return lxml_html.fromstring(response.get_data(as_text=True))
+
+
+def by_role(node, role):
+    return node.xpath(f".//*[@data-role='{role}']")
+
+
+def listed(doc):
+    """เรื่องของคำขอในตาราง ตามลำดับที่แสดง (การ์ดมือถือต้องแสดงชุดเดียวกัน)"""
+    titles = [node.text_content().strip() for node in doc.xpath("//tr//*[@data-role='request-title']")]
+    cards = by_role(doc, "request-card")
+    assert [by_role(card, "request-title")[0].text_content().strip() for card in cards] == titles
+    return titles
+
+
+def row_of(doc, app_):
+    (row,) = doc.xpath(f"//tr[@data-request='{app_.id}']")
+    return row
+
+
+def sent_on(world, day, reason, **values):
+    app_ = world.reservation(request_reason=reason, **values)
+    app_.update(
+        set__reimbursement_sent_at=datetime.datetime(2026, 12, day, 9, 0),
+        set__reimbursement_sent_by=world.dispatcher,
+    )
+    return app_.reload()
+
+
+def test_the_finance_queue_lists_waiting_requests_newest_sent_first(world, create_org):
+    sent_on(world, 1, "เก่า")
+    sent_on(world, 3, "ใหม่")
+    done = sent_on(world, 2, "เบิกไปแล้ว")
+    reimbursement.complete(done, world.finance)
+    world.reservation(request_reason="ยังไม่ส่ง")
+    sent_on(world, 4, "ต่างหน่วยงาน", org=create_org("Other Org"))
+
+    assert listed(open_page(world, world.finance, "reimbursements")) == ["ใหม่", "เก่า"]
+    assert listed(open_page(world, world.finance, "reimbursements", tab="done")) == ["เบิกไปแล้ว"]
+    assert listed(open_page(world, world.finance, "reimbursements", tab="nonsense")) == ["ใหม่", "เก่า"]
+
+
+def test_only_finance_and_admins_open_the_queue(world, create_user):
+    for user in (world.admin, create_user("Root", "Person", roles=["admin"])):
+        assert open_page(world, user, "reimbursements") is not None
+    for user in (world.dispatcher, world.requester, world.driver, world.member("Boss", "head")):
+        assert open_page(world, user, "reimbursements") is None
+
+
+def test_each_queue_row_opens_the_request_and_its_documents(world):
+    domestic = sent_on(world, 1, "ในประเทศ")
+    airport = sent_on(world, 2, "สนามบิน", request_type="airport")
+    doc = open_page(world, world.finance, "reimbursements")
+
+    row = row_of(doc, domestic)
+    assert f"{BASE}/{domestic.id}?" in by_role(row, "view-request")[0].get("href")
+    assert [link.get("data-doc") for link in by_role(row, "finance-document")] == ["travel", "allowance"]
+    row = row_of(doc, airport)
+    assert by_role(row, "finance-document") == []
+    assert "ไม่มีแบบฟอร์มเบิกในระบบ" in row.text_content()
+
+
+def test_the_queue_offers_the_action_of_its_tab_and_returns_to_the_same_tab(world):
+    app_ = sent_on(world, 1, "งาน")
+    client = world.client(world.finance)
+
+    row = row_of(open_page(world, world.finance, "reimbursements"), app_)
+    (form,) = row.xpath(".//form[.//*[@data-role='complete']]")
+    response = client.post(form.get("action"), data=dict(form.form_values()))
+    assert f"{BASE}/reimbursements?" in response.headers["Location"]
+
+    row = row_of(open_page(world, world.finance, "reimbursements", tab="done"), app_)
+    (form,) = row.xpath(".//form[.//*[@data-role='reopen']]")
+    response = client.post(form.get("action"), data=dict(form.form_values()))
+    assert "tab=done" in response.headers["Location"]
+    assert history(app_) == ["reimbursement_completed", "reimbursement_reopened"]
+
+
+@pytest.mark.parametrize(
+    "target", ["https://evil.example/car_reservation/requests/reimbursements", "//evil.example", "/accounts"]
+)
+def test_an_unknown_return_address_never_leaves_the_module(world, target):
+    app_ = world.sent()
+
+    response = world.post(world.finance, app_, "complete", next=target)
+
+    assert "evil" not in response.headers["Location"]
+    assert response.headers["Location"].startswith(f"{BASE}/")
+
+
+def test_the_queue_has_pages_and_an_emptied_last_page_falls_back(world):
+    for day in range(1, 32):
+        sent_on(world, day, f"งาน {day}")
+
+    first = listed(open_page(world, world.finance, "reimbursements"))
+    assert (len(first), first[0]) == (30, "งาน 31")
+    assert listed(open_page(world, world.finance, "reimbursements", page=2)) == ["งาน 1"]
+    # ใบสุดท้ายของหน้า 2 ถูกกดเบิกแล้ว: กลับมาหน้าเดิมต้องไม่เป็น 404
+    reimbursement.complete(
+        models.CarReservation.objects.get(request_reason="งาน 1"), world.finance
+    )
+    assert len(listed(open_page(world, world.finance, "reimbursements", page=2))) == 30
+
+
+def test_the_menu_badge_counts_what_is_waiting(world):
+    sent_on(world, 1, "ก")
+    sent_on(world, 2, "ข")
+    reimbursement.complete(sent_on(world, 3, "ค"), world.finance)
+
+    doc = open_page(world, world.finance, "reimbursements")
+
+    (badge,) = doc.xpath("//*[@data-testid='reimbursement-count']")
+    assert badge.text_content().strip() == "2"

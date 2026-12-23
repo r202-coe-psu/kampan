@@ -3,8 +3,11 @@
 อยู่ใต้ /requests เหมือนหน้าคำขอ (path คงที่ของ blueprint นี้ชนะ /requests/<request_id> เสมอ)
 """
 
-from flask import Blueprint, abort, flash, g, redirect, url_for
+from urllib.parse import parse_qsl, urlsplit
+
+from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 from flask_login import current_user
+from flask_mongoengine import Pagination
 
 from kampan import utils
 from kampan.web import acl, forms
@@ -23,13 +26,56 @@ def viewer():
     return user, reimbursement.access_for(g.organization, user)
 
 
+# หน้าที่ปุ่มพากลับไปได้: {endpoint: query string ที่คงไว้} (whitelist ไม่รับ URL อิสระ)
+RETURN_PAGES = {
+    "car_reservation.reimbursements.index": ("tab", "page"),
+}
+
+
 def back(reservation):
+    """กลับหน้ารายการที่กดมา (แท็บ ตัวกรอง และหน้าเดิม) ไม่รู้จักหน้านั้นกลับไปหน้ารายละเอียดของคำขอ
+
+    ใช้ next แค่เทียบ path กับ RETURN_PAGES แล้วสร้าง URL ใหม่เอง จึงพาออกนอกระบบไม่ได้
+    """
+    target = urlsplit(request.form.get("next", ""))
+    for endpoint, keys in RETURN_PAGES.items():
+        if not target.netloc and target.path == url_for(endpoint):
+            kept = {key: value for key, value in parse_qsl(target.query) if key in keys}
+            return redirect(url_for(endpoint, organization_id=g.organization.id, **kept))
     return redirect(
         url_for(
             "car_reservation.requests.detail",
             request_id=reservation.id,
             organization_id=g.organization.id,
         )
+    )
+
+
+def paginate(reservations):
+    """หน้าของรายการ เลขหน้าเกิน (เช่นใบสุดท้ายของหน้าเพิ่งถูกกดออกจากรายการ) ได้หน้าสุดท้ายแทน 404"""
+    last_page = max(1, -(-reservations.count() // request_views.REQUESTS_PER_PAGE))
+    page = min(max(request.args.get("page", default=1, type=int), 1), last_page)
+    return Pagination(reservations, page=page, per_page=request_views.REQUESTS_PER_PAGE)
+
+
+@module.route("/reimbursements")
+@acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
+def index():
+    """งานรอเบิกของการเงิน: แท็บรอเบิก (ค่าเริ่มต้น) และเบิกแล้ว"""
+    _, access = viewer()
+    if not access.can_view_queue:
+        abort(403)
+    done = request.args.get("tab") == "done"
+    pagination = paginate(reimbursement.queue(g.organization, done=done))
+    return render_template(
+        "/car_reservation/reimbursements/index.html",
+        organization=g.organization,
+        reservations=pagination.items,
+        pagination=pagination,
+        done=done,
+        documents_for=utils.car_reservation_finance.documents_for_reservation,
+        post_form=forms.post_action.PostActionForm(),
+        next_url=request.full_path,
     )
 
 

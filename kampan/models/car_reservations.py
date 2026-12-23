@@ -307,6 +307,7 @@ class CarReservation(me.Document):
             ("organization", "assignments.car", "status", "departure_datetime"),
             ("organization", "assignments.driver", "status", "departure_datetime"),
             ("organization", "creator", "-created_date"),
+            ("organization", "-reimbursement_sent_at"),
         ],
     }
 

@@ -22,6 +22,7 @@ STATS = "แดชบอร์ดพนักงานขับรถ"
 MANAGE_CARS = "จัดการรถ"
 FEEDBACK = "แบบประเมินความพึงพอใจ"
 SETTINGS = "ตั้งค่า"
+REIMBURSEMENTS = "งานรอเบิก"
 SWITCH_SYSTEM = "เปลี่ยนระบบ"
 # ทุก role เห็นสองเมนูนี้เสมอ: แจ้งเตือนของตัวเอง และทางกลับหน้าเลือกระบบ (มีปุ่มโปรไฟล์)
 NOTIFICATIONS = "การแจ้งเตือน"
@@ -31,7 +32,7 @@ EVERYONE = {MY_REQUESTS, CALENDAR, DIRECTORY}
 # ขอใช้รถเร่งด่วนย้ายไปอยู่ใน modal เลือกประเภทคำขอแล้ว (test_car_reservation_new_request_picker.py)
 DISPATCH = EVERYONE | {INSERT, INBOX, STATS, TIMELINE}
 EXECUTIVE = EVERYONE | {INBOX, STATS}
-ADMIN = EVERYONE | {STATS, TIMELINE, MANAGE_CARS, FEEDBACK, SETTINGS}
+ADMIN = EVERYONE | {STATS, TIMELINE, MANAGE_CARS, FEEDBACK, SETTINGS, REIMBURSEMENTS}
 
 # (org roles, global roles, ลิงก์ที่ต้องเห็นพอดี) ตัวเลขเป็นค่าจากสิทธิ์ของแต่ละ route ไม่ได้คำนวณจากโค้ด sidebar
 ROLE_CASES = {
@@ -46,6 +47,7 @@ ROLE_CASES = {
     "driver": (["driver"], [], {CALENDAR, DIRECTORY, TASKS}),
     "driver_and_dispatcher": (["driver", "dispatcher"], [], DISPATCH | {TASKS}),
     "driver_and_head": (["driver", "head"], [], EVERYONE | {INBOX, TASKS}),
+    "finance": (["finance"], [], EVERYONE | {REIMBURSEMENTS}),
     "org_admin": (["admin"], [], ADMIN),
     # ตารางรถเปิดได้เฉพาะผู้ที่ถือ role ผู้จัดรถ/admin ในองค์กรนั้น admin ของระบบที่ไม่มี role ในองค์กรจึงไม่เห็นเมนูนี้
     "system_admin": (["staff"], ["admin"], ADMIN - {TIMELINE}),

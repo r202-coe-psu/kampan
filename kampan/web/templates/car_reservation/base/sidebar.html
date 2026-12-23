@@ -50,6 +50,14 @@
     {% endcall %}
     {% endif %}
 
+    {% if can_view_reimbursements %}
+    <li class="menu-title">การเงิน</li>
+    {% call MenuItem(['car_reservation.reimbursements.index'], 'ph-receipt', 'งานรอเบิก',
+                     url_for('car_reservation.reimbursements.index', organization_id=organization.id)) %}
+      {% if reimbursement_count %}<span class="badge badge-solid badge-error badge-sm ml-auto" data-testid="reimbursement-count">{{ reimbursement_count }}</span>{% endif %}
+    {% endcall %}
+    {% endif %}
+
     <li class="menu-title">รถ</li>
     {% if is_driver %}
     {{ MenuItem(['car_reservation.tasks.index', 'car_reservation.tasks.close'], 'ph-user', 'รายการงาน',

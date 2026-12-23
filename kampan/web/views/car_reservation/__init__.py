@@ -101,6 +101,22 @@ def inject_can_view_timeline():
 
 
 @module.context_processor
+def inject_reimbursement_menus():
+    """เมนูงานรอเบิก (การเงินและ admin) พร้อมจำนวนใบที่รออยู่"""
+    organization = getattr(g, "organization", None)
+    if organization is None or not current_user.is_authenticated:
+        return {"can_view_reimbursements": False, "reimbursement_count": 0}
+    reimbursement = utils.car_reservation_reimbursement
+    access = reimbursement.access_for(organization, current_user._get_current_object())
+    return {
+        "can_view_reimbursements": access.can_view_queue,
+        "reimbursement_count": (
+            reimbursement.queue(organization).count() if access.can_view_queue else 0
+        ),
+    }
+
+
+@module.context_processor
 def inject_can_create_urgent():
     """เห็นเมนูขอใช้รถเร่งด่วนไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)

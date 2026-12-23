@@ -7,6 +7,7 @@
 import dataclasses
 import datetime
 
+from kampan import models
 from kampan.utils import car_reservation_finance as finance
 from kampan.utils import car_reservation_flow as flow
 
@@ -48,6 +49,15 @@ def can_manage(organization, user):
 
 def can_view_queue(organization, user):
     return access_for(organization, user).can_view_queue
+
+
+def queue(organization, done=False):
+    """งานของการเงินใน org: รอเบิก หรือเบิกแล้ว (done) ส่งล่าสุดขึ้นก่อน"""
+    return models.CarReservation.objects(
+        organization=organization,
+        reimbursement_sent_at__ne=None,
+        **({"reimbursed_at__ne": None} if done else {"reimbursed_at": None}),
+    ).order_by("-reimbursement_sent_at", "-id")
 
 
 def _change(app, user, action, *, expected, values, comment=""):
