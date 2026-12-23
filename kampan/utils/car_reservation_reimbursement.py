@@ -1,0 +1,59 @@
+"""ส่งเบิกของระบบจองรถ: ยังไม่ส่ง -> ส่งเบิกแล้ว (รอเบิก)
+
+ทุกการเปลี่ยนสถานะเป็น update เดียว (เงื่อนไข, $set, $push ประวัติ) ไม่ save ทั้งเอกสาร เพราะผู้ขออาจกำลังยืนยัน
+เวลาปิดงานของคำขอเดียวกันพร้อมกัน สองคนกดพร้อมกัน คนที่สองได้ ConcurrentChangeError
+"""
+
+import dataclasses
+import datetime
+
+from kampan.utils import car_reservation_flow as flow
+
+NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
+MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
+
+# ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
+MANAGER_ROLES = frozenset({"dispatcher", "admin"})
+
+
+@dataclasses.dataclass(frozen=True)
+class Access:
+    """สิทธิ์เรื่องเบิกของผู้ดูใน org หนึ่ง หน้าที่วนหลายคำขอโหลดครั้งเดียวด้วย access_for แล้วส่งต่อ"""
+
+    can_manage: bool = False
+
+
+def access_for(organization, user) -> Access:
+    """สิทธิ์ของ user ด้วย query เดียว เมนู ปุ่ม และ route ใช้ตัวนี้ร่วมกัน ลิงก์ที่เห็นจึงกดแล้วไม่เจอ 403"""
+    if organization is None or user is None:
+        return Access()
+    keys = flow.held_roles(organization, user).keys
+    is_system_admin = "admin" in user.roles
+    return Access(can_manage=is_system_admin or bool(keys & MANAGER_ROLES))
+
+
+def can_manage(organization, user):
+    return access_for(organization, user).can_manage
+
+
+def _change(app, user, action, *, expected, values, comment=""):
+    flow._update_if(app, expected, values, flow._new_log(action, user, comment=comment))
+
+
+def send(app, user):
+    """ส่งเบิกใบที่เสร็จสิ้นแล้วและยังไม่ส่ง"""
+    if not can_manage(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    if app.status != "completed":
+        raise flow.FlowError(MUST_CLOSE_FIRST)
+    _change(
+        app,
+        user,
+        "reimbursement_sent",
+        # None match ทั้งค่า null และใบเก่าที่ไม่มีฟิลด์
+        expected={"status": "completed", "reimbursement_sent_at": None},
+        values={
+            "reimbursement_sent_at": datetime.datetime.now(),
+            "reimbursement_sent_by": user.to_dbref(),
+        },
+    )

@@ -95,6 +95,7 @@ AUDIT_ACTIONS = [
     ("close_confirmed", "ผู้ขอยืนยันเวลาปิดงาน"),
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
     ("document_issued", "ออกเอกสาร"),
+    ("reimbursement_sent", "ส่งเบิก"),
 ]
 
 
@@ -359,6 +360,10 @@ class CarReservation(me.Document):
 
     # รถ+พขร. ที่ผู้จัดรถจัดให้ (หนึ่งชุดต่อรถหนึ่งคัน) ว่างจนกว่าจะถึงขั้นผู้จัดรถ
     assignments = me.ListField(me.EmbeddedDocumentField(CarAssignment))
+
+    # ส่งเบิก: ผู้จัดรถส่งใบที่เสร็จสิ้นให้การเงิน (ว่าง = ยังไม่ส่ง รวมใบเก่าที่ไม่มีฟิลด์นี้)
+    reimbursement_sent_at = me.DateTimeField()
+    reimbursement_sent_by = me.ReferenceField("User", dbref=True)
 
     def get_assignment(self, assignment_id):
         """ชุดที่ assignment_id ตรงกัน (รับ str หรือ ObjectId) ไม่มีหรือ id ผิดรูปแบบคืน None"""
