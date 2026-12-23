@@ -71,11 +71,12 @@
         <thead>
           <tr>
             <th>วัตถุประสงค์</th>
-            <th>ผู้ขอ</th>
-            <th>ประเภท</th>
-            <th>ปลายทาง</th>
-            <th>วันเดินทาง</th>
-            <th>ขั้นที่รอ</th>
+            <th class="text-center">ผู้ขอ</th>
+            <th class="text-center">ประเภท</th>
+            <th class="text-center">ปลายทาง</th>
+            <th class="text-center">วันที่ขอ</th>
+            <th class="text-center">วันเดินทาง</th>
+            <th class="text-center">ขั้นที่รอ</th>
             <th></th>
           </tr>
         </thead>
@@ -86,11 +87,12 @@
               {{ reservation.request_reason }}
               {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
             </td>
-            <td>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}</td>
-            <td>{{ reservation.get_request_type_display() }}</td>
-            <td>{{ reservation.location }}</td>
-            <td>{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
-            <td><span class="badge badge-warning badge-soft badge-sm whitespace-nowrap">{{ step_label(reservation) }}</span></td>
+            <td class="text-center">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}</td>
+            <td class="text-center">{{ reservation.get_request_type_display() }}</td>
+            <td class="text-center">{{ reservation.location }}</td>
+            <td class="text-center whitespace-nowrap">{{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</td>
+            <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
+            <td class="text-center"><span class="badge badge-warning badge-soft badge-sm whitespace-nowrap">{{ step_label(reservation) }}</span></td>
             <td class="text-right">
               <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูรายละเอียด" aria-label="ดูรายละเอียด" data-role="view-request"
                  href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">
@@ -116,7 +118,8 @@
             · {{ reservation.get_request_type_display() }}
           </p>
           <div class="text-sm text-base-content/60">ปลายทาง: {{ reservation.location }}</div>
-          <div class="text-sm text-base-content/60">{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</div>
+          <div class="text-sm text-base-content/60">วันที่ขอ: {{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</div>
+          <div class="text-sm text-base-content/60">วันเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</div>
           <div class="text-sm">รอ: {{ step_label(reservation) }}</div>
           <div class="mt-2 grid grid-cols-2 gap-2">{{ QuickActions(reservation, '-m', block=True) }}</div>
           <div class="card-actions mt-2">

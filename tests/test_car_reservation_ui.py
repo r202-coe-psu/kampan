@@ -673,6 +673,21 @@ def test_every_request_row_has_an_eye_button_that_opens_the_detail(world, user_a
     assert view[0].xpath(".//i[" + has_class("ph-eye") + "]")
 
 
+@pytest.mark.parametrize(
+    "user_attr, path", [("staff", "/requests/"), ("dispatcher", "/requests/inbox")]
+)
+def test_every_request_row_and_card_shows_when_it_was_requested(world, user_attr, path):
+    world.reservation(created_date=datetime.datetime(2030, 12, 25, 14, 5))
+
+    doc = world.page(getattr(world, user_attr), path)
+
+    table = "//table[" + has_class("table") + "]"
+    column = [words(th) for th in find(doc, "th", within=table)].index("วันที่ขอ")
+    row = find(doc, "tr", within=table + "/tbody")[0]
+    assert words(find(row, "td")[column]) == "25/12/2030 14:05 น."
+    assert "วันที่ขอ: 25/12/2030 14:05 น." in words(find(doc, "*", data_role="request-card")[0])
+
+
 def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
     import pathlib
 
