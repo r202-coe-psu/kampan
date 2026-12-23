@@ -1,5 +1,6 @@
 {% extends '/car_reservation/base/default-page.html' %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
+{% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
 
 {% block title %}เพิ่มงานแทรก{% endblock %}
@@ -56,6 +57,7 @@
   </div>
 </form>
 {% include "/car_reservation/requests/_field_checks.html" %}
+{{ FormErrorToast(form) }}
 {% include "/car_reservation/timeline/_picker_styles.html" %}
 {% include "/car_reservation/timeline/_picker_scripts.html" %}
 {% endblock %}

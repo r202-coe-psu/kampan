@@ -4269,6 +4269,27 @@ def test_location_must_be_picked_from_the_thai_location_list(
     assert models.CarReservation.objects(creator=world.requester).count() == 0
 
 
+def test_refused_form_names_the_wrong_fields_in_an_error_toast(world):
+    data = world.request_data()
+    data.update(province="", district="")
+
+    html = post_new(world, data).get_data(as_text=True)
+
+    assert 'data-toast-category="error"' in html
+    assert "กรุณาตรวจสอบช่อง: จังหวัด, อำเภอ<" in html
+
+
+def test_error_toast_shortens_a_long_list_and_is_absent_on_a_fresh_form(world):
+    assert re.search(
+        r"กรุณาตรวจสอบช่อง: [^<]+ และอีก \d+ ช่อง<",
+        post_new(world, {}).get_data(as_text=True),
+    )
+    fresh = world.client_for(world.requester).get(
+        f"{BASE}/new?organization_id={world.org.id}&type=domestic"
+    )
+    assert "กรุณาตรวจสอบช่อง" not in fresh.get_data(as_text=True)
+
+
 def test_welfare_form_lists_province_then_district_then_subdistrict(world):
     html = (
         world.client_for(world.requester)
