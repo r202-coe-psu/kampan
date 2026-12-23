@@ -457,6 +457,19 @@ def test_deciding_from_a_stale_copy_after_being_replaced_is_refused(world, secon
     assert (reservation.status, reservation.current_step) == ("pending", 2)
 
 
+def test_cancelling_from_a_stale_copy_keeps_the_change_in_the_history(world, second):
+    reservation = at_vehicle_head(world, world.holders["vehicle_unit_head"])
+    stale = models.CarReservation.objects.get(id=reservation.id)
+    flow.change_approver(reservation, world.dispatcher, second("vehicle_unit_head"))
+
+    flow.cancel(stale, world.requester, "เลื่อน")
+
+    reservation.reload()
+    assert reservation.status == "cancel_requested"
+    actions = [log.action for log in reservation.audit_logs]
+    assert actions[-2:] == ["approver_changed", "cancel_requested"]
+
+
 # --- แจ้งเตือนในระบบ (อีเมลยังถึงทุกคนใน role) ---
 
 

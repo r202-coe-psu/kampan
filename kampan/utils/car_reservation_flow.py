@@ -917,7 +917,7 @@ def _approver_change(step_key, old, chosen: EligibleApprover):
 def change_approver(app, user, new_approver):
     """เปลี่ยนคนที่ต้องตัดสินขั้นปัจจุบัน (หรือเลือกให้คำขอที่ยังไม่มีคน) และลงประวัติ
 
-    อัปเดตแบบ atomic ไม่ save ทั้งเอกสาร: ประวัติที่คนอื่นเพิ่มพร้อมกัน (เช่นผู้จัดรถแก้ OT) ต้องไม่ถูกเขียนทับ
+    อัปเดตแบบ atomic (ดู _update_if)
     """
     if not can_change_approver(app, user):
         raise FlowError("ไม่มีสิทธิ์เปลี่ยนผู้อนุมัติของคำขอนี้")
@@ -932,18 +932,16 @@ def change_approver(app, user, new_approver):
         "approver_changed", user, step_key=key, changes=[_approver_change(key, old, chosen)]
     )
     field = f"assigned_approvers.{key}"
-    result = models.CarReservation._get_collection().update_one(
+    _update_if(
+        app,
         {
-            "_id": app.id,
             "status": "pending",
             "current_step": app.current_step,
             field: old.to_dbref() if isinstance(old, models.User) else old,
         },
-        {"$set": {field: chosen.user.to_dbref()}, "$push": {"audit_logs": log.to_mongo()}},
+        {field: chosen.user.to_dbref()},
+        log,
     )
-    if not result.matched_count:
-        raise ConcurrentChangeError(ALREADY_HANDLED)
-    app.reload()
 
 
 def is_acting_for_step(
@@ -1348,6 +1346,20 @@ def _save_if(app, **expected):
         raise ConcurrentChangeError(ALREADY_HANDLED)
 
 
+def _update_if(app, expected, values, log):
+    """เหมือน _save_if แต่ $set เฉพาะ values และ $push log เดียว ไม่ save ทั้งเอกสาร
+
+    ประวัติที่คนอื่นเพิ่มหลังจากเราโหลดคำขอ (เช่นผู้จัดรถแก้ OT หรือเปลี่ยนผู้อนุมัติ) จึงไม่ถูกเขียนทับ
+    """
+    result = models.CarReservation._get_collection().update_one(
+        {"_id": app.id, **expected},
+        {"$set": values, "$push": {"audit_logs": log.to_mongo()}},
+    )
+    if not result.matched_count:
+        raise ConcurrentChangeError(ALREADY_HANDLED)
+    app.reload()
+
+
 def diis_bookings_overlapping(organization, start, end, car=None):
     """ใบยืมรถ DIIS (ระบบเดิม) ของ org ที่ยังจองรถอยู่และเวลาทับ [start, end) ระบุ car = เฉพาะรถคันนั้น
 
@@ -1675,14 +1687,13 @@ def can_cancel(app, user):
 def cancel(app, user, reason=""):
     if not can_cancel(app, user):
         raise FlowError("ไม่มีสิทธิ์ยกเลิกคำขอนี้")
-    status = app.status
-    if not app.assignments:
-        app.status = "cancelled"
-        _log(app, "cancelled", user, comment=reason)
-    else:
-        app.status = "cancel_requested"
-        _log(app, "cancel_requested", user, comment=reason)
-    _save_if(app, status=status, current_step=app.current_step)
+    status = "cancel_requested" if app.assignments else "cancelled"
+    _update_if(
+        app,
+        {"status": app.status, "current_step": app.current_step},
+        {"status": status},
+        _new_log(status, user, comment=reason),
+    )
 
 
 def confirm_cancel(app, user):
