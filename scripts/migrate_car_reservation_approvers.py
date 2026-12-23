@@ -7,6 +7,7 @@ Migration: ใส่ผู้อนุมัติที่ถูกเลือ
 
 - ตำแหน่งของขั้นที่รออยู่มีคนเดียว: ใส่คนนั้นให้
 - มีหลายคน: ไม่เดา พิมพ์ชื่อผู้ที่ต้องกด "เปลี่ยนผู้อนุมัติ" ในหน้าคำขอ (ระบบไม่แจ้งให้เอง ต้องไปบอก)
+- ใบเร่งด่วนที่รถชนแล้วถอยมารอผู้จัดรถที่ขั้นแรก: คืนให้ผู้จัดรถที่สร้างใบ (เหมือน submit_urgent)
 - ไม่มีใครเลย: พิมพ์ว่าต้องกำหนดตำแหน่งก่อน
 
 รันซ้ำได้ (คำขอที่มีคนแล้วถูกข้าม) และมี --dry-run รัน scripts/backup-mongodb.py ก่อนรันจริง
@@ -28,7 +29,7 @@ from kampan.utils import car_reservation_flow as flow
 def migrate(organization_id=None, dry_run=False, log=print):
     """คืน (จำนวนที่ใส่ให้, จำนวนที่ต้องให้คนเลือก, จำนวนที่ไม่มีผู้ดำรงตำแหน่ง)"""
     prefix = "[dry-run] " if dry_run else ""
-    query = {"status": "pending", "current_step__gt": 0}
+    query = {"status": "pending"}
     if organization_id:
         query["organization"] = organization_id
     assigned = to_choose = vacant = 0
@@ -38,6 +39,10 @@ def migrate(organization_id=None, dry_run=False, log=print):
             continue
         name = f"{prefix}{reservation.id} ({reservation.organization.name}) รอ{flow.step_label(key)}"
         candidates = flow.eligible_approvers(reservation.organization, key)
+        if reservation.current_step == 0:
+            # ขั้นแรกไม่มีขั้นก่อนหน้าเป็นคนเลือก: ผู้จัดรถที่สร้างใบเร่งด่วนคือคนของขั้นนี้อยู่แล้ว
+            creator = [c for c in candidates if c.user == reservation.creator]
+            candidates = creator or candidates
         if len(candidates) == 1:
             log(f"{name}: ใส่ {candidates[0].label}")
             assigned += 1
@@ -53,6 +58,9 @@ def migrate(organization_id=None, dry_run=False, log=print):
                 ).update_one(
                     __raw__={"$set": {f"assigned_approvers.{key}": candidates[0].user.to_dbref()}}
                 )
+        elif candidates and reservation.current_step == 0:
+            log(f"{name}: ผู้สร้างใบไม่ได้ถือตำแหน่งนี้แล้ว ต้องให้เขายกเลิกแล้วสร้างใบใหม่")
+            to_choose += 1
         elif candidates:
             choosers = ", ".join(user.get_name() for user in flow.approver_choosers(reservation))
             log(f"{name}: มี {len(candidates)} คน ต้องให้ {choosers or 'admin ของ org (ยังไม่มี)'} เลือก")

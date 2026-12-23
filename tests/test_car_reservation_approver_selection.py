@@ -476,3 +476,27 @@ def test_migrate_reports_a_vacant_position(world):
     drop_role(world, world.dispatcher)
 
     assert migrate(log=lambda _: None) == (0, 0, 1)
+
+
+@pytest.fixture
+def urgent_returned_by_a_clash(world, monkeypatch):
+    """ใบเร่งด่วนที่รถชนหลังบันทึก: ถอยมารอผู้จัดรถที่ขั้นแรก และยังไม่มีคนถูกเลือก (ใบก่อน #108)"""
+    with monkeypatch.context() as patched:
+        results = iter([None, world.submit_request()])
+        patched.setattr(flow, "_car_is_taken", lambda *args, **kwargs: next(results))
+        world.client_for(world.dispatcher).post(urgent_url(world), data=urgent_data(world))
+    reservation = models.CarReservation.objects.get(is_urgent=True)
+    assert (reservation.status, reservation.current_step) == ("pending", 0)
+    models.CarReservation.objects(id=reservation.id).update_one(unset__assigned_approvers=True)
+    return reservation
+
+
+def test_migrate_gives_a_returned_urgent_request_back_to_its_dispatcher(
+    world, second, urgent_returned_by_a_clash
+):
+    second("dispatcher")
+    assert not inbox_shows(world, world.dispatcher, urgent_returned_by_a_clash)
+
+    assert migrate(log=lambda _: None) == (1, 0, 0)
+
+    assert inbox_shows(world, world.dispatcher, urgent_returned_by_a_clash)
