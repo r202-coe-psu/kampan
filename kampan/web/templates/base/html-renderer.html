@@ -308,9 +308,9 @@ file_input -->
         class="hidden absolute left-0 right-0 top-full mt-1 z-50 flex-col max-h-80 bg-base-100 rounded-box border border-base-300 shadow-xl p-1 overflow-hidden">
       {% if show_search %}
         <div class="p-1.5 border-b border-base-200 mb-1">
-          <label class="input input-xs w-full flex items-center gap-1.5 bg-base-200/50">
-            <i class="ph ph-magnifying-glass text-base-content/50 text-xs shrink-0"></i>
-            <input type="text" class="grow bg-transparent border-0 outline-none p-0 dd-search-input text-xs" placeholder="ค้นหาตัวเลือก..." />
+          <label class="input {{ 'input-sm' if size else '' }} w-full flex items-center gap-2 bg-base-200/50">
+            <i class="ph ph-magnifying-glass text-base-content/50 text-base! shrink-0"></i>
+            <input type="text" class="grow bg-transparent border-0 outline-none p-0 dd-search-input text-sm" placeholder="ค้นหาตัวเลือก..." />
           </label>
         </div>
       {% endif %}
