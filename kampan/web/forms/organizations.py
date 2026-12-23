@@ -74,6 +74,9 @@ class OrganizationRoleEditForm(FlaskForm):
         choices=models.organizations.ORGANIZATION_ROLES,
         validators=[validators.InputRequired()],
     )
+    acting_roles = fields.SelectMultipleField(
+        "รักษาการ", choices=models.organizations.ORGANIZATION_ROLES
+    )
 
 
 class OrganizationAddMemberForm(FlaskForm):

@@ -299,7 +299,9 @@ def _trip_report_labels(app, assignment):
     }
 
 
-def _new_log(action, actor, step_key="", comment="", changes=()):
+def _new_log(
+    action, actor, step_key="", comment="", changes=(), is_acting=False
+):
     return models.car_reservations.ReservationAuditLog(
         action=action,
         actor=actor,
@@ -307,11 +309,16 @@ def _new_log(action, actor, step_key="", comment="", changes=()):
         step_label=step_label(step_key) if step_key else "",
         comment=comment,
         changes=list(changes),
+        is_acting=is_acting,
     )
 
 
-def _log(app, action, actor, step_key="", comment="", changes=()):
-    app.audit_logs.append(_new_log(action, actor, step_key, comment, changes))
+def _log(
+    app, action, actor, step_key="", comment="", changes=(), is_acting=False
+):
+    app.audit_logs.append(
+        _new_log(action, actor, step_key, comment, changes, is_acting)
+    )
 
 
 def log_document_issued(app, user, comment):
@@ -595,6 +602,7 @@ def audit_logs_without_assignment(app):
                 created_date=log.created_date,
                 step_key=log.step_key,
                 step_label=log.step_label,
+                is_acting=log.is_acting,
                 comment="",
                 changes=[
                     change
@@ -640,6 +648,7 @@ def submit_insert(app, dispatcher, car, driver, is_overtime=False):
     app.route_snapshot = list(INSERT_ROUTE)
     app.current_step = len(app.route_snapshot)
     app.status = "active"
+    is_acting = is_acting_for_step(app, dispatcher, "dispatcher")
     app.step_approvals.append(
         models.car_reservations.StepApproval(
             step_key="dispatcher",
@@ -648,9 +657,17 @@ def submit_insert(app, dispatcher, car, driver, is_overtime=False):
             decided_by=dispatcher,
             decided_at=datetime.datetime.now(),
             comment=INSERT_COMMENT,
+            is_acting=is_acting,
         )
     )
-    _log(app, "submitted", dispatcher, comment=INSERT_COMMENT)
+    _log(
+        app,
+        "submitted",
+        dispatcher,
+        step_key="dispatcher",
+        comment=INSERT_COMMENT,
+        is_acting=is_acting,
+    )
     app.save()
 
 
@@ -769,6 +786,19 @@ def can_act(app, user):
     if key == "supervisor":
         return _is_division_head(app, user)
     return has_role(app.organization, user, key)
+
+
+def is_acting_for_step(
+    app: "models.CarReservation", user: "models.User", step_key: str
+) -> bool:
+    """user ถือ role ของขั้นนี้ในฐานะรักษาการ (ขั้นผู้บังคับบัญชา = role head ของฝ่ายในคำขอ)"""
+    query = {"organization": app.organization, "user": user, "status": "active"}
+    role = step_key
+    if step_key == "supervisor":
+        role = "head"
+        query["division"] = app.division
+    members = list(models.OrganizationUserRole.objects(roles=role, **query))
+    return bool(members) and all(role in member.acting_roles for member in members)
 
 
 def can_print_paper(
@@ -1335,6 +1365,7 @@ def approve(
 
     key = current_step_key(app)
     step = app.current_step
+    is_acting = is_acting_for_step(app, user, key)
     previous = _DispatchState(app)
     audit_comment = comment
     changes = []
@@ -1370,6 +1401,7 @@ def approve(
                         new=str(len(inputs)),
                     )
                 ],
+                is_acting=is_acting,
             )
         audit_comment = "จัดรถ " + ", ".join(
             f"{car_.license_plate} พนักงานขับรถ {driver_.get_name()}"
@@ -1386,10 +1418,17 @@ def approve(
             decided_at=datetime.datetime.now(),
             comment=comment,
             signature=signature_snapshot(user),
+            is_acting=is_acting,
         )
     )
     _log(
-        app, "approved", user, step_key=key, comment=audit_comment, changes=changes
+        app,
+        "approved",
+        user,
+        step_key=key,
+        comment=audit_comment,
+        changes=changes,
+        is_acting=is_acting,
     )
     app.current_step += 1
     if app.current_step >= len(app.route_snapshot):
@@ -1447,6 +1486,7 @@ def deny(app, user, comment):
 
     key = current_step_key(app)
     step = app.current_step
+    is_acting = is_acting_for_step(app, user, key)
     app.step_approvals.append(
         models.car_reservations.StepApproval(
             step_key=key,
@@ -1455,9 +1495,10 @@ def deny(app, user, comment):
             decided_by=user,
             decided_at=datetime.datetime.now(),
             comment=comment,
+            is_acting=is_acting,
         )
     )
-    _log(app, "denied", user, step_key=key, comment=comment)
+    _log(app, "denied", user, step_key=key, comment=comment, is_acting=is_acting)
     app.status = "denied"
     _save_if(app, status="pending", current_step=step)
 
@@ -1483,7 +1524,13 @@ def confirm_cancel(app, user):
     if not can_confirm_cancel(app, user):
         raise FlowError("ไม่มีสิทธิ์รับทราบการยกเลิก")
     app.status = "cancelled"
-    _log(app, "cancel_confirmed", user, step_key="dispatcher")
+    _log(
+        app,
+        "cancel_confirmed",
+        user,
+        step_key="dispatcher",
+        is_acting=is_acting_for_step(app, user, "dispatcher"),
+    )
     _save_if(app, status="cancel_requested")
 
 
@@ -1552,6 +1599,7 @@ def set_overtime(app, user, assignment, is_overtime):
             {"is_overtime": _yes_no(is_overtime)},
             {"is_overtime": f"{label} ({_plate(assignment)})" if note else label},
         ),
+        is_acting=is_acting_for_step(app, user, "dispatcher"),
     )
     if not _update_assignment(
         app,

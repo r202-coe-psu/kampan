@@ -50,6 +50,11 @@ class Sign(NamedTuple):
     date_prefix: bool = False  # ใส่คำว่า "วันที่ " นำหน้าเมื่อแบบฟอร์มไม่มีป้ายวันที่
     date_short: bool = False  # ใช้เดือนแบบย่อเมื่อที่แคบ
     check: Optional[Tuple[float, float]] = None  # (cx, cy) ติ๊กเมื่อขั้นนี้อนุมัติ
+    # ช่องที่ไม่มี position: พิมพ์ "รักษาการแทน" ใกล้ชื่อตำแหน่งที่ติดมากับแบบฟอร์ม
+    acting: Optional[Tuple[float, float, float, str, float]] = None
+    acting_before_position: bool = False  # ต่อหน้าชื่อตำแหน่งพอดี (ที่อื่นพิมพ์ในวงเล็บ)
+    # ชื่อบุคคลที่ติดมากับแบบฟอร์ม: รักษาการเป็นผู้เซ็นจะถูกปิดทับด้วยชื่อผู้เซ็นจริง
+    preprinted_name: Optional[Tuple[float, float, float, str, float]] = None
 
 
 class Layout(NamedTuple):
@@ -132,18 +137,23 @@ DOMESTIC = Layout(
             name=(297, 402, 589.7, "center", 15),
             date=(412, 540, 589.7, "left", 12),
             date_prefix=True,
+            acting=(458, 540, 570.4, "left", 13),
         ),
         "strategy_head": Sign(
             image=(300, 410, 619, 22),
             name=(298, 403, 637.2, "center", 15),
             date=(412, 540, 637.2, "left", 12),
             date_prefix=True,
+            acting=(433, 540, 623.8, "left", 13),
         ),
         "physical_director": Sign(
             image=(300, 410, 726, 24),
             date=(402, 540, 749.8, "left", 12),
             date_prefix=True,
             check=(277.8, 685.0),
+            acting=(200, 275.5, 774.1, "right", 14),
+            acting_before_position=True,
+            preprinted_name=(298, 401, 749.8, "center", 14),
         ),
     },
     requester_image=(300, 410, 343, 22),
@@ -203,11 +213,13 @@ AIRPORT = Layout(
             image=(350, 460, 648, 24),
             name=(344, 458, 666.7, "center", 15),
             date=(342, 465, 681.0, "center", 15),
+            acting=(518, 580, 655.0, "left", 13),
         ),
         "strategy_head": Sign(
             image=(350, 460, 719, 24),
             name=(347, 463, 738.0, "center", 15),
             date=(342, 467, 752.2, "center", 15),
+            acting=(495, 575, 726.2, "left", 13),
         ),
     },
     requester_image=(355, 457, 514, 22),
@@ -275,12 +287,14 @@ WELFARE = Layout(
             name=(365, 430, 529.2, "center", 14),
             date=(495, 552, 529.2, "left", 12),
             date_short=True,
+            acting=(365, 430, 541.5, "center", 11),
         ),
         "physical_director": Sign(
             image=(302, 362, 555, 22),
             name=(365, 430, 557.4, "center", 14),
             date=(512, 552, 557.4, "left", 12),
             date_short=True,
+            acting=(365, 430, 569.7, "center", 11),
         ),
     },
     requester_image=(300, 415, 335, 22),
@@ -336,12 +350,14 @@ ABROAD = Layout(
             name=(249, 418, 590.0, "center", 14),
             date=(422, 540, 590.0, "left", 12),
             date_prefix=True,
+            acting=(474, 560, 578.0, "left", 13),
         ),
         "physical_director": Sign(
             image=(285, 385, 680, 24),
             name=(271, 391, 696.5, "center", 14),
             date=(396, 540, 696.5, "left", 12),
             date_prefix=True,
+            acting=(533, 575, 684.5, "left", 13),
         ),
         "president": Sign(
             image=(275, 385, 744, 24),
@@ -349,6 +365,8 @@ ABROAD = Layout(
             date=(392, 540, 763.0, "left", 12),
             date_prefix=True,
             check=(274.0, 707.6),
+            acting=(220, 301.5, 772.5, "right", 14),
+            acting_before_position=True,
         ),
     },
     requester_image=(285, 405, 332, 22),

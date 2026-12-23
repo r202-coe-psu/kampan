@@ -73,6 +73,8 @@ class OrganizationUserRole(me.Document):
     roles = me.ListField(
         me.StringField(choices=ORGANIZATION_ROLES), default=["staff"], required=True
     )
+    # role ที่ถือในฐานะรักษาการ (subset ของ roles) สิทธิ์เหมือนตัวจริงทุกอย่าง
+    acting_roles = me.ListField(me.StringField(choices=ORGANIZATION_ROLES))
 
     first_name = me.StringField(default="")
     last_name = me.StringField(default="")
@@ -88,6 +90,10 @@ class OrganizationUserRole(me.Document):
     updated_date = me.DateTimeField(
         required=True, default=datetime.datetime.now, auto_now=True
     )
+
+    def clean(self) -> None:
+        # ถอด role ออกแล้วต้องไม่เป็นรักษาการของ role นั้นอีก
+        self.acting_roles = [role for role in self.acting_roles if role in self.roles]
 
     def role_items(self):
         """Return [(role_key, label), ...] for each known role of this member."""
