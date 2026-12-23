@@ -16,7 +16,7 @@
     </li>
     {% elif direct_url %}
     <li>
-      <a href="{{ direct_url }}" class="text-base-content/60 no-underline transition-colors hover:text-primary hover:no-underline">{{ name }}</a>
+      <a href="{{ direct_url }}" title="{{ name }}" class="block! max-w-28 truncate sm:max-w-xs text-base-content/60 no-underline transition-colors hover:text-primary hover:no-underline">{{ name }}</a>
     </li>
     {% else %}
     <li class="text-base-content/60">{{ name }}</li>
