@@ -715,6 +715,27 @@ def current_approver_text(reservation, key):
     return f"{approver.get_name()} (ไม่ได้ดำรงตำแหน่งนี้แล้ว)"
 
 
+def approver_change_form(reservation, user):
+    """ฟอร์มเปลี่ยนผู้อนุมัติของขั้นปัจจุบัน คืน None ถ้า user เปลี่ยนไม่ได้ หรือคนปัจจุบันเป็นคนเดียวที่ถือตำแหน่ง"""
+    if not flow.can_change_approver(reservation, user):
+        return None
+    key = flow.current_step_key(reservation)
+    current = flow.current_approver(reservation)
+    candidates = flow.eligible_approvers(reservation.organization, key)
+    if current and [candidate.user.id for candidate in candidates] == [current.id]:
+        return None
+    form = forms.car_reservation.ApproverChangeForm(formdata=None)
+    form.step.data = reservation.current_step
+    form.no_approver = None if candidates else flow.no_approver_error(key)
+    forms.car_reservation.set_approver_choices(
+        form.approver,
+        flow.step_label(key),
+        candidates,
+        selected=str(current.id) if current else None,
+    )
+    return form
+
+
 def assignment_cards(reservation, user):
     """ข้อมูลที่การ์ดของแต่ละชุด (รถ + พขร.) ในหน้ารายละเอียดต้องใช้ ตามลำดับชุด"""
     return [
@@ -780,17 +801,7 @@ def render_detail(reservation, approve_error=None):
         workload = []
     form.step.data = reservation.current_step
     no_approver = set_next_approver_choices(form, reservation)
-    approver_form = None
-    if flow.can_change_approver(reservation, user):
-        approver_form = forms.car_reservation.ApproverChangeForm(formdata=None)
-        approver_form.step.data = reservation.current_step
-        current = flow.current_approver(reservation)
-        forms.car_reservation.set_approver_choices(
-            approver_form.approver,
-            flow.step_label(current_key),
-            flow.eligible_approvers(reservation.organization, current_key),
-            selected=str(current.id) if current else None,
-        )
+    approver_form = approver_change_form(reservation, user)
     roles = flow.viewer_roles(g.organization, user)
     shows_assignment = flow.can_see_assignment(reservation, user, roles=roles)
     shows_progress = flow.can_see_progress(reservation, user, roles=roles)

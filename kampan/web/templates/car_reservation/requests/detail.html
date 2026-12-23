@@ -445,10 +445,16 @@
           action="{{ url_for('car_reservation.requests.change_approver', request_id=reservation.id, organization_id=organization.id) }}">
       {{ approver_form.csrf_token }}
       {{ approver_form.step(id='approver-step') }}
+      {% if approver_form.no_approver %}
+      <div role="alert" class="alert alert-warning alert-soft text-sm" data-role="no-approver">
+        <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ approver_form.no_approver }}</span>
+      </div>
+      {% else %}
       {{ renderer.render_select_field(approver_form.approver, required=True, optionals={'required': True}) }}
+      {% endif %}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>
-        <button type="submit" class="btn btn-primary">บันทึก</button>
+        <button type="submit" class="btn btn-primary"{% if approver_form.no_approver %} disabled{% endif %}>บันทึก</button>
       </div>
     </form>
   </div>

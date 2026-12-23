@@ -387,6 +387,27 @@ def test_a_change_meant_for_an_earlier_step_is_ignored(world, second):
     assert reservation.assigned_approvers["vehicle_unit_head"] == a
 
 
+def test_there_is_no_change_button_when_nobody_else_holds_the_role(world):
+    reservation = at_vehicle_head(world, world.holders["vehicle_unit_head"])
+
+    doc = page(world, world.dispatcher, detail_url(world, reservation))
+
+    assert not doc.xpath("//*[@data-role='open-change-approver']")
+
+
+def test_the_change_modal_says_when_the_position_is_vacant(world):
+    a = world.holders["vehicle_unit_head"]
+    reservation = at_vehicle_head(world, a)
+    drop_role(world, a)
+
+    doc = page(world, world.dispatcher, detail_url(world, reservation))
+
+    [modal] = doc.xpath("//dialog[@id='approver-modal']")
+    assert "ยังไม่มีผู้ดำรงตำแหน่งหัวหน้าหน่วยยานพาหนะ" in modal.text_content()
+    assert not modal.xpath(".//select")
+    assert modal.xpath(".//button[@type='submit']")[0].get("disabled") is not None
+
+
 def test_losing_the_role_stops_the_chosen_person_at_once(world):
     a = world.holders["vehicle_unit_head"]
     reservation = at_vehicle_head(world, a)
