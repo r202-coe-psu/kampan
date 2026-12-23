@@ -208,6 +208,7 @@ IN_APP_TITLES = {
     "submitted": "มีคำขอใช้รถรอการอนุมัติ",
     "approved": "มีคำขอใช้รถรอการอนุมัติ",
     "approver_changed": "มีคำขอใช้รถรอการอนุมัติ",
+    "approver_lost": "ผู้อนุมัติไม่ได้ดำรงตำแหน่งแล้ว กรุณาเลือกคนใหม่",
     "active": "คำขอใช้รถได้รับการอนุมัติ",
     "denied": "คำขอใช้รถไม่ได้รับการอนุมัติ",
     "cancel_requested": "มีคำขอยกเลิกการใช้รถ",
@@ -233,11 +234,8 @@ OWN_ACTION_TITLES = {
 }
 
 
-def notify_in_app(reservation, event, actor=None):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
-    if actor is None and has_request_context() and current_user.is_authenticated:
-        actor = current_user._get_current_object()
-    common = dict(
+def _notice_of(reservation, event):
+    return dict(
         module="car_reservation",
         event=event,
         ref=reservation,
@@ -248,6 +246,13 @@ def notify_in_app(reservation, event, actor=None):
             organization_id=reservation.organization.id,
         ),
     )
+
+
+def notify_in_app(reservation, event, actor=None):
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
+    if actor is None and has_request_context() and current_user.is_authenticated:
+        actor = current_user._get_current_object()
+    common = _notice_of(reservation, event)
     utils_notifications.send(
         reservation.organization,
         in_app_people_for(reservation, event),
@@ -258,6 +263,24 @@ def notify_in_app(reservation, event, actor=None):
     if actor is not None and event in OWN_ACTION_TITLES:
         utils_notifications.record_own_action(
             reservation.organization, actor, title=OWN_ACTION_TITLES[event], **common
+        )
+
+
+def notify_lost_approver(organization, user, lost_roles):
+    """user เพิ่งหลุดจาก lost_roles: แจ้งในระบบถึงคนที่เลือกผู้อนุมัติใหม่ได้ ของคำขอที่ไม่เหลือใครอนุมัติ
+
+    ไม่ส่ง actor: admin ที่ถอดตำแหน่งอาจเป็นคนที่ต้องเลือกใหม่เอง และ send() ข้ามคนที่เป็น actor
+    """
+    if user is None or not lost_roles:
+        return
+    for reservation in car_reservation_flow.requests_left_without_approver(
+        organization, user, lost_roles
+    ):
+        utils_notifications.send(
+            organization,
+            car_reservation_flow.approver_choosers(reservation),
+            title=IN_APP_TITLES["approver_lost"],
+            **_notice_of(reservation, "approver_lost"),
         )
 
 

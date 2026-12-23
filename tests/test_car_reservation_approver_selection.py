@@ -543,6 +543,112 @@ def test_a_refused_change_tells_nobody(world):
     assert models.Notification.objects.count() == 0
 
 
+# --- คนที่ถูกเลือกหลุดจากตำแหน่งระหว่างที่คำขอยังรอเขา ---
+
+
+def member_url(world, user, action):
+    return f"/organizations/{world.org.id}/members/{membership(world, user).id}/{action}"
+
+
+def save_roles(world, admin, user, roles):
+    response = world.client_for(admin).post(
+        member_url(world, user, "edit_roles"),
+        data={
+            "first_name": user.first_name,
+            "last_name": user.last_name,
+            "email": user.email,
+            "roles": roles,
+        },
+    )
+    assert response.status_code == 302, response.get_data(as_text=True)
+
+
+def lost_notices(reservation):
+    return [
+        notice.user
+        for notice in models.Notification.objects(ref=reservation, event="approver_lost", read_at=None)
+    ]
+
+
+@pytest.mark.parametrize("how", ["role taken away", "removed from the org"])
+def test_the_chooser_is_told_when_the_chosen_person_leaves_the_position(world, admin, how):
+    a = world.holders["vehicle_unit_head"]
+    reservation = at_vehicle_head(world, a)
+
+    if how == "role taken away":
+        save_roles(world, admin, a, ["staff"])
+    else:
+        world.client_for(admin).post(member_url(world, a, "remove"))
+
+    assert lost_notices(reservation) == [world.dispatcher]
+
+
+def test_the_admin_is_told_when_the_chooser_left_too_even_if_they_made_the_change(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    reservation = at_vehicle_head(world, a)
+    drop_role(world, world.dispatcher)
+
+    save_roles(world, admin, a, ["staff"])
+
+    assert lost_notices(reservation) == [admin]
+
+
+def test_the_admin_takes_over_when_the_chooser_leaves_after_being_told(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    reservation = at_vehicle_head(world, a)
+    save_roles(world, admin, a, ["staff"])
+
+    save_roles(world, admin, world.dispatcher, ["staff"])
+
+    assert lost_notices(reservation) == [world.dispatcher, admin]
+
+
+def test_nobody_is_told_when_no_request_is_waiting_for_that_person(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    approved = at_vehicle_head(world, a)
+    approve(world, a, approved)
+
+    save_roles(world, admin, a, ["staff"])
+
+    assert models.Notification.objects(event="approver_lost").count() == 0
+
+
+def test_nobody_is_told_while_the_chosen_person_keeps_the_position(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    at_vehicle_head(world, a)
+
+    save_roles(world, admin, a, ["vehicle_unit_head", "staff"])
+    save_roles(world, admin, world.dispatcher, ["staff"])
+
+    assert models.Notification.objects(event="approver_lost").count() == 0
+
+
+def test_editing_the_person_again_does_not_tell_the_chooser_twice(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    reservation = at_vehicle_head(world, a)
+
+    save_roles(world, admin, a, ["staff"])
+    save_roles(world, admin, a, ["staff", "endorser"])
+
+    assert lost_notices(reservation) == [world.dispatcher]
+
+
+def test_removing_a_member_without_a_user_account_still_works(world, admin):
+    a = world.holders["vehicle_unit_head"]
+    at_vehicle_head(world, a)
+    drop_role(world, a)
+    invited = membership(world, world.stranger)
+    invited.user = None
+    invited.roles = ["vehicle_unit_head"]
+    invited.save()
+
+    world.client_for(admin).post(f"/organizations/{world.org.id}/members/{invited.id}/remove")
+
+    invited.reload()
+    assert invited.status == "disactive"
+    assert models.Notification.objects(event="approver_lost").count() == 0
+
+
 # --- migrate ---
 
 

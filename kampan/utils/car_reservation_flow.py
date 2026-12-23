@@ -901,6 +901,35 @@ def approver_choosers(app: "models.CarReservation") -> list:
     return members_with_role(app.organization, "admin")
 
 
+def requests_left_without_approver(
+    organization: "models.Organization", user: "models.User", lost_roles: set[str]
+) -> list["models.CarReservation"]:
+    """คำขอที่ต้องมีคนเลือกผู้อนุมัติใหม่ เพราะ user เพิ่งหลุดจาก lost_roles
+
+    คือคำขอที่รอ user อยู่ และคำขอที่ผู้อนุมัติหลุดไปก่อนแล้วโดย user เป็นคนที่ต้องเลือกใหม่ (หน้าที่ย้ายไป admin)
+    """
+    stranded = []
+    for app in models.CarReservation.objects(
+        organization=organization, status="pending", current_step__gt=0
+    ):
+        key = current_step_key(app)
+        if key in (None, "supervisor"):
+            continue
+        approver = current_approver(app)
+        if approver is not None and _may_decide(app, approver, held_roles(organization, approver)):
+            continue
+        previous_key = app.route_snapshot[app.current_step - 1]
+        previous_role = "head" if previous_key == "supervisor" else previous_key
+        was_waiting = key in lost_roles and _ref_id(approver) == user.id
+        was_chooser = previous_role in lost_roles and any(
+            a.step_key == previous_key and _ref_id(a.decided_by) == user.id
+            for a in app.step_approvals
+        )
+        if was_waiting or was_chooser:
+            stranded.append(app)
+    return stranded
+
+
 def can_change_approver(app: "models.CarReservation", user: "models.User | None") -> bool:
     return user is not None and user in approver_choosers(app)
 

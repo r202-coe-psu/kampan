@@ -22,6 +22,10 @@ def get_organization(organization_id):
     return organization
 
 
+def active_roles(org_user):
+    return set(org_user.roles) if org_user.status == "active" else set()
+
+
 def get_org_user(organization, org_user_id, **filters):
     """หาสมาชิกเฉพาะในองค์กรนี้ กันการแก้ไขสมาชิกขององค์กรอื่นด้วย id"""
     try:
@@ -249,6 +253,7 @@ def edit_roles(organization_id, org_user_id):
             organization=organization,
             org_user=org_user,
         )
+    roles_before = active_roles(org_user)
     org_user.first_name = form.first_name.data
     org_user.last_name = form.last_name.data
     org_user.email = form.email.data
@@ -260,6 +265,9 @@ def edit_roles(organization_id, org_user_id):
         "X-Forwarded-For", request.remote_addr
     )
     org_user.save()
+    utils.car_reservation_email.notify_lost_approver(
+        organization, org_user.user, roles_before - active_roles(org_user)
+    )
     flash(f"บันทึกตำแหน่งของ {org_user.display_fullname()} แล้ว", "success")
     return redirect(
         url_for(
@@ -272,13 +280,16 @@ def edit_roles(organization_id, org_user_id):
 @module.route("/<org_user_id>/remove", methods=["POST"])
 @acl.organization_roles_required("admin")
 def remove_org_user(organization_id, org_user_id):
-    org_user = get_org_user(get_organization(organization_id), org_user_id)
+    organization = get_organization(organization_id)
+    org_user = get_org_user(organization, org_user_id)
+    roles_before = active_roles(org_user)
     org_user.status = "disactive"
     org_user.last_modifier = current_user._get_current_object()
     org_user.last_ip_address = request.headers.get(
         "X-Forwarded-For", request.remote_addr
     )
     org_user.save()
+    utils.car_reservation_email.notify_lost_approver(organization, org_user.user, roles_before)
     flash(f"นำ {org_user.display_fullname()} ออกจากองค์กรแล้ว", "success")
     return redirect(
         url_for(
