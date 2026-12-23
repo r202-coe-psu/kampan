@@ -32,7 +32,11 @@ EVENTS = (
     "completed",
     "close_disputed",
     "vehicle_count_reduced",
+    "reimbursement_sent",
 )
+
+# เรื่องภายในระหว่างผู้จัดรถกับการเงิน: ผู้ติดต่อของคำขอไม่ได้อีเมล แม้ผู้ขอเป็นผู้รับในฐานะการเงิน
+INTERNAL_EVENTS = ("reimbursement_sent",)
 
 # template ของระบบ (fallback) อยู่ในไฟล์ ส่วน template ที่แอดมินองค์กรแก้ได้
 # ต้อง render ด้วย sandbox เท่านั้น กัน SSTI
@@ -103,6 +107,10 @@ def people_for(reservation, event):
         people = _drivers_of(reservation)
     elif event == "vehicle_count_reduced":
         people = [reservation.creator]
+    elif event in ("reimbursement_sent", "reimbursement_cancelled"):
+        people = _role_members(reservation, "finance")
+    elif event == "reimbursement_completed":
+        people = [reservation.reimbursement_sent_by]
     else:
         people = []
     if event in PROGRESS_REVEALING_EVENTS and not car_reservation_flow.can_see_progress(
@@ -114,11 +122,17 @@ def people_for(reservation, event):
 
 
 def in_app_people_for(reservation, event):
-    """ผู้รับแจ้งเตือนในระบบ: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน (อีเมลยังถึงทุกคนใน role)"""
+    """ผู้รับแจ้งเตือนในระบบ ต่างจากอีเมลสองเรื่อง: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน
+    (อีเมลยังถึงทุกคนใน role) และการโต้แย้งเวลาของใบที่ส่งเบิกแล้วถึงการเงินด้วย (อีเมลถึงผู้จัดรถอย่างเดียว)
+    """
     if event in ("approved", "approver_changed"):
         approver = car_reservation_flow.current_approver(reservation)
         return [approver] if approver else []
-    return people_for(reservation, event)
+    people = people_for(reservation, event)
+    if event == "close_disputed" and reservation.reimbursement_sent_at is not None:
+        # ใบที่ส่งเบิกแล้ว: การเงินต้องรู้ว่าเวลาที่ใช้คิดเงินถูกโต้แย้ง
+        people = [*people, *_role_members(reservation, "finance")]
+    return people
 
 
 def recipients_for(reservation, event):
@@ -129,6 +143,8 @@ def recipients_for(reservation, event):
         email = getattr(person, "email", None)
         if email and email not in emails:
             emails.append(email)
+    if event in INTERNAL_EVENTS:
+        return emails
     # ผู้ติดต่อรับแจ้งสถานะได้รับทุกอีเมลที่ส่งถึงผู้ขอ
     if reservation.creator in people and reservation.contact_email:
         if reservation.contact_email not in emails:
@@ -217,6 +233,9 @@ IN_APP_TITLES = {
     "close_disputed": "ผู้ขอโต้แย้งการปิดงาน",
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
+    "reimbursement_sent": "มีงานรอเบิก",
+    "reimbursement_cancelled": "ผู้จัดรถยกเลิกการส่งเบิก",
+    "reimbursement_completed": "การเงินเบิกแล้ว",
 }
 
 
@@ -234,12 +253,20 @@ OWN_ACTION_TITLES = {
 }
 
 
-def _notice_of(reservation, event):
+def _message_with_reason(place, reason):
+    """สถานที่ + เหตุผล ไม่เกินความยาวของ Notification.message (ตัดสถานที่ เหตุผลอยู่ครบ)"""
+    if not reason:
+        return place
+    reason = f" (เหตุผล: {reason})"
+    return place[: models.Notification.message.max_length - len(reason)] + reason
+
+
+def _notice_of(reservation, event, reason=""):
     return dict(
         module="car_reservation",
         event=event,
         ref=reservation,
-        message=reservation.location,
+        message=_message_with_reason(reservation.location, reason),
         url=url_for(
             "car_reservation.requests.detail",
             request_id=reservation.id,
@@ -248,11 +275,11 @@ def _notice_of(reservation, event):
     )
 
 
-def notify_in_app(reservation, event, actor=None):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
+def notify_in_app(reservation, event, actor=None, reason=""):
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed, reimbursement_cancelled/completed ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
-    common = _notice_of(reservation, event)
+    common = _notice_of(reservation, event, reason)
     utils_notifications.send(
         reservation.organization,
         in_app_people_for(reservation, event),

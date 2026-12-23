@@ -1,0 +1,10 @@
+{% import '/base/html-renderer.html' as renderer %}
+
+{# ช่องเลือกคนแบบค้นหาชื่อได้ (ผู้อนุมัติ, พขร.)
+   บังคับเลือก: ตัวเลือกค่าว่างเป็นข้อความในช่องเท่านั้น · ไม่บังคับ: ยังอยู่ในรายการไว้กดล้างค่า #}
+{% macro SearchSelect(field, required=True) %}
+{% set blank = field.choices | selectattr(0, 'equalto', '') | first %}
+{{ renderer.dropdown_select(field, required=required, block_empty=required, searchable=True,
+     choices=field.choices | rejectattr(0, 'equalto', '') | list if required else field.choices,
+     placeholder=blank[1] if blank else 'เลือก' ~ field.label.text) }}
+{% endmacro %}

@@ -10,6 +10,9 @@
   'cancelled': ('ph-prohibit', 'bg-error/15 text-error'),
   'cancel_requested': ('ph-arrow-u-up-left', 'bg-warning/15 text-warning'),
   'close_disputed': ('ph-chat-circle-text', 'bg-warning/15 text-warning'),
+  'reimbursement_sent': ('ph-receipt', 'bg-info/15 text-info'),
+  'reimbursement_cancelled': ('ph-arrow-u-up-left', 'bg-warning/15 text-warning'),
+  'reimbursement_completed': ('ph-check-circle', 'bg-success/15 text-success'),
   'driver_assigned': ('ph-steering-wheel', 'bg-info/15 text-info'),
 } %}
 {% set icon, tone = event_styles.get(notification.event, ('ph-bell', 'bg-base-200 text-base-content/70')) %}

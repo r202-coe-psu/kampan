@@ -22,6 +22,7 @@ from markupsafe import Markup, escape
 from kampan import models, utils
 from kampan.web import acl, forms
 from kampan.web.views.car_reservation import feedback as feedback_view
+from kampan.web.views.car_reservation import reimbursement_modals
 from kampan.web.views.car_reservation.assignment_helpers import get_assignment_or_404
 
 module = Blueprint("requests", __name__, url_prefix="/requests")
@@ -30,6 +31,7 @@ ANY_ORGANIZATION_ROLE = [role for role, _ in models.organizations.ORGANIZATION_R
 flow = utils.car_reservation_flow
 car_timeline = utils.car_timeline
 finance = utils.car_reservation_finance
+reimbursement = utils.car_reservation_reimbursement
 
 
 def car_choice_label(car):
@@ -425,6 +427,15 @@ def driver_choices_for(organization):
     ]
 
 
+def car_picker_context(timeline, picker_error):
+    """ค่าที่ macro CarPicker ใช้: ตารางรถ ข้อความแทนตาราง และช่องค้นหา/กรอง"""
+    return {
+        "timeline": timeline,
+        "picker_error": picker_error,
+        "filters": forms.car_reservation.CarPickerFilterForm(),
+    }
+
+
 def workload_label(row):
     """ชื่อ พขร. พร้อมภาระงาน (จำนวนงานย้อนหลัง) และป้ายมีงานชน ไว้เป็นตัวเลือกของช่อง พขร."""
     label = f"{row.driver.get_name()} · {row.in_hours_jobs + row.ot_jobs} งาน"
@@ -599,7 +610,7 @@ def create_urgent():
         request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
         urgent_by_dispatcher=True,
         no_approver=None if directors else flow.no_approver_error(director_key),
-        car_picker={"timeline": timeline, "picker_error": picker_error},
+        car_picker=car_picker_context(timeline, picker_error),
     )
 
 
@@ -672,7 +683,7 @@ def create_insert():
         "/car_reservation/requests/insert.html",
         organization=organization,
         form=form,
-        car_picker={"timeline": timeline, "picker_error": picker_error},
+        car_picker=car_picker_context(timeline, picker_error),
     )
 
 
@@ -790,7 +801,7 @@ def render_detail(reservation, approve_error=None):
                 kind=requested_kind_of(reservation),
                 exclude_id=reservation.id,
             )
-            car_picker = {"timeline": picker_timeline, "picker_error": picker_error}
+            car_picker = car_picker_context(picker_timeline, picker_error)
     else:
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []
@@ -808,6 +819,9 @@ def render_detail(reservation, approve_error=None):
     if not shows_progress:
         # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
         audit_logs = [log for log in audit_logs if log.actor == user]
+    reimbursement_access = reimbursement.access_for(g.organization, user)
+    if not reimbursement_access.can_view_status:
+        audit_logs = reimbursement.without_reimbursement_logs(audit_logs)
     return render_template(
         "/car_reservation/requests/detail.html",
         organization=g.organization,
@@ -841,10 +855,11 @@ def render_detail(reservation, approve_error=None):
         **({"car_picker": car_picker} if car_picker else {}),
         deny_form=forms.car_reservation.DenyDecisionForm(),
         close_confirmation_days=models.car_reservations.CLOSE_CONFIRMATION_DAYS,
-        finance_documents=finance.documents_for_reservation(reservation)
-        if finance.can_issue(g.organization, user)
-        else [],
+        shows_finance_documents=reimbursement_access.can_view_queue and finance.is_open(reservation),
+        finance_documents=finance.documents_for_reservation(reservation),
         finance_saved=finance.saved_docs(reservation),
+        reimbursement_access=reimbursement_access,
+        **(reimbursement_modals.modal_context() if reimbursement_access.can_manage else {}),
     )
 
 
@@ -1297,7 +1312,9 @@ def finance_document(request_id, doc):
     reservation = get_request_or_404(request_id)
     if doc not in finance.documents_for(reservation.request_type):
         abort(404)
-    if reservation.status != "completed":
+    if not finance.is_open(reservation) or not finance.can_issue(
+        g.organization, current_user._get_current_object()
+    ):
         abort(403)
     saved = finance.saved_document(reservation, doc)
     form = forms.car_reservation_finance.FinanceForm(obj=saved)

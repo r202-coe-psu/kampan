@@ -95,6 +95,10 @@ AUDIT_ACTIONS = [
     ("close_confirmed", "ผู้ขอยืนยันเวลาปิดงาน"),
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
     ("document_issued", "ออกเอกสาร"),
+    ("reimbursement_sent", "ส่งเบิก"),
+    ("reimbursement_cancelled", "ยกเลิกการส่งเบิก"),
+    ("reimbursement_completed", "เบิกแล้ว"),
+    ("reimbursement_reopened", "แก้กลับเป็นรอเบิก"),
 ]
 
 
@@ -303,6 +307,8 @@ class CarReservation(me.Document):
             ("organization", "assignments.car", "status", "departure_datetime"),
             ("organization", "assignments.driver", "status", "departure_datetime"),
             ("organization", "creator", "-created_date"),
+            # งานรอเบิกและ badge: reimbursed_at มาก่อน จึงไม่ต้องอ่านใบที่เบิกแล้วซึ่งสะสมขึ้นเรื่อย ๆ
+            ("organization", "reimbursed_at", "-reimbursement_sent_at", "-id"),
         ],
     }
 
@@ -359,6 +365,12 @@ class CarReservation(me.Document):
 
     # รถ+พขร. ที่ผู้จัดรถจัดให้ (หนึ่งชุดต่อรถหนึ่งคัน) ว่างจนกว่าจะถึงขั้นผู้จัดรถ
     assignments = me.ListField(me.EmbeddedDocumentField(CarAssignment))
+
+    # ส่งเบิก: ผู้จัดรถส่งใบที่เสร็จสิ้นให้การเงิน (ว่าง = ยังไม่ส่ง รวมใบเก่าที่ไม่มีฟิลด์นี้)
+    reimbursement_sent_at = me.DateTimeField()
+    reimbursement_sent_by = me.ReferenceField("User", dbref=True)
+    reimbursed_at = me.DateTimeField()  # การเงินกดเบิกแล้ว (แก้กลับได้)
+    reimbursed_by = me.ReferenceField("User", dbref=True)
 
     def get_assignment(self, assignment_id):
         """ชุดที่ assignment_id ตรงกัน (รับ str หรือ ObjectId) ไม่มีหรือ id ผิดรูปแบบคืน None"""

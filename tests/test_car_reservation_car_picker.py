@@ -639,7 +639,7 @@ def test_the_approve_modal_has_a_slot_toggle_and_a_summary_row_per_car(picker_wo
         (select,) = row.xpath(f".//select[@name='assignments-{index}-car']")
         (summary,) = row.xpath(".//*[@data-role='slot-sum']")
         assert summary.get("data-for") == select.get("id")
-        assert row.xpath(f".//select[@name='assignments-{index}-driver']")
+        assert row.xpath(f".//input[@type='hidden'][@name='assignments-{index}-driver']")
         assert row.xpath(f".//input[@name='assignments-{index}-is_overtime']")
         assert row.xpath(".//*[@data-role='slot-clear']") and row.xpath(".//*[@data-role='slot-type-warning']")
     # ตัวนับอยู่ที่หัวส่วนจัดรถ ไม่ซ้ำในกล่องตาราง และ legend ช่วงเวลาไม่ใช่กล่องมีขอบที่ดูเหมือน checkbox
@@ -670,8 +670,10 @@ def test_the_picker_has_a_plate_search_box_that_is_not_submitted_with_the_form(p
     doc = lxml_html.fromstring(approve_page(picker_world, reservation))
 
     (search,) = doc.xpath("//section[@id='car-picker']//input[@data-role='picker-search']")
-    # ไม่มี name: ค้นหาอย่างเดียว ไม่ถูกส่งไปกับฟอร์มอนุมัติ
-    assert search.get("name") is None
+    # ผูกกับฟอร์มที่ไม่มีอยู่จริง: ค้นหาอย่างเดียว ไม่ถูกส่งไปกับฟอร์มอนุมัติ
+    assert search.get("form") == "car-picker-aux"
+    assert search.getparent().xpath("./i[contains(@class, 'ph-magnifying-glass')]")
+    assert not doc.xpath("//form[@id='car-picker-aux']")
     # แถวรถมีเลขทะเบียนให้ค้นหา
     assert all(row.get("data-plate") for row in doc.xpath("//*[@data-role='car-row']"))
     assert doc.xpath("//*[@data-role='picker-search-empty'][@hidden]")
@@ -683,7 +685,7 @@ def test_the_picker_has_a_hide_busy_cars_checkbox_that_is_not_submitted_with_the
 
     (box,) = doc.xpath("//section[@id='car-picker']//input[@data-role='picker-hide-busy']")
     assert box.get("type") == "checkbox"
-    assert box.get("name") is None  # กรองฝั่งเบราว์เซอร์อย่างเดียว ไม่ถูกส่งไปกับฟอร์ม
+    assert box.get("form") == "car-picker-aux"  # กรองฝั่งเบราว์เซอร์อย่างเดียว ไม่ถูกส่งไปกับฟอร์ม
     assert box.get("checked") is not None  # ซ่อนรถที่ไม่ว่างตั้งแต่แรก
     # แถวรถบอกว่าเลือกได้หรือไม่ให้สคริปต์กรอง
     assert all(row.get("data-selectable") in ("0", "1") for row in doc.xpath("//*[@data-role='car-row']"))
@@ -771,7 +773,7 @@ def test_a_clash_message_stays_inside_the_open_approve_modal_as_an_error(picker_
     assert "if (!modal.open) modal.showModal();" in html  # โมดอลเปิดค้างไว้
     # ค่าที่เลือกไว้ยังอยู่ให้แก้ต่อ
     assert doc.xpath(
-        f"//select[@name='assignments-0-driver']/option[@selected][@value='{picker_world.driver.id}']"
+        f"//input[@name='assignments-0-driver'][@value='{picker_world.driver.id}']"
     )
     assert "มีงานช่วงเวลานี้แล้ว" not in toast_text(html, "error")
 
@@ -987,7 +989,7 @@ def test_the_urgent_form_keeps_five_slot_buttons_and_the_fallback_selects(picker
     assert all(slot.get("hidden") is not None for slot in slots)  # JS เปิดให้ ไม่มี JS ใช้ <select>
     for index in range(5):
         assert doc.xpath(f"//select[@name='assignments-{index}-car']")
-        assert doc.xpath(f"//select[@name='assignments-{index}-driver']")
+        assert doc.xpath(f"//input[@type='hidden'][@name='assignments-{index}-driver']")
     assert doc.xpath("//section[@id='car-picker'][@hidden]")
 
 
@@ -1049,7 +1051,7 @@ def test_the_insert_form_renders_the_picker_driver_reload_and_the_fallback_selec
     assert picker.get("data-window-inputs") == "departure_date,departure_time,return_date,return_time"
     assert picker.get("data-requested") is None and picker.get("data-kind") == ""
     assert len(doc.xpath("//div[@data-picker-slot]")) == 1
-    assert doc.xpath("//select[@name='car']") and doc.xpath("//select[@name='driver']")
+    assert doc.xpath("//select[@name='car']") and doc.xpath("//input[@name='driver']")
     # เวลามาก่อนรถในฟอร์ม
     html = lxml_html.tostring(doc, encoding="unicode")
     assert html.index('name="departure_date"') < html.index('id="car-picker"')

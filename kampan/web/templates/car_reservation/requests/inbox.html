@@ -1,4 +1,5 @@
 {% extends "/car_reservation/base/default-page.html" %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/base/components/empty_state.html' import EmptyState %}
 {% from '/car_reservation/components/list_header.html' import ListHeader %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
@@ -37,7 +38,7 @@
     {% if quick.no_approver %}
     <div role="alert" class="alert alert-warning alert-soft mt-4 text-sm" data-role="no-approver"><i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ quick.no_approver }}</span></div>
     {% else %}
-    <div class="mt-4">{{ renderer.render_select_field(quick.next_approver, required=True, optionals={'required': True}) }}</div>
+    <div class="mt-4">{{ SearchSelect(quick.next_approver) }}</div>
     {% endif %}
     {% endif %}
     <div class="mt-4 flex w-full flex-col gap-1">

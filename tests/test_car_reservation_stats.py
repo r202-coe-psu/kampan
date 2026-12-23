@@ -961,7 +961,7 @@ def test_row_and_back_links_carry_the_chosen_range_instead_of_a_period(world, fi
         parsed = parse_qs(urlparse(link).query)
         assert (parsed["start_date"], parsed["end_date"]) == (["2026-02-01"], ["2026-02-28"])
         assert "period" not in parsed
-    back = lxml_html.fromstring(page.get_data(as_text=True)).xpath("//a[@data-role='back-to-drivers']/@href")
+    back = lxml_html.fromstring(page.get_data(as_text=True)).xpath("//nav[@aria-label='breadcrumb']//a/@href")
     parsed = parse_qs(urlparse(back[0]).query)
     assert (parsed["start_date"], parsed["end_date"]) == (["2026-02-01"], ["2026-02-28"])
     assert "period" not in parsed

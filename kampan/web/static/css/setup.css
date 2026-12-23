@@ -230,6 +230,11 @@ fieldset {
   .role-president {
     --role-color: var(--color-error);
   }
+
+  /* เจ้าหน้าที่การเงินของระบบจองรถ */
+  .role-finance {
+    --role-color: oklch(55% 0.11 160);
+  }
 }
 
 /* Module badge: บอกว่ารายการนี้เป็นของระบบไหน สีเดียวกับการ์ดหน้าเลือกระบบ

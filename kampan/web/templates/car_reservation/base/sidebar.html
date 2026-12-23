@@ -33,6 +33,10 @@
     {{ MenuItem(['car_reservation.timeline.index'], 'ph-rows', 'ตารางรถ',
                 url_for('car_reservation.timeline.index', organization_id=organization.id)) }}
     {% endif %}
+    {% if can_view_all_jobs %}
+    {{ MenuItem(['car_reservation.reimbursements.all_jobs'], 'ph-stack', 'งานทั้งหมด',
+                url_for('car_reservation.reimbursements.all_jobs', organization_id=organization.id)) }}
+    {% endif %}
     {% if can_request %}
     {{ MenuItem(['car_reservation.requests.index'], 'ph-list-bullets', 'คำขอของฉัน',
                 url_for('car_reservation.requests.index', organization_id=organization.id)) }}
@@ -47,6 +51,14 @@
     {% call MenuItem(['car_reservation.requests.inbox'], 'ph-tray', 'รายการรออนุมัติ',
                      url_for('car_reservation.requests.inbox', organization_id=organization.id)) %}
       {% if inbox_count %}<span class="badge badge-solid badge-error badge-sm ml-auto" data-testid="inbox-count">{{ inbox_count }}</span>{% endif %}
+    {% endcall %}
+    {% endif %}
+
+    {% if can_view_reimbursements %}
+    <li class="menu-title">การเงิน</li>
+    {% call MenuItem(['car_reservation.reimbursements.index'], 'ph-receipt', 'งานรอเบิก',
+                     url_for('car_reservation.reimbursements.index', organization_id=organization.id)) %}
+      {% if reimbursement_count %}<span class="badge badge-solid badge-error badge-sm ml-auto" data-testid="reimbursement-count">{{ reimbursement_count }}</span>{% endif %}
     {% endcall %}
     {% endif %}
 

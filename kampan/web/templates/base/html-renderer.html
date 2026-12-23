@@ -51,7 +51,9 @@ file_input -->
   disabled=False,
   readonly=False,
   disabled_optional_text=True,
-  hide_label=False
+  hide_label=False,
+  prefix_icon="",
+  suffix_icon=""
   ) %}
 
   {#% set style = "input input-bordered flex items-center gap-2 w-full" %#}
@@ -289,20 +291,20 @@ file_input -->
    ปุ่ม select แสดงข้อความที่เลือก เมนู (menu) เลือกด้วยคลิกหรือคีย์บอร์ด · เริ่มทำงานด้วย initDropdownSelectsIn(root)
    (js/forms/dropdown_select.js) ใช้ใน <template> ได้ id ทั้งหมดอิงจาก id ที่ส่งมา #}
 {% macro dropdown_select_control(name, id, choices, value="", disabled=False, invalid=False, aria_label="",
-  size="", placeholder="เลือก...", submit_on_change=False, class_="", searchable=False) %}
+  size="", placeholder="เลือก...", submit_on_change=False, class_="", searchable=False, block_empty=False) %}
   {% set value = (value if value is not none else "") | string %}
   {% set ns = namespace(label="") %}
   {% for option_value, option_label in choices %}
     {% if option_value | string == value %}{% set ns.label = option_label %}{% endif %}
   {% endfor %}
   {% set show_search = searchable or choices|length > 15 %}
-  <div class="relative w-full {{ class_ }}" data-dropdown-select{% if submit_on_change %} data-submit-on-change{% endif %}
+  <div class="relative w-full {{ class_ }}" data-dropdown-select{% if submit_on_change %} data-submit-on-change{% endif %}{% if block_empty %} data-block-empty{% endif %}
        data-placeholder="{{ placeholder }}">
     <input type="hidden" name="{{ name }}" id="{{ id }}" value="{{ value }}"{% if disabled %} disabled{% endif %} />
     <button type="button" id="dd-button-{{ id }}" data-dd-button aria-haspopup="listbox" aria-expanded="false"
-            aria-controls="dd-menu-{{ id }}"{% if aria_label %} aria-label="{{ aria_label }}"{% endif %}
+            aria-controls="dd-menu-{{ id }}"{% if aria_label %} aria-label="{{ aria_label }}" aria-labelledby="dd-button-{{ id }} dd-label-{{ id }}"{% endif %}
             class="select {{ size }} w-full justify-between text-left{{ ' select-error' if invalid else '' }}"{% if disabled %} disabled{% endif %}>
-      <span data-dd-label class="truncate{{ '' if ns.label else ' text-base-content/50' }}">{{ ns.label or placeholder }}</span>
+      <span data-dd-label id="dd-label-{{ id }}" class="truncate{{ '' if ns.label else ' text-base-content/50' }}">{{ ns.label or placeholder }}</span>
     </button>
     <div id="dd-menu-{{ id }}" data-dd-menu role="listbox" tabindex="-1"
         class="hidden absolute left-0 right-0 top-full mt-1 z-50 flex-col max-h-80 bg-base-100 rounded-box border border-base-300 shadow-xl p-1 overflow-hidden">
@@ -310,9 +312,10 @@ file_input -->
         <div class="p-1.5 border-b border-base-200 mb-1">
           <label class="input {{ 'input-sm' if size else '' }} w-full flex items-center gap-2 bg-base-200/50">
             <i class="ph ph-magnifying-glass text-base-content/50 text-base! shrink-0"></i>
-            <input type="text" class="grow bg-transparent border-0 outline-none p-0 dd-search-input text-sm" placeholder="ค้นหาตัวเลือก..." />
+            <input type="text" class="grow bg-transparent border-0 outline-none p-0 dd-search-input text-sm" placeholder="ค้นหาตัวเลือก..." aria-label="ค้นหาตัวเลือก" autocomplete="off" />
           </label>
         </div>
+        <p data-dd-empty role="status" class="hidden px-3 py-2 text-sm text-base-content/60">ไม่พบตัวเลือกที่ค้นหา</p>
       {% endif %}
       <ul class="menu w-full flex-nowrap max-h-72 overflow-y-auto p-0" style="width: 100%;">
         {% for option_value, option_label in choices %}
@@ -327,9 +330,10 @@ file_input -->
   </div>
 {% endmacro %}
 
-{# ช่อง WTForms SelectField (choices ของ field) พร้อม legend และข้อความ error #}
+{# ช่อง WTForms SelectField (choices ของ field) พร้อม legend และข้อความ error
+   block_empty: ส่งฟอร์มไม่ได้ถ้ายังไม่เลือก (แทน required ของ <select>) · choices: ใช้แทน choices ของ field #}
 {% macro dropdown_select(field, required=False, wrapper_class="", size="", hide_label=False, aria_label="",
-  submit_on_change=False, disabled=False, show_errors=True, placeholder="เลือก...", searchable=False) %}
+  submit_on_change=False, disabled=False, show_errors=True, placeholder="เลือก...", searchable=False, block_empty=False, choices=None) %}
   {% set invalid = field.errors | count > 0 %}
   {% if hide_label %}<div class="w-full {{ wrapper_class }}">{% else %}
   <fieldset class="fieldset w-full {{ wrapper_class }}">
@@ -337,8 +341,9 @@ file_input -->
       {{ field.label.text }}{% if required %} <span class="text-error">*</span>{% endif %}
     </legend>
   {% endif %}
-    {{ dropdown_select_control(field.name, field.id, field.choices, field.data, disabled=disabled, invalid=invalid,
-         aria_label=aria_label or field.label.text, size=size, placeholder=placeholder, submit_on_change=submit_on_change, searchable=searchable) }}
+    {{ dropdown_select_control(field.name, field.id, field.choices if choices is none else choices, field.data, disabled=disabled, invalid=invalid,
+         aria_label=aria_label or field.label.text, size=size, placeholder=placeholder, submit_on_change=submit_on_change,
+         searchable=searchable, block_empty=block_empty) }}
     {% if show_errors %}
       {% for error in field.errors %}{% if error is string %}<p class="text-error text-xs mt-1">{{ error }}</p>{% endif %}{% endfor %}
     {% endif %}

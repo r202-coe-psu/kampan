@@ -715,7 +715,7 @@ def test_dispatcher_form_folds_the_driver_workload_and_summarises_it_under_each_
     assert doc.xpath("//*[@data-role='driver-row'][@data-in-hours][@data-ot][@data-hours][@data-upcoming]")
     # สรุปภาระงานของ พขร. ที่เลือกอยู่ใต้ช่อง พขร. ของแต่ละคัน (สคริปต์เติมข้อความ)
     (summary,) = doc.xpath("//*[@data-role='driver-load']")
-    (select,) = doc.xpath("//select[@name='assignments-0-driver']")
+    (select,) = doc.xpath("//input[@name='assignments-0-driver']")
     assert summary.get("data-for") == select.get("id")
     # หัวส่วนจัดรถบอกจำนวนที่ขอและมีตัวนับ "เลือกแล้ว M/N" ที่เดียว (ไม่ซ้ำกับคำใบ้ในกล่องตาราง)
     assert "การจัดรถ (ขอ 1 คัน)" in " ".join(doc.xpath("//dialog[@data-role='approve-modal']//h4")[0].text_content().split())
@@ -3135,9 +3135,9 @@ def test_dispatcher_detail_lists_drivers_least_loaded_first_and_marks_the_busy_o
     assert 'data-role="workload-dashboard-link"' in html
     # ช่องเลือก พขร. ของแต่ละคันบอกว่าคนไหนมีงานชนด้วย
     labels = {
-        o.get("value"): o.text_content()
+        o.get("data-value"): o.text_content()
         for o in lxml_html.fromstring(html).xpath(
-            "//select[@name='assignments-0-driver']/option"
+            "//*[@data-dropdown-select][.//input[@name='assignments-0-driver']]//*[@role='option']"
         )
     }
     assert "มีงานชน" in labels[str(busy.id)]
@@ -3156,12 +3156,12 @@ def test_dispatcher_driver_select_lists_drivers_in_workload_order_with_their_loa
 
     doc = lxml_html.fromstring(html)
     rows = doc.xpath("//*[@data-role='driver-row']")
-    (select,) = doc.xpath("//select[@name='assignments-0-driver']")
-    options = [(o.get("value"), o.text_content().strip()) for o in select.xpath("./option")]
-    # ตัวเลือกแรกคือ "ไม่เลือก" ที่เหลือเรียงตามภาระงานเหมือนตารางข้อมูลด้านบน ติดป้ายชื่อและจำนวนงาน
-    assert options[0][0] == ""
-    assert [value for value, _ in options[1:]] == [row.get("data-driver-id") for row in rows]
-    assert {value for value, _ in options[1:]} == {str(idle.id), str(world.driver.id)}
+    (picker,) = doc.xpath("//*[@data-dropdown-select][.//input[@name='assignments-0-driver']]")
+    options = [(o.get("data-value"), o.text_content().strip()) for o in picker.xpath(".//*[@role='option']")]
+    # คันแรกบังคับจึงไม่มีตัวเลือกว่าง เรียงตามภาระงานเหมือนตารางข้อมูลด้านบน ติดป้ายชื่อและจำนวนงาน
+    assert len(picker.xpath(".//input[contains(@class, 'dd-search-input')]")) == 1
+    assert [value for value, _ in options] == [row.get("data-driver-id") for row in rows]
+    assert {value for value, _ in options} == {str(idle.id), str(world.driver.id)}
     assert dict(options)[str(idle.id)] == "Idle Driver · 0 งาน"
 
 

@@ -1114,6 +1114,30 @@ class TimelineFilterForm(ThaiFlaskForm):
     )
 
 
+class CarPickerFilterForm(ThaiForm):
+    """ค้นหาและกรองรถในตารางเลือกรถ (กรองฝั่งเบราว์เซอร์อย่างเดียว)
+
+    วางอยู่ในฟอร์มจัดรถ จึงผูกกับ form="car-picker-aux" ที่ไม่มีอยู่จริง เพื่อไม่ถูกส่งไปด้วย
+    """
+
+    search = fields.SearchField(
+        "ค้นหารถจากเลขทะเบียน",
+        render_kw={
+            "form": "car-picker-aux",
+            "data-role": "picker-search",
+            "aria-label": "ค้นหารถจากเลขทะเบียน",
+            "placeholder": "ค้นหาเลขทะเบียน",
+            "autocomplete": "off",
+            "maxlength": 64,
+        },
+    )
+    hide_busy = fields.BooleanField(
+        "ซ่อนรถที่ไม่ว่าง",
+        default=True,
+        render_kw={"form": "car-picker-aux", "data-role": "picker-hide-busy"},
+    )
+
+
 class DenyDecisionForm(ThaiFlaskForm):
     comment = fields.TextAreaField(
         "เหตุผลที่ไม่อนุมัติ",
@@ -1128,6 +1152,14 @@ class CancelRequestForm(ThaiFlaskForm):
         "เหตุผลที่ยกเลิก (ถ้ามี)",
         render_kw={"placeholder": "เช่น เปลี่ยนกำหนดการ"},
         validators=[validators.Optional(), validators.Length(max=516)],
+    )
+
+
+class ReimbursementCancelForm(ThaiFlaskForm):
+    reason = fields.TextAreaField(
+        "เหตุผลที่ยกเลิกการส่งเบิก",
+        render_kw={"placeholder": "ระบุเหตุผลให้การเงินทราบ"},
+        validators=[validators.DataRequired(), validators.Length(max=516)],
     )
 
 

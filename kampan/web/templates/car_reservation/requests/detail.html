@@ -1,8 +1,10 @@
 {% extends '/car_reservation/base/default-page.html' %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
 {% from '/car_reservation/components/approval_steps.html' import ApprovalSteps %}
+{% from '/car_reservation/components/reimbursement.html' import ReimbursementStatus, ManagerAction, ManagerModals, FinanceAction %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot, SlotTab, SlotSummary %}
 
 {% block title %}คำขอใช้รถ{% endblock %}
@@ -11,12 +13,10 @@
 
 {% block dashboard_title %}{{ reservation.get_request_type_display() }}{% endblock %}
 
+{% block breadcrumbs %}{{ RenderBreadcrumb(reservation_crumbs(reservation)) }}{% endblock %}
+
 {% block page_actions %}
 <div class="flex flex-wrap items-center gap-2" data-role="action-bar">
-  <a class="btn btn-ghost btn-sm" data-role="back"
-     href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}">
-    <i class="ph ph-arrow-left"></i> ย้อนกลับ
-  </a>
   {% if can_act %}
   <button type="button" class="btn btn-sm btn-success" data-role="open-approve"
           onclick="document.getElementById('approve-modal').showModal()">อนุมัติ</button>
@@ -48,6 +48,8 @@
     ดูตัวอย่าง PDF
   </button>
   {% endif %}
+  {% if reimbursement_access.can_manage %}{{ ManagerAction(reservation, tooltip='tooltip-bottom') }}{% endif %}
+  {% if reimbursement_access.can_view_queue %}{{ FinanceAction(reservation, organization, post_form.csrf_token) }}{% endif %}
 </div>
 {% endblock %}
 
@@ -61,6 +63,7 @@
       {% if shows_assignment and reservation.has_overtime %}{{ status_badge.overtime() }}{% endif %}
       {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
       {% if off_campus %}{{ status_badge.off_campus() }}{% endif %}
+      {% if reimbursement_access.can_view_status %}{{ ReimbursementStatus(reservation) }}{% endif %}
       {% if shows_progress and reservation.status == 'pending' %}
       <span class="font-medium">รอ{{ current_step_label }}</span>
       {% endif %}
@@ -244,11 +247,11 @@
       </div>
       {# ตัวเลือกรถแบบตาราง (ช่วงเวลาของคำขอคงที่ จึงไม่โหลดใหม่) <select> รถของแต่ละคันอยู่ในตารางสรุปด้านล่าง เป็นช่องที่ฟอร์มส่งจริง #}
       {% if car_picker is defined %}
-      {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, kind=requested_vehicle_kind,
+      {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, kind=requested_vehicle_kind,
                    exclude_id=reservation.id | string, requested=required_vehicle_count, show_count=false) }}
       {% endif %}
       <section class="flex flex-col gap-2" data-role="assignment-summary">
-        <h4 class="font-semibold"><i class="ph ph-list-checks" aria-hidden="true"></i> สรุปรถที่เลือกทั้งหมด</h4>
+        <h4 class="flex items-center gap-2 font-semibold"><i class="ph ph-list-checks" aria-hidden="true"></i> สรุปรถที่เลือกทั้งหมด</h4>
         {% set cols = 'md:grid-cols-[4rem_minmax(0,1fr)_minmax(0,1.2fr)_auto]' %}
         <div class="divide-y divide-base-300 rounded-box border border-base-300">
           <div class="hidden gap-x-3 bg-base-200/60 px-3 py-2 text-xs font-semibold text-base-content/70 md:grid {{ cols }}" aria-hidden="true">
@@ -263,7 +266,7 @@
               {% if car_picker is defined %}{{ SlotSummary(slot.form.car) }}{% endif %}
             </div>
             <div class="tl-sum-driver flex flex-col gap-1">
-              {{ renderer.render_select_field(slot.form.driver, required=first, optionals={'required': first}) }}
+              {{ SearchSelect(slot.form.driver, required=first) }}
               <p class="tl-driver-load" data-role="driver-load" data-for="{{ slot.form.driver.id }}" hidden></p>
               <p class="text-sm text-error" data-role="driver-dup" data-for="{{ slot.form.driver.id }}" hidden></p>
             </div>
@@ -288,7 +291,7 @@
       {% if form.assignments is defined %}
       <details class="rounded-box border border-base-300 bg-base-100" data-role="driver-workload">
         <summary class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-sm font-medium">
-          <span><i class="ph ph-users-three" aria-hidden="true"></i> ดูภาระงานพนักงานขับรถทั้งหมด (ย้อนหลัง 30 วัน)</span>
+          <span class="flex items-center gap-2"><i class="ph ph-users-three" aria-hidden="true"></i> ดูภาระงานพนักงานขับรถทั้งหมด (ย้อนหลัง 30 วัน)</span>
           <i class="ph ph-caret-down text-base-content/60" aria-hidden="true"></i>
         </summary>
         <div class="flex flex-col gap-2 border-t border-base-300 p-3">
@@ -333,7 +336,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ no_approver }}</span>
       </div>
       {% elif form.next_approver %}
-      {{ renderer.render_select_field(form.next_approver, required=True, optionals={'required': True}) }}
+      {{ SearchSelect(form.next_approver) }}
       {% endif %}
       {{ renderer.render_field(form.comment) }}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -382,7 +385,7 @@
     function duplicatedSelects(kind) {
       var seen = {};
       var dups = [];
-      modal.querySelectorAll('select[name$="-' + kind + '"]').forEach(function (select) {
+      modal.querySelectorAll('[name$="-' + kind + '"]').forEach(function (select) {
         if (!select.value) return;
         if (seen[select.value]) dups.push(select); else seen[select.value] = true;
       });
@@ -395,7 +398,8 @@
         var isDup = dups.indexOf(select) >= 0;
         note.hidden = !isDup;
         note.textContent = isDup ? messages.driver : '';
-        if (select) select.classList.toggle('select-error', isDup);
+        var picker = select && select.closest('[data-dropdown-select]');
+        if (picker) picker.querySelector('[data-dd-button]').classList.toggle('select-error', isDup);
       });
       return dups.length > 0;
     }
@@ -450,7 +454,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ approver_form.no_approver }}</span>
       </div>
       {% else %}
-      {{ renderer.render_select_field(approver_form.approver, required=True, optionals={'required': True}) }}
+      {{ SearchSelect(approver_form.approver) }}
       {% endif %}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>
@@ -460,6 +464,9 @@
   </div>
   <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
 </dialog>
+{% endif %}
+{% if reimbursement_access.can_manage %}
+{{ ManagerModals(reservation, organization, post_form.csrf_token, send_warnings(reservation), cancel_send_form(reservation)) }}
 {% endif %}
 {% if can_cancel %}
 {% call DeleteModal('cancel-modal', 'ยกเลิกคำขอ',

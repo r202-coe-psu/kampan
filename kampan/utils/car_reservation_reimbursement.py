@@ -1,0 +1,197 @@
+"""ส่งเบิกของระบบจองรถ: ยังไม่ส่ง -> ส่งเบิกแล้ว (รอเบิก) -> เบิกแล้ว
+
+ทุกการเปลี่ยนสถานะเป็น update เดียว (เงื่อนไข, $set, $push ประวัติ) ไม่ save ทั้งเอกสาร เพราะผู้ขออาจกำลังยืนยัน
+เวลาปิดงานของคำขอเดียวกันพร้อมกัน สองคนกดพร้อมกัน คนที่สองได้ ConcurrentChangeError
+"""
+
+import dataclasses
+import datetime
+
+from kampan import models
+from kampan.utils import car_reservation_finance as finance
+from kampan.utils import car_reservation_flow as flow
+
+NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
+MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
+REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
+
+CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
+CLOSE_DISPUTED_WARNING = "ผู้ขอแจ้งว่าเวลาปิดงานไม่ถูกต้อง"
+NO_FINANCE_WARNING = "ยังไม่มีเจ้าหน้าที่การเงิน จะไม่มีใครได้รับแจ้ง"
+
+# ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
+MANAGER_ROLES = frozenset({"dispatcher", "admin"})
+# ผู้เห็นงานรอเบิก กดเบิกแล้ว/แก้กลับ และออกเอกสารการเงิน
+FINANCE_ROLES = frozenset(finance.FINANCE_ROLES)
+# เงื่อนไขใน DB ของใบที่ส่งแล้วและการเงินยังไม่ปิด
+WAITING = {"reimbursement_sent_at": {"$ne": None}, "reimbursed_at": None}
+
+
+@dataclasses.dataclass(frozen=True)
+class Access:
+    """สิทธิ์เรื่องเบิกของผู้ดูใน org หนึ่ง หน้าที่วนหลายคำขอโหลดครั้งเดียวด้วย access_for แล้วส่งต่อ"""
+
+    can_manage: bool = False
+    can_view_queue: bool = False
+
+    @property
+    def can_view_status(self):
+        """เห็นป้ายสถานะเบิกและประวัติเรื่องเบิก (ผู้ขอ พขร. และผู้อนุมัติไม่เห็น)"""
+        return self.can_manage or self.can_view_queue
+
+
+def access_for(organization, user) -> Access:
+    """สิทธิ์ของ user ด้วย query เดียว เมนู ปุ่ม และ route ใช้ตัวนี้ร่วมกัน ลิงก์ที่เห็นจึงกดแล้วไม่เจอ 403"""
+    if organization is None or user is None:
+        return Access()
+    keys = flow.held_roles(organization, user).keys
+    is_system_admin = "admin" in user.roles
+    return Access(
+        can_manage=is_system_admin or bool(keys & MANAGER_ROLES),
+        can_view_queue=is_system_admin or bool(keys & FINANCE_ROLES),
+    )
+
+
+def can_manage(organization, user):
+    return access_for(organization, user).can_manage
+
+
+def can_view_queue(organization, user):
+    return access_for(organization, user).can_view_queue
+
+
+# ตัวกรองสถานะเบิกของหน้างานทั้งหมด ("ยังไม่ส่ง" นับเฉพาะใบที่ปิดงานแล้ว)
+STATES = [("unsent", "ยังไม่ส่ง"), ("waiting", "รอเบิก"), ("done", "เบิกแล้ว")]
+STATE_QUERIES = {
+    "unsent": {"status": "completed", "reimbursement_sent_at": None},
+    "waiting": {"reimbursement_sent_at__ne": None, "reimbursed_at": None},
+    "done": {"reimbursed_at__ne": None},
+}
+
+
+# การเรียงของหน้างานทั้งหมด ตัวแรกเป็นค่าเริ่มต้น (-id กันลำดับสลับข้ามหน้าเมื่อเวลาเท่ากัน)
+SORTS = [
+    ("newest", "คำขอล่าสุด"),
+    ("departure_desc", "วันออกเดินทางล่าสุด"),
+    ("departure_asc", "วันออกเดินทางเก่าสุด"),
+]
+DEFAULT_SORT = SORTS[0][0]
+SORT_FIELDS = {
+    "newest": ("-created_date", "-id"),
+    "departure_desc": ("-departure_datetime", "-id"),
+    "departure_asc": ("departure_datetime", "id"),
+}
+
+
+def all_jobs(organization, state="", sort=DEFAULT_SORT):
+    """งานที่อนุมัติแล้วและที่เสร็จสิ้นของ org กรองตาม STATES และเรียงตาม SORTS ได้"""
+    jobs = models.CarReservation.objects(
+        organization=organization, status__in=["active", "completed"]
+    ).order_by(*SORT_FIELDS[sort])
+    return jobs.filter(**STATE_QUERIES[state]) if state else jobs
+
+
+def has_finance_officer(organization):
+    """มีคนได้รับแจ้งเมื่อส่งเบิกไหม (สมาชิก active ที่ถือ role finance)"""
+    return bool(flow.members_with_role(organization, "finance"))
+
+
+def send_warnings(app, has_finance):
+    """คำเตือนใน modal ส่งเบิก (เตือนอย่างเดียว ไม่บล็อก) has_finance โหลดครั้งเดียวต่อหน้า"""
+    closings = {assignment.close_confirmation_status() for assignment in app.assignments}
+    warnings = []
+    if "pending" in closings:
+        warnings.append(CLOSE_PENDING_WARNING)
+    if "disputed" in closings:
+        warnings.append(CLOSE_DISPUTED_WARNING)
+    if not has_finance:
+        warnings.append(NO_FINANCE_WARNING)
+    return warnings
+
+
+def queue(organization, done=False):
+    """งานของการเงินใน org: รอเบิก หรือเบิกแล้ว (done) ส่งล่าสุดขึ้นก่อน"""
+    return models.CarReservation.objects(
+        organization=organization,
+        reimbursement_sent_at__ne=None,
+        **({"reimbursed_at__ne": None} if done else {"reimbursed_at": None}),
+    ).order_by("-reimbursement_sent_at", "-id")
+
+
+def _tells_reimbursement(log):
+    """log นี้บอกว่าใบถูกส่งเบิก: การกดเรื่องเบิก หรือการออกใบเบิก (ซึ่งออกได้หลังส่งเบิกเท่านั้น)"""
+    return log.action.startswith("reimbursement_") or (
+        log.action == "document_issued"
+        and log.comment.startswith(tuple(finance.DOCUMENT_LABELS.values()))
+    )
+
+
+def without_reimbursement_logs(logs):
+    """ประวัติสำหรับผู้ที่ไม่มีสิทธิ์เห็นเรื่องเบิก (การออกใบขอใช้รถยังเห็นเหมือนเดิม)"""
+    return [log for log in logs if not _tells_reimbursement(log)]
+
+
+def _change(app, user, action, *, expected, values, comment=""):
+    flow._update_if(app, expected, values, flow._new_log(action, user, comment=comment))
+
+
+def send(app, user):
+    """ส่งเบิกใบที่เสร็จสิ้นแล้วและยังไม่ส่ง"""
+    if not can_manage(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    if app.status != "completed":
+        raise flow.FlowError(MUST_CLOSE_FIRST)
+    _change(
+        app,
+        user,
+        "reimbursement_sent",
+        # None match ทั้งค่า null และใบเก่าที่ไม่มีฟิลด์
+        expected={"status": "completed", "reimbursement_sent_at": None},
+        values={
+            "reimbursement_sent_at": datetime.datetime.now(),
+            "reimbursement_sent_by": user.to_dbref(),
+        },
+    )
+
+
+def cancel_send(app, user, reason):
+    """ดึงใบกลับเป็นยังไม่ส่ง ตัวเลขในเอกสารการเงินที่บันทึกไว้ไม่ถูกลบ"""
+    if not can_manage(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    reason = (reason or "").strip()
+    if not reason:
+        raise flow.FlowError(REASON_REQUIRED)
+    _change(
+        app,
+        user,
+        "reimbursement_cancelled",
+        expected=WAITING,
+        values={"reimbursement_sent_at": None, "reimbursement_sent_by": None},
+        comment=reason,
+    )
+
+
+def complete(app, user):
+    """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้"""
+    if not can_view_queue(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    _change(
+        app,
+        user,
+        "reimbursement_completed",
+        expected=WAITING,
+        values={"reimbursed_at": datetime.datetime.now(), "reimbursed_by": user.to_dbref()},
+    )
+
+
+def reopen(app, user):
+    """แก้ "เบิกแล้ว" กลับเป็นรอเบิก"""
+    if not can_view_queue(app.organization, user):
+        raise flow.FlowError(NOT_ALLOWED)
+    _change(
+        app,
+        user,
+        "reimbursement_reopened",
+        expected={"reimbursed_at": {"$ne": None}},
+        values={"reimbursed_at": None, "reimbursed_by": None},
+    )

@@ -1,0 +1,97 @@
+{% extends "/car_reservation/base/default-page.html" %}
+{% from '/base/components/empty_state.html' import EmptyState %}
+{% from '/car_reservation/components/list_header.html' import ListHeader %}
+{% from '/car_reservation/components/reimbursement.html' import FinanceAction %}
+{% import '/base/components/paginations/pagination.html' as paginated %}
+
+{% macro Documents(reservation) %}
+{% for doc, label in documents_for(reservation) %}
+<a class="btn btn-primary btn-soft btn-sm h-auto min-h-8 py-1 whitespace-normal text-left" data-role="finance-document" data-doc="{{ doc }}"
+   href="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">{{ label }}</a>
+{% else %}
+<span class="text-sm text-base-content/60">ไม่มีแบบฟอร์มเบิกในระบบ</span>
+{% endfor %}
+{% endmacro %}
+
+{% block title %}งานรอเบิก{% endblock %}
+{% block page_icon %}ph-receipt{% endblock %}
+{% block page_subtitle %}ใบขอใช้รถที่ผู้จัดรถส่งเบิกค่าใช้จ่ายมาแล้ว{% endblock %}
+
+{% block content %}
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div class="card-body gap-4">
+    <div role="tablist" class="tabs tabs-border" data-role="reimbursement-tabs">
+      <a role="tab" class="tab {{ 'tab-active' if not done }}" aria-selected="{{ 'false' if done else 'true' }}"
+         href="{{ url_for('car_reservation.reimbursements.index', organization_id=organization.id) }}">รอเบิก</a>
+      <a role="tab" class="tab {{ 'tab-active' if done }}" aria-selected="{{ 'true' if done else 'false' }}"
+         href="{{ url_for('car_reservation.reimbursements.index', organization_id=organization.id, tab='done') }}">เบิกแล้ว</a>
+    </div>
+    {{ ListHeader('เบิกแล้ว' if done else 'รอเบิก', pagination.total) }}
+    {% if reservations %}
+    <div class="hidden overflow-x-auto md:block">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>วัตถุประสงค์</th>
+            <th class="text-center">วันออกเดินทาง</th>
+            <th class="text-center">ส่งเบิกเมื่อ</th>
+            {% if done %}<th class="text-center">เบิกแล้วเมื่อ</th>{% endif %}
+            <th>เอกสารเบิก</th>
+            <th class="w-px"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for reservation in reservations %}
+          <tr class="hover:bg-base-200/50" data-request="{{ reservation.id }}">
+            <td>
+              <a class="link link-hover font-medium" data-role="request-title"
+                 href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+              <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            </td>
+            <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y') }}</td>
+            <td class="text-center whitespace-nowrap">{{ reservation.reimbursement_sent_at.strftime('%d/%m/%Y %H:%M') }} น.</td>
+            {% if done %}<td class="text-center whitespace-nowrap">{{ reservation.reimbursed_at.strftime('%d/%m/%Y %H:%M') }} น.</td>{% endif %}
+            <td><div class="flex flex-col items-start gap-1">{{ Documents(reservation) }}</div></td>
+            <td>
+              <div class="flex items-center justify-end gap-1 whitespace-nowrap">
+                {{ FinanceAction(reservation, organization, post_form.csrf_token, next_url) }}
+                <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูใบขอ" aria-label="ดูใบขอ" data-role="view-request"
+                   href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}"><i class="ph ph-eye text-lg"></i></a>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="flex flex-col gap-3 md:hidden">
+      {% for reservation in reservations %}
+      <div class="card card-border bg-base-100" data-role="request-card">
+        <div class="card-body gap-2 p-4">
+          <a class="link link-hover font-medium break-words" data-role="request-title"
+             href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+          <div class="text-sm text-base-content/70">
+            <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            <p>วันออกเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y') }}</p>
+            <p>ส่งเบิกเมื่อ: {{ reservation.reimbursement_sent_at.strftime('%d/%m/%Y %H:%M') }} น.</p>
+            {% if done %}<p>เบิกแล้วเมื่อ: {{ reservation.reimbursed_at.strftime('%d/%m/%Y %H:%M') }} น.</p>{% endif %}
+          </div>
+          <div class="flex flex-col gap-2">{{ Documents(reservation) }}</div>
+          {{ FinanceAction(reservation, organization, post_form.csrf_token, next_url, class='btn-block') }}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% if pagination.pages > 1 %}
+    <nav aria-label="แบ่งหน้า" data-role="pagination">
+      {{ paginated.render_pagination(pagination, 'car_reservation.reimbursements.index', request.args) }}
+    </nav>
+    {% endif %}
+    {% elif done %}
+    {{ EmptyState('ph-receipt', 'ยังไม่มีงานที่เบิกแล้ว', description='งานที่กด "เบิกแล้ว" จะแสดงที่นี่') }}
+    {% else %}
+    {{ EmptyState('ph-receipt', 'ไม่มีงานรอเบิก', description='เมื่อผู้จัดรถส่งเบิกจะแสดงที่นี่') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

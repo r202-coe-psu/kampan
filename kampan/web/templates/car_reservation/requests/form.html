@@ -1,4 +1,5 @@
 {% extends '/car_reservation/base/default-page.html' %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
@@ -9,6 +10,16 @@
 {% block dashboard_title %}{{ request_type_label }}{% endblock %}
 
 {% block page_subtitle %}{% if urgent_by_dispatcher is defined %}ชื่อและอีเมลผู้ติดต่อคือผู้ใช้รถจริง จะได้รับแจ้งสถานะทางอีเมล · {% endif %}กรอกข้อมูลให้ครบถ้วน ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
+
+{% block breadcrumbs %}
+{% if reservation is defined %}
+{{ RenderBreadcrumb(reservation_crumbs(reservation) + [("แก้ไข", "")]) }}
+{% else %}
+{{ RenderBreadcrumb([
+  ("คำขอของฉัน", url_for('car_reservation.requests.index', organization_id=organization.id)),
+  (request_type_label, "")]) }}
+{% endif %}
+{% endblock %}
 
 {% block content %}
 <form id="reservation-form" method="post" enctype="multipart/form-data" class="card bg-base-100 border border-base-300 shadow-sm"
@@ -46,7 +57,7 @@
     </p>
     {# ตัวเลือกรถแบบตาราง: โหลดใหม่ด้วย htmx เมื่อแก้เวลาออก-กลับ/ประเภทรถ <select> รถของแต่ละคันยังอยู่เป็นช่องที่ฟอร์มส่งจริง #}
     {% if car_picker is defined %}
-    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, kind=form.vehicle_kind.data or '',
+    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, kind=form.vehicle_kind.data or '',
                  requested_input='vehicle_count', reload=true, kind_input='vehicle_kind',
                  window_inputs=['departure_date', 'departure_time', 'return_date', 'return_time']) }}
     {% endif %}
@@ -60,7 +71,7 @@
           {{ renderer.render_select_field(slot.form.car, required=True, optionals={'required': True}) }}
           {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
         </div>
-        {{ renderer.render_select_field(slot.form.driver, required=True, optionals={'required': True}) }}
+        {{ SearchSelect(slot.form.driver) }}
       </div>
       {{ renderer.render_checkbox(slot.form.is_overtime) }}
     </div>
@@ -74,7 +85,7 @@
             {{ renderer.render_select_field(slot.form.car) }}
             {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
           </div>
-          {{ renderer.render_select_field(slot.form.driver) }}
+          {{ SearchSelect(slot.form.driver, required=False) }}
         </div>
         {{ renderer.render_checkbox(slot.form.is_overtime) }}
       </div>
@@ -89,7 +100,7 @@
     </div>
     {% else %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ renderer.render_select_field(form.next_approver, required=True, optionals={'required': True}) }}
+      {{ SearchSelect(form.next_approver) }}
     </div>
     {% endif %}
     {% endcall %}

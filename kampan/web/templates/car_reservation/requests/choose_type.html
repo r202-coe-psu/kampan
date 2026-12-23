@@ -6,6 +6,12 @@
 
 {% block page_subtitle %}เลือกแบบฟอร์มที่ต้องการยื่น{% endblock %}
 
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("คำขอของฉัน", url_for('car_reservation.requests.index', organization_id=organization.id)),
+  (self.title(), "")]) }}
+{% endblock %}
+
 {% block content %}
 <div class="card bg-base-100 border border-base-300 shadow-sm max-w-2xl">
   <div class="card-body">

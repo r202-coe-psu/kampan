@@ -67,7 +67,7 @@ def test_edit_page_of_unconfigured_organization_ticks_exactly_the_original_roles
     ticked = [
         re.search(r'value="([^"]*)"', tag).group(1) for tag in inputs if "checked" in tag
     ]
-    assert len(inputs) == 14
+    assert len(inputs) == 15
     assert ticked == ORIGINAL_ROLE_KEYS
     assert "ผู้จัดรถ" in html
     assert "Role ที่เปิดใช้" in html

@@ -33,6 +33,8 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
     assign_user_to_org(s.requester, org, roles=["staff"])
     s.head = create_user("Head", "Issue")
     assign_user_to_org(s.head, org, roles=["head"])
+    s.finance = create_user("Money", "Issue")
+    assign_user_to_org(s.finance, org, roles=["finance"])
     s.driver = create_user("สมชาย", "ใจดี")
     assign_user_to_org(s.driver, org, roles=["driver"])
     s.car = create_car(org, "กก 1234", vehicle_type="เก๋ง")
@@ -46,7 +48,7 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
             completed_at=datetime.datetime(2026, 11, 20, 16, 10),
         )
 
-    def reservation(creator, request_type="domestic", status="completed", cars=None):
+    def reservation(creator, request_type="domestic", status="completed", cars=None, sent=True):
         cars = [s.car] if cars is None else cars
         return models.CarReservation(
             organization=org,
@@ -62,6 +64,9 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
             status=status,
             route_snapshot=["supervisor", "dispatcher"],
             current_step=2,
+            reimbursement_sent_at=(
+                datetime.datetime(2026, 11, 21, 9, 0) if sent and status == "completed" else None
+            ),
             assignments=[assignment(car) for car in cars],
         ).save()
 
@@ -109,9 +114,9 @@ def test_requester_without_finance_role_gets_only_the_paper_on_a_completed_reque
         assert items(control, "issue-finance") == []
 
 
-def test_head_who_created_a_domestic_request_gets_paper_and_both_finance_forms(world):
-    reservation = world.reservation(world.head)
-    doc = world.page(world.head)
+def test_finance_officer_who_created_a_domestic_request_gets_paper_and_both_finance_forms(world):
+    reservation = world.reservation(world.finance)
+    doc = world.page(world.finance)
 
     for where in (ROW, CARD):
         (control,) = controls(doc, where)
@@ -123,9 +128,19 @@ def test_head_who_created_a_domestic_request_gets_paper_and_both_finance_forms(w
         assert "download" not in finance[0].get("href")
 
 
-def test_airport_request_offers_only_the_paper_even_to_a_head(world):
-    world.reservation(world.head, request_type="airport")
-    doc = world.page(world.head)
+def test_finance_forms_wait_until_the_request_is_sent_and_a_head_no_longer_gets_them(world):
+    world.reservation(world.finance, sent=False)
+    world.reservation(world.head)
+
+    for user in (world.finance, world.head):
+        (control,) = controls(world.page(user), ROW)
+        assert len(items(control, "issue-paper")) == 1
+        assert items(control, "issue-finance") == []
+
+
+def test_airport_request_offers_only_the_paper_even_to_finance(world):
+    world.reservation(world.finance, request_type="airport")
+    doc = world.page(world.finance)
 
     (control,) = controls(doc, ROW)
     assert len(items(control, "issue-paper")) == 1
@@ -142,8 +157,8 @@ def test_request_that_is_not_yet_approved_has_no_issue_documents_control(world):
 
 def test_approved_request_offers_the_paper_but_not_the_finance_claims_yet(world):
     # ใบเบิกใช้เวลาจริงของทริป จึงยังรอจนเสร็จสิ้น แม้ผู้ดูมีสิทธิ์ออกใบเบิก
-    world.reservation(world.head, status="active")
-    doc = world.page(world.head)
+    world.reservation(world.finance, status="active")
+    doc = world.page(world.finance)
 
     for where in (ROW, CARD):
         (control,) = controls(doc, where)
