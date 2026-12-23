@@ -1,4 +1,5 @@
 {% extends "/car_reservation/base/default-page.html" %}
+{% import '/base/components/paginations/pagination.html' as paginated %}
 
 {% block title %}การแจ้งเตือน{% endblock %}
 {% block page_icon %}ph-bell{% endblock %}
@@ -50,11 +51,9 @@
 </div>
 {% endif %}
 
-{% if page > 1 or has_next %}
-<div class="join mt-6 flex justify-center">
-  {% if page > 1 %}<a class="join-item btn btn-sm" aria-label="หน้าก่อนหน้า" href="{{ url_for('car_reservation.notifications.index', organization_id=organization.id, tab=tab, page=page - 1) }}"><i class="ph ph-caret-left"></i></a>{% endif %}
-  <span class="join-item btn btn-sm btn-disabled">หน้า {{ page }}</span>
-  {% if has_next %}<a class="join-item btn btn-sm" aria-label="หน้าถัดไป" href="{{ url_for('car_reservation.notifications.index', organization_id=organization.id, tab=tab, page=page + 1) }}"><i class="ph ph-caret-right"></i></a>{% endif %}
-</div>
+{% if pagination.pages > 1 %}
+<nav class="mt-6" aria-label="แบ่งหน้า" data-role="pagination">
+  {{ paginated.render_pagination(pagination, 'car_reservation.notifications.index', request.args) }}
+</nav>
 {% endif %}
 {% endblock %}

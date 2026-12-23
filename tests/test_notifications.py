@@ -1,5 +1,7 @@
 """แจ้งเตือนในระบบ (กระดิ่ง): เหตุการณ์ของคำขอใช้รถส่งถึงผู้เกี่ยวข้องในองค์กรเดียวกัน"""
 
+from lxml import html as lxml_html
+
 from kampan.utils import notifications
 from tests.test_car_reservation import (  # noqa: F401
     approve_url,
@@ -153,3 +155,24 @@ def test_sidebar_has_a_notifications_menu_that_polls_the_unread_count(world):
     assert 'data-role="notification-bell"' not in html
     assert f"{NOTI}/badge?organization_id={world.org.id}" in html
     assert "every 60s" in html
+
+
+def test_the_page_numbers_match_the_request_list_and_keep_the_tab(world):
+    for number in range(45):
+        notifications.send(
+            world.org, [world.supervisor], module="car_reservation", event="submitted", title=f"เรื่องที่ {number}"
+        )
+    client = world.client_for(world.supervisor)
+
+    def open_page(page):
+        response = client.get(f"{NOTI}?organization_id={world.org.id}&tab=unread&page={page}")
+        assert response.status_code == 200
+        return lxml_html.fromstring(response.get_data(as_text=True))
+
+    doc = open_page(1)
+    assert len(doc.xpath("//*[@data-role='notification-item']")) == 20
+    links = doc.xpath("//nav[@data-role='pagination']//a[normalize-space()='3']/@href")
+    assert links and all("tab=unread" in link and "page=3" in link for link in links)
+    # หน้าที่เกินมาแสดงหน้าสุดท้าย ไม่ใช่ 404
+    for page in (3, 99):
+        assert len(open_page(page).xpath("//*[@data-role='notification-item']")) == 5

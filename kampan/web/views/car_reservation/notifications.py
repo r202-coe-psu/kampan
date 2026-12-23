@@ -2,9 +2,11 @@
 
 import datetime
 import itertools
+import math
 
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 from flask_login import current_user
+from flask_mongoengine import Pagination
 from flask_wtf import FlaskForm
 
 from kampan import utils
@@ -46,21 +48,22 @@ def index():
     tab = request.args.get("tab", "all")
     if tab not in TABS:
         tab = "all"
-    page = max(request.args.get("page", 1, type=int), 1)
 
     items = my_inbox()
     unread_count = items.clone().filter(read_at=None).count()
     if tab == "unread":
         items = items.filter(read_at=None)
-    total = items.count()
+    # หน้าเกินหน้าสุดท้าย (เช่นกดย้อนกลับหลังเปิดอ่านจนแท็บยังไม่อ่านสั้นลง) แสดงหน้าสุดท้ายแทน 404
+    last_page = max(math.ceil(items.count() / PAGE_SIZE), 1)
+    page = min(max(request.args.get("page", 1, type=int), 1), last_page)
+    pagination = Pagination(items, page=page, per_page=PAGE_SIZE)
     return render_template(
         "/car_reservation/notifications/index.html",
         organization=g.organization,
-        groups=group_by_day(items.skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)),
+        groups=group_by_day(pagination.items),
         tab=tab,
         unread_count=unread_count,
-        page=page,
-        has_next=page * PAGE_SIZE < total,
+        pagination=pagination,
     )
 
 
