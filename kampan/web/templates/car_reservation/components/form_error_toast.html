@@ -1,0 +1,10 @@
+{# toast บอกชื่อช่องที่ไม่ผ่านเมื่อ server ส่งฟอร์มกลับมาแก้: หน้าเปิดที่บนสุด error ใต้ช่องล่าง ๆ (เช่นจังหวัด) จึงมองไม่เห็น #}
+{% from '/base/components/toast.html' import render_toast %}
+{% macro FormErrorToast(form, max_names=3) %}
+  {% set names = [] %}
+  {% for field in form if field.errors and field.name != "csrf_token" %}{% set _ = names.append(field.label.text) %}{% endfor %}
+  {% if names %}
+    {% set more = names | length - max_names %}
+    {{ render_toast("กรุณาตรวจสอบช่อง: " ~ names[:max_names] | join(", ") ~ (" และอีก " ~ more ~ " ช่อง" if more > 0 else ""), "error") }}
+  {% endif %}
+{% endmacro %}

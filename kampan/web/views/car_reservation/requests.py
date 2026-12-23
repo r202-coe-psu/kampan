@@ -297,7 +297,7 @@ DEPARTURE_IN_THE_PAST = "วันออกเดินทางต้องไ�
 
 
 def validate_submission(form, request_type, urgent_by_dispatcher=False):
-    """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด วันกลับ ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
+    """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
 
     urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎขอกะทันหัน (ที่เหลือยังตรวจ)
 
@@ -313,11 +313,6 @@ def validate_submission(form, request_type, urgent_by_dispatcher=False):
         submitted = False
     if submitted and flow.is_too_far_ahead(form.departure_date.data):
         form.departure_date.errors.append(flow.TOO_FAR_AHEAD)
-        submitted = False
-    if submitted and datetime.datetime.combine(
-        form.return_date.data, form.return_time.data
-    ) < datetime.datetime.combine(form.departure_date.data, form.departure_time.data):
-        form.return_date.errors.append("วันกลับต้องไม่ก่อนวันออกเดินทาง")
         submitted = False
     short_notice_days = None
     is_urgent = False

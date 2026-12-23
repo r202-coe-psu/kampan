@@ -34,7 +34,6 @@ def test_text_at_the_limit_fits_every_paper_field(app, request_type):
     "request_type, field_name, var",
     [
         ("domestic", "requester_unit", "unit"),
-        ("domestic", "phone", "phone"),
         ("airport", "requester_unit", "unit"),
         ("airport", "flight_number", "flight_number"),
         ("welfare", "affiliation", "unit"),
@@ -52,11 +51,13 @@ def test_form_field_is_capped_to_its_paper_field(app, request_type, field_name, 
 
 
 def test_form_rejects_text_longer_than_the_paper_field(app):
-    limit = layouts.max_chars("phone", ("domestic",))
-    with app.test_request_context(method="POST", data={"phone": "0" * (limit + 1)}):
+    limit = layouts.max_chars("unit", ("domestic",))
+    with app.test_request_context(
+        method="POST", data={"requester_unit": "ก" * (limit + 1)}
+    ):
         form = forms.DomesticReservationForm(meta={"csrf": False})
         form.validate()
-    assert form.phone.errors == [f"ยาวเกินช่องในแบบฟอร์มใบขอใช้รถ (ไม่เกิน {limit} ตัวอักษร)"]
+    assert form.requester_unit.errors == [f"ยาวเกินช่องในแบบฟอร์มใบขอใช้รถ (ไม่เกิน {limit} ตัวอักษร)"]
 
 
 def test_airport_passenger_rows_are_capped(app):
@@ -64,7 +65,6 @@ def test_airport_passenger_rows_are_capped(app):
         form = forms.AirportReservationForm()
     for row in form.passengers:
         assert _max_length(row.form.name) == layouts.max_chars("p1_name", ("airport",))
-        assert _max_length(row.form.phone) == layouts.max_chars("p1_phone", ("airport",))
 
 
 def test_airport_passenger_rows_stay_capped_on_the_edit_page(app):

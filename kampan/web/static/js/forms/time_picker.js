@@ -88,7 +88,7 @@
 
     const popover = document.createElement("div");
     popover.className =
-      "absolute left-0 top-full z-5 mt-1 hidden rounded-box border border-base-300 bg-base-100 p-2 shadow-lg";
+      "absolute left-0 z-5 mt-1 hidden rounded-box border border-base-300 bg-base-100 p-2 shadow-lg";
     popover.dataset.role = "time-picker";
     const hours = Array.from({ length: 24 }, (_, i) => i);
     const minutes = Array.from({ length: 60 / MINUTE_STEP }, (_, i) => i * MINUTE_STEP);
@@ -126,6 +126,8 @@
 
     function open() {
       if (!popover.classList.contains("hidden")) return;
+      // ชิดใต้ช่อง ไม่ใช่ใต้ fieldset: ข้อความ error ที่ขึ้น/หายระหว่างเลือกจะได้ไม่ดันปุ่มให้ขยับ
+      popover.style.top = `${host.offsetTop + host.offsetHeight}px`;
       popover.classList.remove("hidden");
       toggle.setAttribute("aria-expanded", "true");
       highlight();

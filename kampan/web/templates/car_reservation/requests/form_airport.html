@@ -33,7 +33,8 @@
   <button type="button" class="btn btn-outline btn-primary btn-sm w-fit" data-role="passenger-add">
     <i class="ph ph-plus"></i> เพิ่มผู้โดยสาร
   </button>
-  {% for error in form.passengers.errors %}<p class="text-error text-sm">{{ error }}</p>{% endfor %}
+  {# error ของแต่ละแถว (dict) แสดงใต้ช่องในแถวนั้นแล้ว #}
+  {% for error in form.passengers.errors if error is string %}<p class="text-error text-sm">{{ error }}</p>{% endfor %}
 </fieldset>
 <script>
   (function () {
@@ -75,6 +76,10 @@
         }
         var last = shown[shown.length - 1];
         inputs(last).forEach(function (input) { input.value = ""; });
+        // ค่าย้ายแถวแล้ว: ให้ _field_checks.html ตรวจเบอร์ของทุกแถวใหม่ error จะได้ไม่ค้างผิดแถว
+        shown.forEach(function (shownRow) {
+          inputs(shownRow).forEach(function (input) { input.dispatchEvent(new Event("change", { bubbles: true })); });
+        });
         last.classList.add("hidden");
         refresh();
       });
