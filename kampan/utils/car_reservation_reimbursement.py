@@ -104,9 +104,17 @@ def queue(organization, done=False):
     ).order_by("-reimbursement_sent_at", "-id")
 
 
+def _tells_reimbursement(log):
+    """log นี้บอกว่าใบถูกส่งเบิก: การกดเรื่องเบิก หรือการออกใบเบิก (ซึ่งออกได้หลังส่งเบิกเท่านั้น)"""
+    return log.action.startswith("reimbursement_") or (
+        log.action == "document_issued"
+        and log.comment.startswith(tuple(finance.DOCUMENT_LABELS.values()))
+    )
+
+
 def without_reimbursement_logs(logs):
-    """ประวัติสำหรับผู้ที่ไม่มีสิทธิ์เห็นเรื่องเบิก"""
-    return [log for log in logs if not log.action.startswith("reimbursement_")]
+    """ประวัติสำหรับผู้ที่ไม่มีสิทธิ์เห็นเรื่องเบิก (การออกใบขอใช้รถยังเห็นเหมือนเดิม)"""
+    return [log for log in logs if not _tells_reimbursement(log)]
 
 
 def _change(app, user, action, *, expected, values, comment=""):

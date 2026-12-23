@@ -818,8 +818,8 @@ def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_his
         assert by_role(doc, "reimbursement-status") == []
         assert "เบิก" not in by_role(doc, "audit-log")[0].text_content()
         assert "เหตุผลภายใน" not in doc.text_content()
-        # ประวัติออกเอกสารยังแสดงเหมือนเดิม
-        assert "ออกเอกสาร" in by_role(doc, "audit-log")[0].text_content()
+        # ประวัติออกใบขอยังแสดงเหมือนเดิม (ใบเบิกซ่อน เพราะออกได้หลังส่งเบิกเท่านั้น)
+        assert "ใบขอใช้รถ (PDF)" in by_role(doc, "audit-log")[0].text_content()
 
 
 def test_the_finance_documents_card_says_when_there_is_no_form(world):
@@ -830,3 +830,6 @@ def test_the_finance_documents_card_says_when_there_is_no_form(world):
     assert "ไม่มีแบบฟอร์มเบิกในระบบ" in card.text_content()
     assert by_role(detail(world, world.finance, unsent), "finance-documents") == []
     assert by_role(detail(world, world.dispatcher, airport), "finance-documents") == []
+    for label in utils.car_reservation_finance.DOCUMENT_LABELS.values():
+        flow.log_document_issued(app_, world.finance, f"{label} (PDF)")
+        assert "ใบเบิกค่าใช้จ่ายในการเดินทาง" in log and "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง" in log
