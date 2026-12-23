@@ -1,5 +1,5 @@
 {% extends '/car_reservation/base/default-page.html' %}
-{% from '/car_reservation/components/approver_select.html' import ApproverSelect %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
@@ -268,7 +268,7 @@
               {% if car_picker is defined %}{{ SlotSummary(slot.form.car) }}{% endif %}
             </div>
             <div class="tl-sum-driver flex flex-col gap-1">
-              {{ renderer.render_select_field(slot.form.driver, required=first, optionals={'required': first}) }}
+              {{ SearchSelect(slot.form.driver, required=first) }}
               <p class="tl-driver-load" data-role="driver-load" data-for="{{ slot.form.driver.id }}" hidden></p>
               <p class="text-sm text-error" data-role="driver-dup" data-for="{{ slot.form.driver.id }}" hidden></p>
             </div>
@@ -338,7 +338,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ no_approver }}</span>
       </div>
       {% elif form.next_approver %}
-      {{ ApproverSelect(form.next_approver) }}
+      {{ SearchSelect(form.next_approver) }}
       {% endif %}
       {{ renderer.render_field(form.comment) }}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -387,7 +387,7 @@
     function duplicatedSelects(kind) {
       var seen = {};
       var dups = [];
-      modal.querySelectorAll('select[name$="-' + kind + '"]').forEach(function (select) {
+      modal.querySelectorAll('[name$="-' + kind + '"]').forEach(function (select) {
         if (!select.value) return;
         if (seen[select.value]) dups.push(select); else seen[select.value] = true;
       });
@@ -400,7 +400,8 @@
         var isDup = dups.indexOf(select) >= 0;
         note.hidden = !isDup;
         note.textContent = isDup ? messages.driver : '';
-        if (select) select.classList.toggle('select-error', isDup);
+        var picker = select && select.closest('[data-dropdown-select]');
+        if (picker) picker.querySelector('[data-dd-button]').classList.toggle('select-error', isDup);
       });
       return dups.length > 0;
     }
@@ -455,7 +456,7 @@
         <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ approver_form.no_approver }}</span>
       </div>
       {% else %}
-      {{ ApproverSelect(approver_form.approver) }}
+      {{ SearchSelect(approver_form.approver) }}
       {% endif %}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>

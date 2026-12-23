@@ -1,5 +1,5 @@
 {% extends '/car_reservation/base/default-page.html' %}
-{% from '/car_reservation/components/approver_select.html' import ApproverSelect %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
@@ -61,7 +61,7 @@
           {{ renderer.render_select_field(slot.form.car, required=True, optionals={'required': True}) }}
           {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
         </div>
-        {{ renderer.render_select_field(slot.form.driver, required=True, optionals={'required': True}) }}
+        {{ SearchSelect(slot.form.driver) }}
       </div>
       {{ renderer.render_checkbox(slot.form.is_overtime) }}
     </div>
@@ -75,7 +75,7 @@
             {{ renderer.render_select_field(slot.form.car) }}
             {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
           </div>
-          {{ renderer.render_select_field(slot.form.driver) }}
+          {{ SearchSelect(slot.form.driver, required=False) }}
         </div>
         {{ renderer.render_checkbox(slot.form.is_overtime) }}
       </div>
@@ -90,7 +90,7 @@
     </div>
     {% else %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ ApproverSelect(form.next_approver) }}
+      {{ SearchSelect(form.next_approver) }}
     </div>
     {% endif %}
     {% endcall %}

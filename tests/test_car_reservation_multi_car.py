@@ -112,7 +112,7 @@ def test_dispatcher_form_renders_one_slot_per_requested_car_with_a_hint(fleet):
     assert len(slots) == 2
     for index in (0, 1):
         assert doc.xpath(f"//select[@name='assignments-{index}-car']")
-        assert doc.xpath(f"//select[@name='assignments-{index}-driver']")
+        assert doc.xpath(f"//input[@type='hidden'][@name='assignments-{index}-driver']")
         assert doc.xpath(f"//input[@name='assignments-{index}-is_overtime']")
     assert not doc.xpath("//select[@name='assignments-2-car']")
     (hint,) = doc.xpath("//*[@data-role='vehicle-count-hint']")
@@ -124,6 +124,13 @@ def test_dispatcher_form_renders_one_slot_per_requested_car_with_a_hint(fleet):
     (second_car,) = doc.xpath("//select[@name='assignments-1-car']")
     assert first_car.get("required") is not None
     assert second_car.get("required") is None
+    # พขร. ก็เช่นกัน คันที่เว้นได้มีตัวเลือกว่างไว้ล้างค่า
+    first, second = (
+        doc.xpath(f"//*[@data-dropdown-select][.//input[@name='assignments-{index}-driver']]")[0]
+        for index in (0, 1)
+    )
+    assert first.get("data-block-empty") is not None and not first.xpath(".//*[@data-value='']")
+    assert second.get("data-block-empty") is None and second.xpath(".//*[@data-value='']")
 
 
 def test_a_single_car_request_has_one_slot_and_no_reduce_reason_field(fleet):
@@ -301,7 +308,7 @@ def test_urgent_form_offers_five_slots_with_only_the_first_required(fleet):
 
     for index in range(5):
         assert doc.xpath(f"//select[@name='assignments-{index}-car']")
-        assert doc.xpath(f"//select[@name='assignments-{index}-driver']")
+        assert doc.xpath(f"//input[@type='hidden'][@name='assignments-{index}-driver']")
     assert not doc.xpath("//select[@name='assignments-5-car']")
     (first,) = doc.xpath("//select[@name='assignments-0-car']")
     (second,) = doc.xpath("//select[@name='assignments-1-car']")

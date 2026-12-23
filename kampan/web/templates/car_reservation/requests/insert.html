@@ -1,5 +1,6 @@
 {% extends '/car_reservation/base/default-page.html' %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
 
@@ -30,7 +31,7 @@
 
     {% call FormSection('จัดรถและพนักงานขับรถ', icon='ph-user') %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ renderer.render_select_field(form.driver) }}
+      {{ SearchSelect(form.driver) }}
     </div>
     {# รถของงานหลักที่ พขร. คนนี้ขับอยู่ยังเลือกได้ (งานแทรกใช้รถร่วม) รถของ พขร. คนอื่นที่ทับเวลาเลือกไม่ได้ #}
     {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, reload=true, driver_input='driver',
