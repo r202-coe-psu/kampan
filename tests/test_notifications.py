@@ -176,3 +176,14 @@ def test_the_page_numbers_match_the_request_list_and_keep_the_tab(world):
     # หน้าที่เกินมาแสดงหน้าสุดท้าย ไม่ใช่ 404
     for page in (3, 99):
         assert len(open_page(page).xpath("//*[@data-role='notification-item']")) == 5
+
+
+def test_stray_query_arguments_do_not_break_the_page_links(world):
+    for number in range(21):
+        notifications.send(
+            world.org, [world.supervisor], module="car_reservation", event="submitted", title=f"เรื่องที่ {number}"
+        )
+
+    for stray in ("endpoint=x", "_method=PUT"):
+        response = world.client_for(world.supervisor).get(f"{NOTI}?organization_id={world.org.id}&{stray}")
+        assert response.status_code == 200

@@ -53,7 +53,7 @@
 
 {% if pagination.pages > 1 %}
 <nav class="mt-6" aria-label="แบ่งหน้า" data-role="pagination">
-  {{ paginated.render_pagination(pagination, 'car_reservation.notifications.index', request.args) }}
+  {{ paginated.render_pagination(pagination, 'car_reservation.notifications.index', {'organization_id': organization.id, 'tab': tab}) }}
 </nav>
 {% endif %}
 {% endblock %}
