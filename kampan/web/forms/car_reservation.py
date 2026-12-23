@@ -55,14 +55,14 @@ PHONE_RENDER_KW = {
 
 
 def strip_phone(value):
-    """ตัดขีดและช่องว่างออกจากเบอร์ (รันก่อนตรวจรูปแบบ)"""
-    return re.sub(r"[-\s]", "", value) if value else value
+    """ตัดขีด (รวมขีดยาวที่ติดมาจาก Word/PDF) และช่องว่างออกจากเบอร์ (รันก่อนตรวจรูปแบบ)"""
+    return re.sub(r"[-\u2010-\u2015\u2212\s]", "", value) if value else value
 
 
 def validate_phone(form, field):
-    # หยุดที่นี่เมื่อรูปแบบผิด จะได้ไม่ขึ้นข้อความเรื่องความยาวซ้ำอีกบรรทัด
+    # ช่องเบอร์ไม่ใช้ Length: maxlength ของเบราว์เซอร์จะตัดเบอร์ที่วางมาพร้อมช่องว่างจนเหลือไม่ครบหลัก
     if not PHONE_PATTERN.fullmatch(field.data or ""):
-        raise validators.StopValidation(PHONE_FORMAT_MESSAGE)
+        raise validators.ValidationError(PHONE_FORMAT_MESSAGE)
 
 
 class TripTimesMixin:
@@ -109,7 +109,7 @@ class CommonReservationForm(TripTimesMixin, ThaiFlaskForm):
         "เบอร์โทรศัพท์ผู้ขอใช้รถ",
         filters=[strip_phone],
         render_kw=PHONE_RENDER_KW,
-        validators=[validators.DataRequired(), validate_phone, validators.Length(max=32)],
+        validators=[validators.DataRequired(), validate_phone],
     )
     contact_name = fields.StringField(
         "ชื่อผู้ติดต่อรับแจ้งสถานะ",
@@ -534,7 +534,7 @@ class PassengerRowForm(ThaiForm):
         "เบอร์โทร",
         filters=[strip_phone],
         render_kw=PHONE_RENDER_KW,
-        validators=[validators.Optional(), validate_phone, validators.Length(max=32)],
+        validators=[validators.Optional(), validate_phone],
     )
 
 
@@ -592,7 +592,6 @@ class AirportReservationForm(CommonReservationForm):
     def _cap_passenger_rows(self):
         for row in self.passengers:  # ทุกแถวมีช่องกว้างเท่าแถวที่ 1
             cap_length_to_paper(row.form.name, "p1_name", (self.request_type,))
-            cap_length_to_paper(row.form.phone, "p1_phone", (self.request_type,))
 
     def prefill(self, reservation):
         super().prefill(reservation)
@@ -823,7 +822,7 @@ class AbroadReservationForm(CommonReservationForm):
         "เบอร์โทรผู้ประสานงาน",
         filters=[strip_phone],
         render_kw=PHONE_RENDER_KW,
-        validators=[validators.DataRequired(), validate_phone, validators.Length(max=32)],
+        validators=[validators.DataRequired(), validate_phone],
     )
     requester_position = fields.StringField(
         "ตำแหน่งผู้ขอใช้รถ",

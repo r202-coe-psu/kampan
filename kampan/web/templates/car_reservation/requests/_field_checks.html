@@ -30,7 +30,7 @@
     }
 
     function checkPhone(input) {
-      input.value = input.value.replace(/[-\s]/g, "");
+      input.value = input.value.replace(/[-\u2010-\u2015\u2212\s]/g, "");
       var valid = !input.value || /^([0-9]{4}|[0-9]{9}|[0-9]{10})$/.test(input.value);
       setError(input, input.closest("label"), valid ? "" : input.dataset.phoneMessage);
     }

@@ -34,7 +34,6 @@ def test_text_at_the_limit_fits_every_paper_field(app, request_type):
     "request_type, field_name, var",
     [
         ("domestic", "requester_unit", "unit"),
-        ("domestic", "phone", "phone"),
         ("airport", "requester_unit", "unit"),
         ("airport", "flight_number", "flight_number"),
         ("welfare", "affiliation", "unit"),
@@ -66,7 +65,6 @@ def test_airport_passenger_rows_are_capped(app):
         form = forms.AirportReservationForm()
     for row in form.passengers:
         assert _max_length(row.form.name) == layouts.max_chars("p1_name", ("airport",))
-        assert _max_length(row.form.phone) == layouts.max_chars("p1_phone", ("airport",))
 
 
 def test_airport_passenger_rows_stay_capped_on_the_edit_page(app):
