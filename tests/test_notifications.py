@@ -1,5 +1,7 @@
 """แจ้งเตือนในระบบ (กระดิ่ง): เหตุการณ์ของคำขอใช้รถส่งถึงผู้เกี่ยวข้องในองค์กรเดียวกัน"""
 
+from lxml import html as lxml_html
+
 from kampan.utils import notifications
 from tests.test_car_reservation import (  # noqa: F401
     approve_url,
@@ -20,7 +22,9 @@ def test_submitting_a_request_notifies_the_division_head_and_records_it_for_the_
     assert events_of(world.supervisor, world.org) == ["submitted"]
     own = notifications.inbox(world.requester, world.org)
     assert [(n.event, n.title) for n in own] == [("submitted", "คุณยื่นคำขอใช้รถแล้ว")]
-    # สิ่งที่ทำเองไม่นับเป็นเรื่องที่ยังไม่อ่าน
+    # สิ่งที่ทำเองเริ่มเป็นยังไม่อ่านเหมือนรายการอื่น จนกว่าจะกดเปิด
+    assert notifications.unread_count(world.requester, world.org) == 1
+    world.client_for(world.requester).get(f"{NOTI}/{own.first().id}/open?organization_id={world.org.id}")
     assert notifications.unread_count(world.requester, world.org) == 0
 
 
@@ -46,7 +50,7 @@ def test_dispatcher_assigning_a_driver_notifies_the_driver_and_the_next_approver
     assert events_of(world.holders["vehicle_unit_head"], world.org) == ["approved"]
     # อนุมัติเอง (ใหม่สุด) + แจ้งจากขั้นผู้บังคับบัญชา
     assert events_of(world.dispatcher, world.org) == ["approved", "approved"]
-    assert notifications.unread_count(world.dispatcher, world.org) == 1
+    assert notifications.unread_count(world.dispatcher, world.org) == 2
 
 
 NOTI = "/car_reservation/notifications"
@@ -151,3 +155,35 @@ def test_sidebar_has_a_notifications_menu_that_polls_the_unread_count(world):
     assert 'data-role="notification-bell"' not in html
     assert f"{NOTI}/badge?organization_id={world.org.id}" in html
     assert "every 60s" in html
+
+
+def test_the_page_numbers_match_the_request_list_and_keep_the_tab(world):
+    for number in range(45):
+        notifications.send(
+            world.org, [world.supervisor], module="car_reservation", event="submitted", title=f"เรื่องที่ {number}"
+        )
+    client = world.client_for(world.supervisor)
+
+    def open_page(page):
+        response = client.get(f"{NOTI}?organization_id={world.org.id}&tab=unread&page={page}")
+        assert response.status_code == 200
+        return lxml_html.fromstring(response.get_data(as_text=True))
+
+    doc = open_page(1)
+    assert len(doc.xpath("//*[@data-role='notification-item']")) == 20
+    links = doc.xpath("//nav[@data-role='pagination']//a[normalize-space()='3']/@href")
+    assert links and all("tab=unread" in link and "page=3" in link for link in links)
+    # หน้าที่เกินมาแสดงหน้าสุดท้าย ไม่ใช่ 404
+    for page in (3, 99):
+        assert len(open_page(page).xpath("//*[@data-role='notification-item']")) == 5
+
+
+def test_stray_query_arguments_do_not_break_the_page_links(world):
+    for number in range(21):
+        notifications.send(
+            world.org, [world.supervisor], module="car_reservation", event="submitted", title=f"เรื่องที่ {number}"
+        )
+
+    for stray in ("endpoint=x", "_method=PUT"):
+        response = world.client_for(world.supervisor).get(f"{NOTI}?organization_id={world.org.id}&{stray}")
+        assert response.status_code == 200

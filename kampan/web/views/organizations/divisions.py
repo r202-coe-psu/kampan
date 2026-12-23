@@ -6,7 +6,7 @@ from flask_mongoengine import Pagination
 import datetime
 
 from kampan.web import forms, acl
-from kampan import models
+from kampan import models, utils
 
 module = Blueprint("divisions", __name__, url_prefix="/divisions")
 
@@ -218,6 +218,7 @@ def add_member(division_id):
             "X-Forwarded-For", request.remote_addr
         )
         org_user.save()
+        utils.car_reservation_email.notify_left_division(organization, org_user, previous)
         added += 1
 
     if not added:
@@ -268,6 +269,7 @@ def remove_division_user(division_id, division_user_id):
         "X-Forwarded-For", request.remote_addr
     )
     org_user.save()
+    utils.car_reservation_email.notify_left_division(organization, org_user, division)
     flash(
         f"นำ {org_user.display_fullname()} ออกจากแผนก {division.name} แล้ว", "success"
     )
@@ -288,6 +290,7 @@ def delete(division_id):
     for org_user in active_org_users(organization).filter(division=division):
         org_user.division = None
         org_user.save()
+        utils.car_reservation_email.notify_left_division(organization, org_user, division)
     division.save()
 
     flash(f"ลบแผนก {division.name} แล้ว", "success")

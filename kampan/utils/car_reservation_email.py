@@ -77,7 +77,7 @@ PROGRESS_REVEALING_EVENTS = ("active", "vehicle_count_reduced")
 
 
 def people_for(reservation, event):
-    """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (ใช้ทั้งอีเมลและแจ้งเตือนในระบบ)
+    """ผู้ใช้ที่ต้องรู้เหตุการณ์นี้ (อีเมลใช้ตรง ๆ ส่วนแจ้งเตือนในระบบผ่าน in_app_people_for)
 
     คำขอหลายคันมี พขร. หลายคน: เหตุการณ์ที่ถึง พขร. ส่งถึงทุกคน ส่วน completed ส่งถึงผู้ขอครั้งเดียว
     (view เรียกเมื่อชุดสุดท้ายปิดงาน)
@@ -111,6 +111,14 @@ def people_for(reservation, event):
         # ผู้ขอยังไม่เห็นความคืบหน้า: เหตุการณ์ที่เปิดเผยผลไม่ถึงผู้ขอ (และผู้ติดต่อ เพราะ recipients_for ตามผู้ขอ)
         people = [person for person in people if person != reservation.creator]
     return people
+
+
+def in_app_people_for(reservation, event):
+    """ผู้รับแจ้งเตือนในระบบ: เรื่องที่รออนุมัติถึงเฉพาะคนที่ถูกเลือกให้ขั้นปัจจุบัน (อีเมลยังถึงทุกคนใน role)"""
+    if event in ("approved", "approver_changed"):
+        approver = car_reservation_flow.current_approver(reservation)
+        return [approver] if approver else []
+    return people_for(reservation, event)
 
 
 def recipients_for(reservation, event):
@@ -199,6 +207,8 @@ def email_batches(reservation, recipients, variables):
 IN_APP_TITLES = {
     "submitted": "มีคำขอใช้รถรอการอนุมัติ",
     "approved": "มีคำขอใช้รถรอการอนุมัติ",
+    "approver_changed": "มีคำขอใช้รถรอการอนุมัติ",
+    "approver_lost": "ผู้อนุมัติไม่ได้ดำรงตำแหน่งแล้ว กรุณาเลือกคนใหม่",
     "active": "คำขอใช้รถได้รับการอนุมัติ",
     "denied": "คำขอใช้รถไม่ได้รับการอนุมัติ",
     "cancel_requested": "มีคำขอยกเลิกการใช้รถ",
@@ -224,11 +234,8 @@ OWN_ACTION_TITLES = {
 }
 
 
-def notify_in_app(reservation, event, actor=None):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned ไม่มีอีเมล)"""
-    if actor is None and has_request_context() and current_user.is_authenticated:
-        actor = current_user._get_current_object()
-    common = dict(
+def _notice_of(reservation, event):
+    return dict(
         module="car_reservation",
         event=event,
         ref=reservation,
@@ -239,9 +246,16 @@ def notify_in_app(reservation, event, actor=None):
             organization_id=reservation.organization.id,
         ),
     )
+
+
+def notify_in_app(reservation, event, actor=None):
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned และ approver_changed ไม่มีอีเมล)"""
+    if actor is None and has_request_context() and current_user.is_authenticated:
+        actor = current_user._get_current_object()
+    common = _notice_of(reservation, event)
     utils_notifications.send(
         reservation.organization,
-        people_for(reservation, event),
+        in_app_people_for(reservation, event),
         title=IN_APP_TITLES[event],
         actor=actor,
         **common,
@@ -250,6 +264,32 @@ def notify_in_app(reservation, event, actor=None):
         utils_notifications.record_own_action(
             reservation.organization, actor, title=OWN_ACTION_TITLES[event], **common
         )
+
+
+def notify_lost_approver(organization, user, lost_roles, division=None):
+    """user เพิ่งหลุดจาก lost_roles: แจ้งในระบบถึงคนที่เลือกผู้อนุมัติใหม่ได้ ของคำขอที่ไม่เหลือใครอนุมัติ
+
+    ไม่ส่ง actor: admin ที่ถอดตำแหน่งอาจเป็นคนที่ต้องเลือกใหม่เอง และ send() ข้ามคนที่เป็น actor
+    """
+    if user is None or not lost_roles:
+        return
+    for reservation in car_reservation_flow.requests_left_without_approver(
+        organization, user, lost_roles, division
+    ):
+        utils_notifications.send(
+            organization,
+            car_reservation_flow.approver_choosers(reservation),
+            title=IN_APP_TITLES["approver_lost"],
+            **_notice_of(reservation, "approver_lost"),
+        )
+
+
+def notify_left_division(organization, org_user, previous):
+    """org_user เพิ่งออกจากฝ่าย previous: ถ้าเป็นหัวหน้า เขาไม่ใช่คนเลือกผู้อนุมัติของคำขอฝ่ายนั้นแล้ว"""
+    if previous is None or org_user.division == previous:
+        return
+    if org_user.status == "active" and "head" in org_user.roles:
+        notify_lost_approver(organization, org_user.user, {"head"}, previous)
 
 
 _COMMENT_ACTIONS = (

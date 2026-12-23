@@ -33,13 +33,20 @@
       <dt class="text-base-content/60">ปลายทาง</dt><dd class="break-words">{{ reservation.location }}</dd>
       <dt class="text-base-content/60">ขั้นที่รอ</dt><dd>{{ step_label(reservation) }}</dd>
     </dl>
+    {% if quick.next_approver %}
+    {% if quick.no_approver %}
+    <div role="alert" class="alert alert-warning alert-soft mt-4 text-sm" data-role="no-approver"><i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ quick.no_approver }}</span></div>
+    {% else %}
+    <div class="mt-4">{{ renderer.render_select_field(quick.next_approver, required=True, optionals={'required': True}) }}</div>
+    {% endif %}
+    {% endif %}
     <div class="mt-4 flex w-full flex-col gap-1">
       <label for="{{ quick.comment.id }}" class="text-sm font-medium">{{ quick.comment.label.text }}{% if quick.comment.flags.required %} <span class="text-error">*</span>{% endif %}</label>
       {{ quick.comment(class_="textarea w-full", rows=3) }}
     </div>
     <div class="modal-action">
       <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ยกเลิก</button>
-      <button type="submit" class="btn {{ button_class }}">{{ confirm }}</button>
+      <button type="submit" class="btn {{ button_class }}"{% if quick.no_approver %} disabled{% endif %}>{{ confirm }}</button>
     </div>
   </form>
   <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>

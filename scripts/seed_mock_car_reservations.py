@@ -98,6 +98,11 @@ def build(org, creator, division, cars, drivers, departure, status, rng):
     else:
         res.current_step = len(res.route_snapshot)
     res.status = status
+    key = flow.current_step_key(res)
+    if key not in (None, "supervisor"):
+        # คำขอขึ้นกล่องรออนุมัติของคนที่ถูกเลือกเท่านั้น: ใส่ผู้ดำรงตำแหน่งคนแรกให้
+        for candidate in flow.eligible_approvers(org, key)[:1]:
+            res.assigned_approvers[key] = candidate.user
     if status in ("active", "completed", "cancel_requested"):
         car, driver = rng.choice(cars), rng.choice(drivers)
         a = cr.CarAssignment(car=car, driver=driver, is_overtime=rng.random() < 0.25)

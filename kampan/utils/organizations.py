@@ -3,7 +3,7 @@ import pandas
 from io import BytesIO
 from flask_login import current_user
 from flask import send_file
-from kampan import models
+from kampan import models, utils
 from mongoengine import Q
 
 MEMBER_HEADER = [
@@ -133,8 +133,10 @@ def process_member_upload_file(file, organization, current_user):
                 description="",
             )
             division.save()
+        previous = member.division
         member.division = division
         member.save()
+        utils.car_reservation_email.notify_left_division(organization, member, previous)
     return
 
 

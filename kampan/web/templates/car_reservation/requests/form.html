@@ -81,6 +81,17 @@
     {% endif %}
     {% endfor %}
     {% endcall %}
+    {% call FormSection('ผู้อนุมัติ', icon='ph-user-check') %}
+    {% if no_approver %}
+    <div role="alert" class="alert alert-warning alert-soft text-sm" data-role="no-approver">
+      <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ no_approver }}</span>
+    </div>
+    {% else %}
+    <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
+      {{ renderer.render_select_field(form.next_approver, required=True, optionals={'required': True}) }}
+    </div>
+    {% endif %}
+    {% endcall %}
     {% endif %}
 
     {% if request_type in ('domestic', 'airport') %}
@@ -166,7 +177,7 @@
       <button type="submit" class="btn btn-primary">บันทึกการแก้ไข</button>
       {% else %}
       <a class="btn btn-ghost" href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}">ยกเลิก</a>
-      <button type="submit" class="btn btn-primary">{{ 'สร้างคำขอเร่งด่วน' if urgent_by_dispatcher is defined else 'ยื่นคำขอ' }}</button>
+      <button type="submit" class="btn btn-primary"{% if no_approver %} disabled{% endif %}>{{ 'สร้างคำขอเร่งด่วน' if urgent_by_dispatcher is defined else 'ยื่นคำขอ' }}</button>
       {% endif %}
     </div>
   </div>

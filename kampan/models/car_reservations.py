@@ -84,6 +84,7 @@ AUDIT_ACTIONS = [
     ("edited", "แก้ไขคำขอ"),
     ("approved", "อนุมัติ"),
     ("denied", "ไม่อนุมัติ"),
+    ("approver_changed", "เปลี่ยนผู้อนุมัติ"),
     ("cancel_requested", "ขอยกเลิก"),
     ("cancel_confirmed", "รับทราบการยกเลิก"),
     ("cancelled", "ยกเลิก"),
@@ -349,6 +350,8 @@ class CarReservation(me.Document):
     route_snapshot = me.ListField(me.StringField())  # เส้นทางอนุมัติที่ตรึงไว้ตอนยื่น
     current_step = me.IntField(default=0)
     step_approvals = me.ListField(me.EmbeddedDocumentField(StepApproval))
+    # step_key -> ผู้อนุมัติที่ขั้นก่อนหน้าเลือก: เฉพาะคนนี้เห็นใบในกล่องรออนุมัติและตัดสินได้
+    assigned_approvers = me.MapField(me.ReferenceField("User", dbref=True))
     audit_logs = me.ListField(me.EmbeddedDocumentField(ReservationAuditLog))
 
     # ผู้จัดรถขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด (เฉพาะ domestic ต่างจังหวัด และ abroad)
