@@ -915,26 +915,35 @@ def _approver_change(step_key, old, chosen: EligibleApprover):
 
 
 def change_approver(app, user, new_approver):
-    """เปลี่ยนคนที่ต้องตัดสินขั้นปัจจุบัน (หรือเลือกให้คำขอที่ยังไม่มีคน) และลงประวัติ"""
+    """เปลี่ยนคนที่ต้องตัดสินขั้นปัจจุบัน (หรือเลือกให้คำขอที่ยังไม่มีคน) และลงประวัติ
+
+    อัปเดตแบบ atomic ไม่ save ทั้งเอกสาร: ประวัติที่คนอื่นเพิ่มพร้อมกัน (เช่นผู้จัดรถแก้ OT) ต้องไม่ถูกเขียนทับ
+    """
     if not can_change_approver(app, user):
         raise FlowError("ไม่มีสิทธิ์เปลี่ยนผู้อนุมัติของคำขอนี้")
     key = current_step_key(app)
     if new_approver is None:
         raise ApproverError(f"กรุณาเลือก{step_label(key)}")
     chosen = _choose_approver(app, key, new_approver)
-    unchanged = _unchanged_step(app)
     old = current_approver(app)
     if _ref_id(old) == chosen.user.id:
         raise ApproverError("ผู้ที่เลือกเป็นผู้อนุมัติของขั้นนี้อยู่แล้ว")
-    app.assigned_approvers[key] = chosen.user
-    _log(
-        app,
-        "approver_changed",
-        user,
-        step_key=key,
-        changes=[_approver_change(key, old, chosen)],
+    log = _new_log(
+        "approver_changed", user, step_key=key, changes=[_approver_change(key, old, chosen)]
     )
-    _save_if(app, **unchanged)
+    field = f"assigned_approvers.{key}"
+    result = models.CarReservation._get_collection().update_one(
+        {
+            "_id": app.id,
+            "status": "pending",
+            "current_step": app.current_step,
+            field: old.to_dbref() if isinstance(old, models.User) else old,
+        },
+        {"$set": {field: chosen.user.to_dbref()}, "$push": {"audit_logs": log.to_mongo()}},
+    )
+    if not result.matched_count:
+        raise ConcurrentChangeError(ALREADY_HANDLED)
+    app.reload()
 
 
 def is_acting_for_step(

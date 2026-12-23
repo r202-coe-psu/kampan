@@ -419,6 +419,18 @@ def test_guessing_the_step_does_not_reveal_it_to_the_requester(world, second):
     assert len(answers) == 1
 
 
+def test_changing_the_approver_keeps_a_log_written_at_the_same_moment(world, second):
+    reservation = at_vehicle_head(world, world.holders["vehicle_unit_head"])
+    stale = models.CarReservation.objects.get(id=reservation.id)
+    flow.set_overtime(reservation, world.dispatcher, reservation.assignments[0], True)
+
+    flow.change_approver(stale, world.dispatcher, second("vehicle_unit_head"))
+
+    reservation.reload()
+    actions = [log.action for log in reservation.audit_logs]
+    assert actions[-2:] == ["overtime_changed", "approver_changed"]
+
+
 def test_losing_the_role_stops_the_chosen_person_at_once(world):
     a = world.holders["vehicle_unit_head"]
     reservation = at_vehicle_head(world, a)
