@@ -7,11 +7,10 @@
 
 {% block page_subtitle %}แดชบอร์ดพนักงานขับรถ: ภาระงานและผลประเมินจากผู้ใช้บริการ{% endblock %}
 
-{% block page_actions %}
-<a class="btn btn-ghost btn-sm" data-role="back-to-drivers"
-   href="{{ url_for('car_reservation.stats.drivers', organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat()) }}">
-  <i class="ph ph-arrow-left"></i> พนักงานขับรถทุกคน
-</a>
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("แดชบอร์ดพนักงานขับรถ", url_for('car_reservation.stats.drivers', organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat())),
+  (driver.get_name(), "")]) }}
 {% endblock %}
 
 {% macro Score(value) -%}

@@ -672,6 +672,9 @@ def test_view_responses_renders_statistics(
             assert response.status_code == 200
             assert "ให้คะแนน A" in body
             assert "สนามบินหาดใหญ่" in body
+            trail = body.split('aria-label="breadcrumb"')[1].split("</nav>")[0]
+            assert f"{FEEDBACK_BASE}/?organization_id={data['org_a'].id}" in trail
+            assert data["template_a"].name in trail
 
 
 def test_view_responses_filter_carries_the_organization_through_a_wtforms_hidden_field(

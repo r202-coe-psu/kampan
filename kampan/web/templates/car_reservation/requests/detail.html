@@ -13,12 +13,10 @@
 
 {% block dashboard_title %}{{ reservation.get_request_type_display() }}{% endblock %}
 
+{% block breadcrumbs %}{{ RenderBreadcrumb(reservation_crumbs(reservation)) }}{% endblock %}
+
 {% block page_actions %}
 <div class="flex flex-wrap items-center gap-2" data-role="action-bar">
-  <a class="btn btn-ghost btn-sm" data-role="back"
-     href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}">
-    <i class="ph ph-arrow-left"></i> ย้อนกลับ
-  </a>
   {% if can_act %}
   <button type="button" class="btn btn-sm btn-success" data-role="open-approve"
           onclick="document.getElementById('approve-modal').showModal()">อนุมัติ</button>

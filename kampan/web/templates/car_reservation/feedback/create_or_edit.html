@@ -9,10 +9,10 @@
 {% block page_icon %}ph-star{% endblock %}
 {% block page_subtitle %}สร้างชุดคำถามที่ชัดเจน ใช้งานง่าย และพร้อมนำไปใช้กับรถยนต์ที่เลือก{% endblock %}
 
-{% block page_actions %}
-<a href="{{ url_for('car_reservation.feedback.index', organization_id=organization.id) }}" class="btn btn-ghost btn-sm">
-	กลับไปแบบประเมินทั้งหมด
-</a>
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("แบบประเมินความพึงพอใจ", url_for('car_reservation.feedback.index', organization_id=organization.id)),
+  (self.title(), "")]) }}
 {% endblock %}
 
 {% block content %}

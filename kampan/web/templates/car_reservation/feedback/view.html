@@ -6,10 +6,13 @@
 {% block dashboard_title %}{{ template.name }}{% endblock %}
 {% block page_subtitle %}{{ template.description or 'สถิติและผลตอบรับของแบบประเมิน' }}{% endblock %}
 
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("แบบประเมินความพึงพอใจ", url_for('car_reservation.feedback.index', organization_id=organization.id)),
+  (template.name, "")]) }}
+{% endblock %}
+
 {% block page_actions %}
-<a href="{{ url_for('car_reservation.feedback.index', organization_id=organization.id) }}" class="btn btn-ghost btn-sm gap-2">
-	กลับไปหน้าแบบประเมิน
-</a>
 <a href="{{ url_for('car_reservation.feedback.create_or_edit', template_id=template.id, organization_id=organization.id) }}"
 	class="btn btn-ghost btn-sm gap-2">
 	แก้ไขแบบประเมิน

@@ -5,6 +5,7 @@ from flask_login import current_user
 
 from kampan import models, utils
 
+from . import breadcrumbs
 from . import feedback as feedback_view
 
 module = Blueprint("car_reservation", __name__, url_prefix="/car_reservation")
@@ -22,6 +23,12 @@ def inject_inbox():
         "inbox_count": flow.inbox_count(organization, user),
         "is_approver": flow.is_approver(organization, user),
     }
+
+
+@module.context_processor
+def inject_breadcrumbs():
+    """breadcrumb ของหน้าที่อยู่ใต้คำขอ (รายละเอียด แก้ไข เอกสารการเงิน)"""
+    return {"reservation_crumbs": breadcrumbs.reservation_crumbs}
 
 
 @module.context_processor

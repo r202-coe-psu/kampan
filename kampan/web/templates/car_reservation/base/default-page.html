@@ -19,6 +19,8 @@
           <span class="flex items-center gap-1.5 font-bold"><i class="ph ph-car-profile text-xl! text-primary" aria-hidden="true"></i>ระบบจองรถ</span>
         </div>
         <main class="w-full flex-1 px-4 py-6 lg:px-10">
+          {# หน้าที่อยู่ลึกกว่าเมนูใส่ breadcrumb ไว้เหนือชื่อหน้า แทนปุ่มย้อนกลับ (หน้าที่เป็นเมนูไม่ต้องมี) #}
+          {% block breadcrumbs %}{% endblock %}
           <header class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="flex min-w-0 items-center gap-4">
               {% set page_icon %}{% block page_icon %}{% endblock %}{% endset %}
@@ -42,7 +44,6 @@
             <div class="flex shrink-0 flex-wrap items-center gap-2" data-role="page-actions">{{ actions }}</div>
             {% endif %}
           </header>
-          {% block breadcrumbs %}{% endblock %}
           <div class="mt-4">
             {% block content %}
             {% endblock content %}

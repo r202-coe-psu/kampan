@@ -7,6 +7,12 @@
 
 {% block page_subtitle %}{{ 'แก้ไขข้อมูลรถของหน่วยงาน' if car else 'เพิ่มรถคันใหม่ให้ผู้จัดรถเลือกใช้งาน' }}{% endblock %}
 
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("จัดการรถ", url_for('car_reservation.cars.index', organization_id=organization.id)),
+  ('แก้ไข ' ~ car.license_plate if car else 'เพิ่มรถ', "")]) }}
+{% endblock %}
+
 {% block content %}
 <form method="post" class="card bg-base-100 border border-base-300 shadow-sm"
       enctype="multipart/form-data">

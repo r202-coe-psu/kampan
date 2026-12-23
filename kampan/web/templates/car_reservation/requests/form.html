@@ -11,6 +11,16 @@
 
 {% block page_subtitle %}{% if urgent_by_dispatcher is defined %}ชื่อและอีเมลผู้ติดต่อคือผู้ใช้รถจริง จะได้รับแจ้งสถานะทางอีเมล · {% endif %}กรอกข้อมูลให้ครบถ้วน ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
 
+{% block breadcrumbs %}
+{% if reservation is defined %}
+{{ RenderBreadcrumb(reservation_crumbs(reservation) + [("แก้ไข", "")]) }}
+{% else %}
+{{ RenderBreadcrumb([
+  ("คำขอของฉัน", url_for('car_reservation.requests.index', organization_id=organization.id)),
+  (request_type_label, "")]) }}
+{% endif %}
+{% endblock %}
+
 {% block content %}
 <form id="reservation-form" method="post" enctype="multipart/form-data" class="card bg-base-100 border border-base-300 shadow-sm"
       {% if regular_from %}data-regular-from="{{ regular_from.isoformat() }}"{% endif %}>

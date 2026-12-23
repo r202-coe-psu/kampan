@@ -554,6 +554,50 @@ def test_detail_puts_approve_and_deny_buttons_in_the_header_and_the_approve_form
     assert not find(bar, "button", data_role="open-cancel")
 
 
+def crumbs(doc):
+    """[(ชื่อ, path)] ของ breadcrumb ตัวสุดท้ายคือหน้าปัจจุบัน (ไม่มีลิงก์)"""
+    return [
+        (words(item), (item.xpath("./a/@href") or [""])[0].split("?")[0])
+        for item in doc.xpath("//nav[@aria-label='breadcrumb']//li")
+    ]
+
+
+def test_detail_breadcrumb_sits_above_the_title_and_leads_to_the_list_the_viewer_uses(world):
+    mine = ("คำขอของฉัน", f"{BASE}/requests/")
+    inbox = ("รายการรออนุมัติ", f"{BASE}/requests/inbox")
+    all_jobs = ("งานทั้งหมด", f"{BASE}/requests/all")
+    pending = world.reservation()
+    active = world.reservation(status="active", assignments=[models.CarAssignment(car=world.car)])
+
+    for viewer, reservation, parent in (
+        (world.staff, pending, mine),
+        (world.dispatcher, pending, inbox),
+        (world.dispatcher, active, all_jobs),
+        (world.staff, active, mine),
+    ):
+        doc = detail(world, viewer, reservation)
+        assert crumbs(doc) == [parent, (reservation.request_reason, "")]
+        assert doc.xpath("//nav[@aria-label='breadcrumb']/following::h1")
+        assert "ย้อนกลับ" not in words(action_bar(doc))
+
+
+@pytest.mark.parametrize(
+    "viewer, path, expected",
+    [
+        ("staff", "/requests/new", [("คำขอของฉัน", "/requests/"), ("ยื่นคำขอใช้รถ", "")]),
+        ("admin", "/cars/create", [("จัดการรถ", "/cars/"), ("เพิ่มรถ", "")]),
+        ("admin", "/feedback/create", [("แบบประเมินความพึงพอใจ", "/feedback/"), ("สร้างแบบประเมินใหม่", "")]),
+        # หน้าที่เป็นเมนูเองไม่มี breadcrumb
+        ("admin", "/cars/", []),
+        ("staff", "/requests/", []),
+    ],
+)
+def test_pages_below_a_menu_show_a_breadcrumb(world, viewer, path, expected):
+    doc = world.page(getattr(world, viewer), path)
+
+    assert crumbs(doc) == [(name, url and BASE + url) for name, url in expected]
+
+
 def test_detail_header_offers_the_requester_only_the_cancel_action(world):
     reservation = world.reservation()
 

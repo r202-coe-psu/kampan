@@ -4,10 +4,10 @@
 {% block page_icon %}ph-clipboard-text{% endblock %}
 {% block page_subtitle %}เดือน {{ month.strftime('%m/%Y') }}{% endblock %}
 
-{% block page_actions %}
-<a class="btn btn-ghost btn-sm" href="{{ url_for('car_reservation.tasks.index', organization_id=organization.id) }}">
-  กลับรายการงาน
-</a>
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("รายการงาน", url_for('car_reservation.tasks.index', organization_id=organization.id)),
+  (self.title(), "")]) }}
 {% endblock %}
 
 {% block content %}
