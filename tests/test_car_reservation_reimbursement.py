@@ -193,3 +193,99 @@ def test_sending_keeps_what_someone_else_saved_meanwhile(world):
 
     assert history(app_) == ["close_confirmed", "reimbursement_sent"]
     assert app_.assignments[0].close_confirmation == "confirmed"
+
+
+# --- แจ้งการเงิน -----------------------------------------------------------
+
+
+def emails(mail_queue):
+    """[(event, ผู้รับ)] ของอีเมลที่เข้าคิว"""
+    return [
+        (call.kwargs["args"][1], call.kwargs["args"][2])
+        for call in mail_queue.enqueue.call_args_list
+        if call.args[0] is utils.car_reservation_email.send_car_reservation_email
+    ]
+
+
+def notices(world, user):
+    """[(event, ข้อความ)] ที่ผู้ใช้เห็นในหน้าแจ้งเตือน"""
+    return [(n.event, n.message) for n in notifications.inbox(user, world.org)]
+
+
+def test_every_active_finance_officer_is_told_in_app_and_by_email(world, mail_queue):
+    second = world.member("Second", "staff", "finance")
+    former = world.member("Former", "finance", status="disactive")
+    app_ = world.reservation()
+
+    world.post(world.dispatcher, app_, "send")
+
+    for officer in (world.finance, second):
+        assert notices(world, officer) == [("reimbursement_sent", "กรุงเทพฯ")]
+    for other in (former, world.requester, world.driver, world.admin, world.dispatcher):
+        assert notices(world, other) == []
+    ((event, recipients),) = emails(mail_queue)
+    assert event == "reimbursement_sent"
+    assert sorted(recipients) == sorted([world.finance.email, second.email])
+
+
+def test_a_second_send_tells_finance_nothing_new(world, mail_queue):
+    app_ = world.reservation()
+
+    world.post(world.dispatcher, app_, "send")
+    world.post(world.admin, app_, "send")
+
+    assert len(notices(world, world.finance)) == 1
+    assert len(emails(mail_queue)) == 1
+
+
+def test_the_contact_person_gets_no_reimbursement_email_even_when_the_requester_is_finance(
+    world, mail_queue
+):
+    app_ = world.reservation(creator=world.finance, contact_email="contact@example.com")
+
+    world.post(world.dispatcher, app_, "send")
+
+    assert emails(mail_queue) == [("reimbursement_sent", [world.finance.email])]
+
+
+def test_sending_works_when_nobody_holds_the_finance_role(world, mail_queue):
+    member = models.OrganizationUserRole.objects(user=world.finance).first()
+    member.update(set__roles=["staff"])
+    app_ = world.reservation()
+
+    world.post(world.dispatcher, app_, "send")
+
+    assert history(app_) == ["reimbursement_sent"]
+    assert emails(mail_queue) == []
+
+
+def sent_mail(app_, recipients):
+    """(หัวข้อ, เนื้อหา) ที่ worker ส่งจริงผ่าน SMTP (ขอบระบบ)"""
+    with patch.object(utils.car_reservation_email.email_utils, "PSUSMTP") as smtp:
+        utils.car_reservation_email.send_car_reservation_email(
+            str(app_.id), "reimbursement_sent", recipients, "https://x.test"
+        )
+        _, subject, body = smtp.return_value.send_email.call_args.args
+    return subject, body
+
+
+def test_the_email_describes_the_request_and_links_to_it(world):
+    app_ = world.sent()
+
+    subject, body = sent_mail(app_, [world.finance.email])
+
+    assert "ส่งเบิก" in subject
+    assert "กรุงเทพฯ" in body
+    assert f"https://x.test/car_reservation/requests/{app_.id}" in body
+
+
+def test_an_organization_can_write_its_own_reimbursement_email(world):
+    models.EmailTemplate(
+        name="ส่งเบิก", type="car_reservation_reimbursement_sent", organization=world.org,
+        is_default=True, subject="เบิก {{ destination }}", body="จาก {{ requester_name }}",
+    ).save()
+
+    subject, body = sent_mail(world.sent(), [world.finance.email])
+
+    assert subject == "เบิก กรุงเทพฯ"
+    assert body.startswith("จาก Requester")

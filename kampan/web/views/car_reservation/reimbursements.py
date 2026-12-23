@@ -49,5 +49,6 @@ def send(request_id):
     except flow.FlowError as error:
         flash(str(error), "error")
         return back(reservation)
+    utils.car_reservation_email.notify(reservation, "reimbursement_sent")
     flash("ส่งเบิกเรียบร้อยแล้ว", "success")
     return back(reservation)

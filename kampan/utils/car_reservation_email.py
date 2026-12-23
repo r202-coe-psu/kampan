@@ -32,7 +32,11 @@ EVENTS = (
     "completed",
     "close_disputed",
     "vehicle_count_reduced",
+    "reimbursement_sent",
 )
+
+# เรื่องภายในระหว่างผู้จัดรถกับการเงิน: ผู้ติดต่อของคำขอไม่ได้อีเมล แม้ผู้ขอเป็นผู้รับในฐานะการเงิน
+INTERNAL_EVENTS = ("reimbursement_sent",)
 
 # template ของระบบ (fallback) อยู่ในไฟล์ ส่วน template ที่แอดมินองค์กรแก้ได้
 # ต้อง render ด้วย sandbox เท่านั้น กัน SSTI
@@ -103,6 +107,8 @@ def people_for(reservation, event):
         people = _drivers_of(reservation)
     elif event == "vehicle_count_reduced":
         people = [reservation.creator]
+    elif event == "reimbursement_sent":
+        people = _role_members(reservation, "finance")
     else:
         people = []
     if event in PROGRESS_REVEALING_EVENTS and not car_reservation_flow.can_see_progress(
@@ -129,6 +135,8 @@ def recipients_for(reservation, event):
         email = getattr(person, "email", None)
         if email and email not in emails:
             emails.append(email)
+    if event in INTERNAL_EVENTS:
+        return emails
     # ผู้ติดต่อรับแจ้งสถานะได้รับทุกอีเมลที่ส่งถึงผู้ขอ
     if reservation.creator in people and reservation.contact_email:
         if reservation.contact_email not in emails:
@@ -217,6 +225,7 @@ IN_APP_TITLES = {
     "close_disputed": "ผู้ขอโต้แย้งการปิดงาน",
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
+    "reimbursement_sent": "มีงานรอเบิก",
 }
 
 
