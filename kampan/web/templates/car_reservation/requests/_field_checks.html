@@ -49,8 +49,11 @@
       var back = timeOf(returnTime);
       var timeWrong = dates && returnDate.value === departureDate.value && out && back &&
         (back < out || (back === out && !MAY_EQUAL));
-      setError(returnDate, returnDateButton, dateWrong ? DATE_MESSAGE : "");
-      setError(returnTime, returnTime.closest("label"), timeWrong ? TIME_MESSAGE : "");
+      // ช่องที่ยังว่างไม่ถูกล้าง error "กรุณากรอกข้อมูล" ที่ server ส่งมา
+      if (returnDate.value) { setError(returnDate, returnDateButton, dateWrong ? DATE_MESSAGE : ""); }
+      if (returnTime.value || returnTime.validity.customError) {
+        setError(returnTime, returnTime.closest("label"), timeWrong ? TIME_MESSAGE : "");
+      }
       return !dateWrong;
     }
 
@@ -61,11 +64,16 @@
       var inTripField = tripFields.some(function (input) { return input.closest("fieldset").contains(target); });
       if (inTripField) { checkReturn(); }
     });
-    // ช่องวันที่จริงเป็น hidden เบราว์เซอร์ไม่กันการส่งให้ จึงกันเอง (capture: ก่อนหน้าต่างเตือนขอกระชั้นชิด)
+    // ตรวจทุกช่องอีกครั้งก่อนส่ง (หน้าแก้ไขมีค่าเดิมที่ผู้ใช้ไม่ได้แตะ) ถ้าผิดไม่ส่ง ไฟล์ที่แนบไว้จึงไม่หาย
+    // capture: ทำงานก่อนหน้าต่างเตือนขอกระชั้นชิด
     form.addEventListener("submit", function (event) {
-      if (checkReturn()) { return; }
+      form.querySelectorAll("[data-phone-message]").forEach(checkPhone);
+      var dateOk = checkReturn();
+      if (dateOk && form.checkValidity()) { return; }
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (dateOk) { form.reportValidity(); return; }
+      // ช่องวันที่จริงเป็น hidden เบราว์เซอร์ชี้ให้ไม่ได้ จึงโฟกัสปุ่มปฏิทินเอง
       returnDateButton.scrollIntoView({ block: "center" });
       returnDateButton.focus();
     }, true);
