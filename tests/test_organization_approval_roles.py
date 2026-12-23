@@ -64,3 +64,58 @@ def test_every_approval_role_has_a_badge_color():
 
     for key, _ in APPROVAL_ROLES:
         assert f".role-{key} " in css
+
+
+def test_finance_officer_is_a_role_the_organization_has_to_enable(app, create_org):
+    assert ("finance", "เจ้าหน้าที่การเงิน") in ORGANIZATION_ROLES
+    org = create_org("Finance Role Org")
+    assert "finance" not in dict(org.available_roles())
+
+    org.enabled_roles = ["admin", "finance"]
+    org.save()
+    org.reload()
+
+    assert ("finance", "เจ้าหน้าที่การเงิน") in org.available_roles()
+
+
+def test_an_admin_gives_finance_together_with_another_role_only_when_it_is_enabled(
+    app, create_org, create_user, assign_user_to_org, login_as
+):
+    org = create_org("Finance Role Org")
+    admin = create_user("Admin", "Role")
+    assign_user_to_org(admin, org, roles=["admin"])
+    member = assign_user_to_org(create_user("Money", "Person"), org, roles=["staff"])
+    url = f"/organizations/{org.id}/members/{member.id}/edit_roles"
+    data = {
+        "first_name": "Money",
+        "last_name": "Person",
+        "email": "money@test.com",
+        "roles": ["dispatcher", "driver", "finance"],
+    }
+    client = login_as(app.test_client(), admin)
+
+    client.post(url, data={**data, "roles": ["staff", "finance"]})
+    member.reload()
+    assert member.roles == ["staff"]
+
+    org.enabled_roles = ["admin", "staff", "driver", "finance"]
+    org.save()
+    response = client.post(url, data={**data, "roles": ["driver", "finance"]})
+
+    assert response.status_code == 302
+    member.reload()
+    assert sorted(member.roles) == ["driver", "finance"]
+
+
+def test_finance_officer_is_not_in_the_approval_chain(app, create_org, create_user, assign_user_to_org):
+    from kampan.utils import car_reservation_flow
+
+    org = create_org("Finance Role Org")
+    user = create_user("Money", "Person")
+    assign_user_to_org(user, org, roles=["finance"])
+
+    assert not car_reservation_flow.is_approver(org, user)
+
+
+def test_finance_officer_has_a_badge_color():
+    assert ".role-finance " in SETUP_CSS.read_text()
