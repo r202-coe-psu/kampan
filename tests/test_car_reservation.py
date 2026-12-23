@@ -977,7 +977,11 @@ def test_second_member_with_the_same_role_can_approve_and_audit_log_names_them(
         "vice_president_hatyai",
     ]:
         world.client_for(world.holders[key]).post(
-            approve_url(world, car_application), data=step_data(world, key)
+            approve_url(world, car_application),
+            data={
+                **step_data(world, key),
+                **({"next_approver": str(secretary.id)} if key == "vice_president_hatyai" else {}),
+            },
         )
 
     response = world.client_for(secretary).post(
@@ -1269,18 +1273,19 @@ def test_inbox_shows_request_at_supervisor_step_only_to_the_requesters_division_
     assert not inbox_shows(world, world.dispatcher, car_application)
 
 
-def test_after_supervisor_approves_inbox_moves_to_every_member_with_the_dispatcher_role(
+def test_after_supervisor_approves_inbox_moves_to_the_chosen_dispatcher_only(
     world, create_user, assign_user_to_org
 ):
     secretary = create_user("Secretary", "Assistant")
     assign_user_to_org(secretary, world.org, roles=["dispatcher"])
     car_application = world.submit_domestic_request()
     world.client_for(world.supervisor).post(
-        approve_url(world, car_application), data={"comment": ""}
+        approve_url(world, car_application),
+        data={"comment": "", "next_approver": str(world.dispatcher.id)},
     )
 
     assert inbox_shows(world, world.dispatcher, car_application)
-    assert inbox_shows(world, secretary, car_application)
+    assert not inbox_shows(world, secretary, car_application)
     assert not inbox_shows(world, world.supervisor, car_application)
 
 
@@ -1433,6 +1438,7 @@ def test_dispatcher_step_logs_the_assignment_as_changes_and_skips_what_stayed_th
     assert changes_of(car_application.audit_logs[-1]) == {
         "รถ": ("-", "กก 1234"),
         "พนักงานขับรถ": ("-", "Driver One"),
+        "หัวหน้าหน่วยยานพาหนะ": ("-", world.holders["vehicle_unit_head"].get_name()),
     }
 
 
@@ -1821,7 +1827,10 @@ def test_approving_again_with_the_step_already_decided_does_not_approve_the_next
     world.assign_in_division(world.supervisor, ["dispatcher"], world.division)
     client = world.client_for(world.supervisor)
 
-    client.post(approve_url(world, car_application), data={"comment": "", "step": "0"})
+    client.post(
+        approve_url(world, car_application),
+        data={"comment": "", "step": "0", "next_approver": str(world.supervisor.id)},
+    )
     response = client.post(
         approve_url(world, car_application), data={**step_data(world, "dispatcher"), "step": "0"}
     )
@@ -2152,9 +2161,9 @@ def test_cancelling_after_a_car_is_assigned_asks_the_dispatcher_to_acknowledge(w
 def test_cancel_request_appears_in_the_inbox_of_dispatcher_role_members_only(
     world, create_user, assign_user_to_org
 ):
+    car_application = request_with_car_assigned(world)
     secretary = create_user("Secretary", "Assistant")
     assign_user_to_org(secretary, world.org, roles=["dispatcher"])
-    car_application = request_with_car_assigned(world)
     world.client_for(world.requester).post(
         cancel_url(world, car_application), data={"reason": ""}
     )
@@ -2183,9 +2192,9 @@ def request_cancel_requested(world):
 def test_second_dispatcher_confirms_cancel_and_audit_log_names_them(
     world, create_user, assign_user_to_org
 ):
+    car_application = request_cancel_requested(world)
     secretary = create_user("Secretary", "Assistant")
     assign_user_to_org(secretary, world.org, roles=["dispatcher"])
-    car_application = request_cancel_requested(world)
 
     response = world.client_for(secretary).post(
         confirm_cancel_url(world, car_application)
@@ -2363,7 +2372,8 @@ def test_supervisor_approval_notifies_every_member_with_the_dispatcher_role(
     mock_redis_queue.reset_mock()
 
     world.client_for(world.supervisor).post(
-        approve_url(world, car_application), data={"comment": "เห็นชอบ"}
+        approve_url(world, car_application),
+        data={"comment": "เห็นชอบ", "next_approver": str(world.dispatcher.id)},
     )
 
     jobs = email_jobs(mock_redis_queue)

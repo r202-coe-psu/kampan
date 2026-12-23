@@ -114,6 +114,10 @@ class FlowError(Exception):
     pass
 
 
+class ApproverError(FlowError):
+    """เลือกผู้อนุมัติขั้นถัดไปไม่ถูกต้อง (ยังไม่เลือก ไม่มีสิทธิ์ หรือไม่มีใครดำรงตำแหน่ง)"""
+
+
 class MileageError(FlowError):
     pass
 
@@ -363,6 +367,7 @@ def submit_urgent(
     *,
     assignments=None,
     reduce_reason="",
+    next_approver=None,
 ):
     """ผู้จัดรถสร้างคำขอเร่งด่วน: ตรึงเส้นทางสั้นแล้วอนุมัติขั้นผู้จัดรถพร้อมรถ/พขร. ในทีเดียว
 
@@ -375,6 +380,7 @@ def submit_urgent(
         raise FlowError("ไม่มีสิทธิ์สร้างคำขอเร่งด่วน")
     app.is_urgent = True
     app.route_snapshot = list(URGENT_ROUTE)
+    app.assigned_approvers = {"dispatcher": dispatcher}
     app.current_step = 0
     app.status = "pending"
     _log(app, "submitted", dispatcher)
@@ -386,6 +392,7 @@ def submit_urgent(
         is_overtime=is_overtime,
         assignments=assignments,
         reduce_reason=reduce_reason,
+        next_approver=next_approver,
     )
 
 
@@ -403,6 +410,7 @@ ASSIGNMENT_REVEAL_BUSINESS_DAYS = 3
 # ฝ่ายจัดรถและผู้อนุมัติของกองเห็นรถและ พขร. ทันที (หัวหน้าฝ่ายของผู้ขอรอเหมือนผู้ขอ)
 FLEET_ROLES = ("admin", *models.organizations.RESERVATION_APPROVER_ROLE_KEYS)
 # ข้อมูลในประวัติที่บอกรถ/พขร.: ซ่อนพร้อมการ์ดรถจนถึงวันเปิดเผย
+APPROVER_CHANGE_FIELD = "approver"
 ASSIGNMENT_LOG_ACTIONS = ("overtime_changed",)
 ASSIGNMENT_CHANGE_PREFIXES = ("car_", "driver_", "is_overtime", "extra_travelers")
 # สถานะที่ซ่อนความคืบหน้าจากผู้ขอจนถึงวันเปิดเผย (ปฏิเสธ/ยกเลิก/เสร็จแล้วเห็นเสมอ)
@@ -740,22 +748,6 @@ def has_division_head(organization, division, excluding=None):
     )
 
 
-def _is_division_head(app, user):
-    # หัวหน้าฝ่ายที่ยื่นเองอนุมัติขั้นนี้เองได้ (ชั่วคราว รอยืนยันกับกอง)
-    if app.division is None:
-        return False
-    return (
-        models.OrganizationUserRole.objects(
-            organization=app.organization,
-            user=user,
-            status="active",
-            roles="head",
-            division=app.division,
-        ).first()
-        is not None
-    )
-
-
 def has_role(organization, user, role):
     """user เป็นสมาชิก active ของ org และถือ role นี้"""
     if user is None:
@@ -779,13 +771,170 @@ def members_with_role(organization, role):
     return users
 
 
-def can_act(app, user):
+@dataclasses.dataclass(frozen=True)
+class EligibleApprover:
+    user: "models.User"
+    is_acting: bool
+
+    @property
+    def label(self) -> str:
+        name = self.user.get_name()
+        return f"{name} (รักษาการ)" if self.is_acting else name
+
+
+def eligible_approvers(
+    organization: "models.Organization",
+    step_key: str,
+    division: "models.Division | None" = None,
+) -> list[EligibleApprover]:
+    """ผู้ที่ถือ role ของขั้นนี้ ทั้งตัวจริงและรักษาการ (ไม่ซ้ำคน) ขั้นผู้บังคับบัญชาหาเฉพาะในฝ่าย division"""
+    query = {"organization": organization, "status": "active"}
+    role = step_key
+    if step_key == "supervisor":
+        if division is None:
+            return []
+        role = "head"
+        query["division"] = division
+    users, acting = {}, {}
+    for member in models.OrganizationUserRole.objects(roles=role, **query):
+        if member.user is None:
+            continue
+        users.setdefault(member.user.id, member.user)
+        # ถือหลายรายการสมาชิก: นับว่ารักษาการเมื่อทุกรายการเป็นรักษาการ (กฎเดียวกับ is_acting_for_step)
+        acting[member.user.id] = acting.get(member.user.id, True) and role in member.acting_roles
+    return [EligibleApprover(user, acting[user_id]) for user_id, user in users.items()]
+
+
+@dataclasses.dataclass(frozen=True)
+class HeldRoles:
+    """role ที่ user ถือใน org และฝ่ายที่เป็นหัวหน้า โหลดครั้งเดียวแล้วใช้ตรวจได้หลายคำขอ"""
+
+    keys: frozenset = frozenset()
+    head_division_ids: frozenset = frozenset()
+
+
+def held_roles(organization: "models.Organization", user: "models.User | None") -> HeldRoles:
+    if user is None:
+        return HeldRoles()
+    keys, head_division_ids = set(), set()
+    for member in (
+        models.OrganizationUserRole.objects(organization=organization, user=user, status="active")
+        .no_dereference()
+        .only("roles", "division")
+    ):
+        keys.update(member.roles)
+        if "head" in member.roles and member.division is not None:
+            head_division_ids.add(_ref_id(member.division))
+    return HeldRoles(frozenset(keys), frozenset(head_division_ids))
+
+
+def _holds_step_role(app: "models.CarReservation", step_key: str, held: HeldRoles) -> bool:
+    if step_key == "supervisor":
+        # หัวหน้าฝ่ายที่ยื่นเองอนุมัติขั้นนี้เองได้ (ชั่วคราว รอยืนยันกับกอง)
+        return app.division is not None and _ref_id(app.division) in held.head_division_ids
+    return step_key in held.keys
+
+
+def _may_decide(app: "models.CarReservation", user: "models.User", held: HeldRoles) -> bool:
+    """กฎเดียวของ "ใครตัดสินขั้นปัจจุบันได้": ถือ role ของขั้น และเป็นคนที่ขั้นก่อนหน้าเลือก
+
+    ขั้นผู้บังคับบัญชาไม่มีใครเลือกให้: หัวหน้าทุกคนของฝ่ายตัดสินได้
+    """
     key = current_step_key(app)
-    if key is None or user is None:
+    if key is None or not _holds_step_role(app, key, held):
         return False
-    if key == "supervisor":
-        return _is_division_head(app, user)
-    return has_role(app.organization, user, key)
+    return key == "supervisor" or _ref_id(app.assigned_approvers.get(key)) == user.id
+
+
+def can_act(app, user):
+    if user is None or current_step_key(app) is None:
+        return False
+    return _may_decide(app, user, held_roles(app.organization, user))
+
+
+def next_step_key(app: "models.CarReservation") -> str | None:
+    """ขั้นที่ผู้อนุมัติขั้นปัจจุบันต้องเลือกคนให้ (ขั้นสุดท้ายของเส้นทางคืน None)"""
+    if current_step_key(app) is None or app.current_step + 1 >= len(app.route_snapshot):
+        return None
+    return app.route_snapshot[app.current_step + 1]
+
+
+def no_approver_error(step_key):
+    return f"ยังไม่มีผู้ดำรงตำแหน่ง{step_label(step_key)} กรุณาติดต่อผู้ดูแลระบบ"
+
+
+def _choose_approver(app, step_key, chosen) -> EligibleApprover:
+    """ตรวจคนที่เลือกให้ขั้น step_key: ไม่ได้เลือกแต่มีคนเดียวก็ใช้คนนั้น"""
+    candidates = eligible_approvers(app.organization, step_key, app.division)
+    if not candidates:
+        raise ApproverError(no_approver_error(step_key))
+    if chosen is None:
+        if len(candidates) > 1:
+            raise ApproverError(f"กรุณาเลือก{step_label(step_key)}")
+        return candidates[0]
+    for candidate in candidates:
+        if candidate.user.id == chosen.id:
+            return candidate
+    raise ApproverError(f"ผู้ที่เลือกไม่ได้ดำรงตำแหน่ง{step_label(step_key)}")
+
+
+def current_approver(app: "models.CarReservation") -> "models.User | None":
+    """คนที่ถูกเลือกให้ตัดสินขั้นปัจจุบัน"""
+    return app.assigned_approvers.get(current_step_key(app) or "")
+
+
+def approver_choosers(app: "models.CarReservation") -> list:
+    """ผู้ที่เลือกหรือเปลี่ยนผู้อนุมัติของขั้นปัจจุบันได้
+
+    คือผู้อนุมัติขั้นก่อนหน้าคนเดียว ถ้าเขาไม่ได้ถือ role นั้นแล้วจึงเป็น admin ของ org
+    """
+    if current_step_key(app) is None or app.current_step == 0:
+        return []
+    previous_key = app.route_snapshot[app.current_step - 1]
+    chooser = next(
+        (a.decided_by for a in reversed(app.step_approvals) if a.step_key == previous_key), None
+    )
+    if chooser is not None and _holds_step_role(
+        app, previous_key, held_roles(app.organization, chooser)
+    ):
+        return [chooser]
+    return members_with_role(app.organization, "admin")
+
+
+def can_change_approver(app: "models.CarReservation", user: "models.User | None") -> bool:
+    return user is not None and user in approver_choosers(app)
+
+
+def _approver_change(step_key, old, chosen: EligibleApprover):
+    return models.car_reservations.FieldChange(
+        field=APPROVER_CHANGE_FIELD,
+        label=step_label(step_key),
+        old=old.get_name() if isinstance(old, models.User) else NO_VALUE_TEXT,
+        new=chosen.label,
+    )
+
+
+def change_approver(app, user, new_approver):
+    """เปลี่ยนคนที่ต้องตัดสินขั้นปัจจุบัน (หรือเลือกให้คำขอที่ยังไม่มีคน) และลงประวัติ"""
+    if not can_change_approver(app, user):
+        raise FlowError("ไม่มีสิทธิ์เปลี่ยนผู้อนุมัติของคำขอนี้")
+    key = current_step_key(app)
+    if new_approver is None:
+        raise ApproverError(f"กรุณาเลือก{step_label(key)}")
+    chosen = _choose_approver(app, key, new_approver)
+    unchanged = _unchanged_step(app)
+    old = current_approver(app)
+    if _ref_id(old) == chosen.user.id:
+        raise ApproverError("ผู้ที่เลือกเป็นผู้อนุมัติของขั้นนี้อยู่แล้ว")
+    app.assigned_approvers[key] = chosen.user
+    _log(
+        app,
+        "approver_changed",
+        user,
+        step_key=key,
+        changes=[_approver_change(key, old, chosen)],
+    )
+    _save_if(app, **unchanged)
 
 
 def is_acting_for_step(
@@ -867,41 +1016,25 @@ def _ref_id(value):
 
 def _inbox_ids(organization, user):
     """กฎเดียวกับ can_act / can_confirm_cancel แต่โหลด role ของ user ครั้งเดียว แทนการ query ต่อคำขอ"""
-    if user is None:
-        return []
-    roles, head_divisions = set(), set()
-    for member in (
-        models.OrganizationUserRole.objects(
-            organization=organization, user=user, status="active"
-        )
-        .no_dereference()
-        .only("roles", "division")
-    ):
-        roles.update(member.roles)
-        if "head" in member.roles and member.division is not None:
-            head_divisions.add(_ref_id(member.division))
-    if not roles:
+    held = held_roles(organization, user)
+    if not held.keys:
         return []
     waiting = (
         models.CarReservation.objects(
             organization=organization, status__in=["pending", "cancel_requested"]
         )
         .no_dereference()
-        .only("status", "current_step", "route_snapshot", "division")
+        .only("status", "current_step", "route_snapshot", "division", "assigned_approvers")
     )
-    ids = []
-    for app in waiting:
-        if app.status == "cancel_requested":
-            allowed = "dispatcher" in roles
-        else:
-            key = current_step_key(app)
-            if key == "supervisor":
-                allowed = app.division is not None and _ref_id(app.division) in head_divisions
-            else:
-                allowed = key is not None and key in roles
-        if allowed:
-            ids.append(app.id)
-    return ids
+    return [
+        app.id
+        for app in waiting
+        if (
+            "dispatcher" in held.keys
+            if app.status == "cancel_requested"
+            else _may_decide(app, user, held)
+        )
+    ]
 
 
 def assignable_cars(organization):
@@ -1185,6 +1318,19 @@ ALREADY_HANDLED = "คำขอนี้เพิ่งถูกดำเนิ�
 DIIS_BOOKED_STATUSES = ["pending on header", "pending on director", "pending on admin", "active"]
 
 
+def _unchanged_step(app):
+    """เงื่อนไขของ _save_if: คำขอยังรอขั้นนี้ และคนที่ถูกเลือกของขั้นนี้ยังเป็นคนเดิม"""
+    key = current_step_key(app)
+    expected = {"status": "pending", "current_step": app.current_step}
+    if key != "supervisor":
+        assigned = app.assigned_approvers.get(key)
+        # MongoEngine แปลง User ใน MapField ผิดรูปแบบเมื่อใช้เป็นเงื่อนไข ต้องส่งเป็น DBRef ตามที่เก็บจริง
+        if isinstance(assigned, models.User):
+            assigned = assigned.to_dbref()
+        expected[f"assigned_approvers__{key}"] = assigned
+    return expected
+
+
 def _save_if(app, **expected):
     """บันทึกเฉพาะเมื่อ state ใน DB ยังเป็นค่าตอนตรวจสิทธิ์ สองคนกดพร้อมกัน คนที่สองได้ FlowError แทนการเขียนทับ"""
     try:
@@ -1353,8 +1499,9 @@ def approve(
     *,
     assignments=None,
     reduce_reason="",
+    next_approver=None,
 ):
-    """อนุมัติขั้นปัจจุบัน
+    """อนุมัติขั้นปัจจุบัน และส่งต่อให้ `next_approver` (มีผู้มีสิทธิ์คนเดียวไม่ต้องส่งมา)
 
     ขั้นผู้จัดรถต้องจัดรถให้ครบ: `assignments` = รายการ {car, driver, is_overtime} (หรือ car/driver เดี่ยว
     แบบเดิมเป็นชุดเดียว) ครบตามจำนวนรถที่ผู้ขอขอ หรือน้อยกว่าพร้อม `reduce_reason` (ลด details.vehicle_count
@@ -1366,6 +1513,9 @@ def approve(
     key = current_step_key(app)
     step = app.current_step
     is_acting = is_acting_for_step(app, user, key)
+    next_key = next_step_key(app)
+    chosen = _choose_approver(app, next_key, next_approver) if next_key else None
+    unchanged = _unchanged_step(app)
     previous = _DispatchState(app)
     audit_comment = comment
     changes = []
@@ -1409,6 +1559,10 @@ def approve(
         )
         if comment:
             audit_comment += f" ({comment})"
+    if chosen:
+        app.assigned_approvers[next_key] = chosen.user
+        # เก็บเป็น changes ไม่ใช่ข้อความ: ผู้ที่ยังไม่เห็นรถถูกตัดข้อความของขั้นผู้จัดรถออก
+        changes = [*changes, _approver_change(next_key, None, chosen)]
     app.step_approvals.append(
         models.car_reservations.StepApproval(
             step_key=key,
@@ -1433,7 +1587,7 @@ def approve(
     app.current_step += 1
     if app.current_step >= len(app.route_snapshot):
         app.status = "active"
-    _save_if(app, status="pending", current_step=step)
+    _save_if(app, **unchanged)
     if key == "dispatcher":
         # ผู้จัดรถอีกคนจัดรถคันเดียวกันช่วงเวลาเดียวกันในจังหวะเดียวกัน: ถอยการจัดรถทั้งหมดของเรา ไม่ให้รถถูกจองซ้อน
         for assigned_car in app.cars:
@@ -1451,10 +1605,11 @@ class _DispatchState:
         self.extra_travelers = app.extra_travelers
         self.vehicle_count = getattr(app.details, "vehicle_count", None)
         self.log_count = len(app.audit_logs)
+        self.assigned_approvers = app.to_mongo().get("assigned_approvers", {})
 
 
 def _undo_dispatch(app, step, previous):
-    """ถอยทั้งขั้นผู้จัดรถ: ชุดรถ จำนวนรถ ขั้น/สถานะ รายการอนุมัติ และ log ที่ขั้นนี้เพิ่ม (รวม log ลดจำนวนรถ)
+    """ถอยทั้งขั้นผู้จัดรถ: ชุดรถ จำนวนรถ ขั้น/สถานะ ผู้อนุมัติขั้นถัดไป รายการอนุมัติ และ log ที่ขั้นนี้เพิ่ม
 
     ทำใน update เดียวและมีเงื่อนไขว่าคำขอยังอยู่ที่ขั้นถัดไป
     """
@@ -1463,6 +1618,7 @@ def _undo_dispatch(app, step, previous):
         "status": "pending",
         "assignments": [a.to_mongo() for a in previous.assignments],
         "extra_travelers": previous.extra_travelers,
+        "assigned_approvers": previous.assigned_approvers,
     }
     if previous.vehicle_count is not None:
         values["details.vehicle_count"] = previous.vehicle_count
@@ -1485,7 +1641,7 @@ def deny(app, user, comment):
         raise FlowError("ต้องระบุเหตุผลที่ไม่อนุมัติ")
 
     key = current_step_key(app)
-    step = app.current_step
+    unchanged = _unchanged_step(app)
     is_acting = is_acting_for_step(app, user, key)
     app.step_approvals.append(
         models.car_reservations.StepApproval(
@@ -1500,7 +1656,7 @@ def deny(app, user, comment):
     )
     _log(app, "denied", user, step_key=key, comment=comment, is_acting=is_acting)
     app.status = "denied"
-    _save_if(app, status="pending", current_step=step)
+    _save_if(app, **unchanged)
 
 
 def can_cancel(app, user):

@@ -255,6 +255,7 @@ def test_sidebar_offers_the_dashboard_to_the_dispatcher_but_not_to_a_requester(w
 def test_dispatch_page_links_to_the_driver_dashboard(world):
     pending = world.job(world.driver, datetime.datetime.now() + 20 * DAY, 4, status="pending")
     pending.current_step = 1
+    pending.assigned_approvers = {"dispatcher": world.managers["dispatcher"]}
     pending.save()
 
     html = (

@@ -7,7 +7,8 @@
   <li class="step {{ state_class.get(step.state, '') }}" data-state="{{ step.state }}"
       {% if step.state == 'done' %}data-content="✓"{% endif %}
       {% if step.state == 'current' %}aria-current="step"{% endif %}>
-    {{ step.label }}
+    {% if step.approver %}<span>{{ step.label }} <span class="block text-xs text-base-content/70" data-role="step-approver">{{ step.approver }}</span></span>
+    {% else %}{{ step.label }}{% endif %}
     {% if caller %}{{ caller(step) }}{% endif %}
   </li>
   {% endfor %}

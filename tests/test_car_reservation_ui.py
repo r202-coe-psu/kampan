@@ -58,6 +58,7 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
             status="pending",
             route_snapshot=["supervisor", "dispatcher", "vehicle_unit_head"],
             current_step=1,
+            assigned_approvers={"dispatcher": s.dispatcher},
         )
         fields.update(overrides)
         return models.CarReservation(**fields).save()
@@ -388,7 +389,7 @@ def test_detail_stepper_has_one_step_per_route_step_with_its_state_and_is_respon
     steps = find(stepper, "li", "step")
     assert [(words(li), li.get("data-state")) for li in steps] == [
         ("ผู้บังคับบัญชา", "done"),
-        ("ผู้จัดรถ", "current"),
+        ("ผู้จัดรถ Dispatcher Ui", "current"),
         ("หัวหน้าหน่วยยานพาหนะ", "waiting"),
     ]
     # ผ่านแล้ว = เขียวเข้ม, ขั้นที่ค้างอยู่ = เหลือง + นาฬิกาทราย + วงกระพริบ, ยังไม่ถึง = ไม่มีสี

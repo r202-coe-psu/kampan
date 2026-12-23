@@ -403,6 +403,7 @@ class UrgentDomesticReservationForm(DomesticReservationForm):
     assignments = fields.FieldList(
         fields.FormField(AssignmentForm), min_entries=0, max_entries=MAX_URGENT_ASSIGNMENTS
     )
+    next_approver = fields.SelectField("ส่งต่อให้", choices=[], validate_choice=False)
 
     def validate_vehicle_count(self, field):
         if field.data and field.data > MAX_URGENT_ASSIGNMENTS:
@@ -835,12 +836,32 @@ def reservation_form_for(request_type):
     return FORM_BY_REQUEST_TYPE[request_type]()
 
 
+def set_approver_choices(field, step_label, candidates, selected=None):
+    """ตัวเลือกผู้อนุมัติของขั้นหนึ่ง: มีคนเดียวเลือกไว้ให้ หลายคนเริ่มที่ค่าว่างให้เลือกเอง"""
+    field.label.text = f"ส่งต่อให้{step_label}"
+    field.choices = [(str(candidate.user.id), candidate.label) for candidate in candidates]
+    if len(candidates) != 1:
+        field.choices.insert(0, ("", f"เลือก{step_label}"))
+    if not field.data:
+        field.data = selected or field.choices[0][0]
+
+
+class ApproverChangeForm(ThaiFlaskForm):
+    """คนที่เลือกไว้ (ขั้นก่อนหน้า) เปลี่ยนผู้อนุมัติของขั้นที่รออยู่"""
+
+    approver = fields.SelectField("ผู้อนุมัติ", choices=[], validate_choice=False)
+    # current_step ตอนเปิดหน้า: คำขอที่เดินไปขั้นอื่นแล้วต้องไม่ถูกเปลี่ยนคนผิดขั้น
+    step = fields.HiddenField()
+
+
 class ApprovalDecisionForm(ThaiFlaskForm):
     comment = fields.StringField(
         "ความเห็น",
         render_kw={"placeholder": "ความเห็นเพิ่มเติม (ถ้ามี)"},
         validators=[validators.Optional(), validators.Length(max=516)],
     )
+    # ผู้อนุมัติขั้นถัดไป (ขั้นสุดท้ายไม่มี) choices ตั้งตอนสร้างหน้า สิทธิ์ของคนที่เลือกตรวจที่ engine
+    next_approver = fields.SelectField("ส่งต่อให้", choices=[], validate_choice=False)
     # ปุ่มลัดในกล่องรออนุมัติส่งมา: view ยอมรับเฉพาะ URL กล่องรออนุมัติของ org เป๊ะ ๆ
     next = fields.HiddenField()
     # current_step ตอนเปิดหน้า: กดซ้ำหรือถือหลาย role จะไม่อนุมัติขั้นถัดไปที่ยังไม่เคยเห็น

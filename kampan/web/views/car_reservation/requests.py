@@ -67,6 +67,30 @@ def flow_error_message(error):
     )
 
 
+def chosen_user(field):
+    """ผู้ใช้ที่เลือกในช่องผู้อนุมัติ (ไม่ได้เลือกคืน None) สิทธิ์ของเขาใน org ตรวจที่ engine"""
+    if not field.data:
+        return None
+    user = models.User.objects(id=object_id_or_none(field.data)).first()
+    if user is None:
+        raise flow.ApproverError("ไม่พบผู้อนุมัติที่เลือก")
+    return user
+
+
+def set_next_approver_choices(form, reservation):
+    """เติมช่องเลือกผู้อนุมัติขั้นถัดไป คืนข้อความเมื่อไม่มีใครดำรงตำแหน่งนั้น (อนุมัติไม่ได้)
+
+    ขั้นสุดท้ายของเส้นทางไม่มีคนให้เลือก: ตัดช่องออกจากฟอร์ม
+    """
+    key = flow.next_step_key(reservation)
+    if key is None:
+        del form.next_approver
+        return None
+    candidates = flow.eligible_approvers(reservation.organization, key, reservation.division)
+    forms.car_reservation.set_approver_choices(form.next_approver, flow.step_label(key), candidates)
+    return None if candidates else flow.no_approver_error(key)
+
+
 def get_request_or_404(request_id):
     try:
         reservation = models.CarReservation.objects(
@@ -238,6 +262,7 @@ def quick_decision_form(route, dom_id, reservation):
         form = forms.car_reservation.QuickApprovalForm(
             next=next_url, step=reservation.current_step
         )
+        form.no_approver = set_next_approver_choices(form, reservation)
     return forms.car_reservation.with_id_suffix(form, dom_id)
 
 
@@ -500,6 +525,11 @@ def create_urgent():
         car_choices_for(organization),
         driver_choices_for(organization),
     )
+    director_key = flow.URGENT_ROUTE[1]
+    directors = flow.eligible_approvers(organization, director_key)
+    forms.car_reservation.set_approver_choices(
+        form.next_approver, flow.step_label(director_key), directors
+    )
 
     submitted, _, _ = validate_submission(
         form, request_type, urgent_by_dispatcher=True
@@ -529,7 +559,10 @@ def create_urgent():
                 reservation,
                 user,
                 assignments=load_assignments(organization, chosen),
+                next_approver=chosen_user(form.next_approver),
             )
+        except flow.ApproverError as error:
+            form.next_approver.errors = [str(error)]
         except flow.FlowError as error:
             flash_flow_error(error)
         else:
@@ -655,8 +688,22 @@ def stepper(reservation):
             state = "current"
         else:
             state = "waiting"
-        steps.append({"key": key, "label": flow.step_label(key), "state": state})
+        step = {"key": key, "label": flow.step_label(key), "state": state}
+        if state == "current" and key != "supervisor":
+            step["approver"] = current_approver_text(reservation, key)
+        steps.append(step)
     return steps
+
+
+def current_approver_text(reservation, key):
+    """ชื่อคนที่ขั้นก่อนหน้าเลือกให้ตัดสินขั้นนี้ บอกด้วยถ้ายังไม่เลือกหรือเขาไม่ได้ดำรงตำแหน่งแล้ว"""
+    approver = flow.current_approver(reservation)
+    if not isinstance(approver, models.User):
+        return "รอเลือกผู้อนุมัติ"
+    for candidate in flow.eligible_approvers(reservation.organization, key):
+        if candidate.user.id == approver.id:
+            return candidate.label
+    return f"{approver.get_name()} (ไม่ได้ดำรงตำแหน่งนี้แล้ว)"
 
 
 def assignment_cards(reservation, user):
@@ -723,6 +770,18 @@ def render_detail(reservation, approve_error=None):
         form = forms.car_reservation.ApprovalDecisionForm()
         workload = []
     form.step.data = reservation.current_step
+    no_approver = set_next_approver_choices(form, reservation)
+    approver_form = None
+    if flow.can_change_approver(reservation, user):
+        approver_form = forms.car_reservation.ApproverChangeForm(formdata=None)
+        approver_form.step.data = reservation.current_step
+        current = flow.current_approver(reservation)
+        forms.car_reservation.set_approver_choices(
+            approver_form.approver,
+            flow.step_label(current_key),
+            flow.eligible_approvers(reservation.organization, current_key),
+            selected=str(current.id) if current else None,
+        )
     roles = flow.viewer_roles(g.organization, user)
     shows_assignment = flow.can_see_assignment(reservation, user, roles=roles)
     shows_progress = flow.can_see_progress(reservation, user, roles=roles)
@@ -761,6 +820,8 @@ def render_detail(reservation, approve_error=None):
         form=form,
         workload=workload,
         approve_error=approve_error,
+        no_approver=no_approver,
+        approver_form=approver_form,
         duplicate_messages={"car": flow.DUPLICATE_CAR, "driver": flow.DUPLICATE_DRIVER},
         **({"car_picker": car_picker} if car_picker else {}),
         deny_form=forms.car_reservation.DenyDecisionForm(),
@@ -979,11 +1040,17 @@ def approve(request_id):
             "extra_travelers": (form.extra_travelers.data or "").strip(),
         }
     try:
-        flow.approve(reservation, user, comment=form.comment.data or "", **extra)
+        flow.approve(
+            reservation,
+            user,
+            comment=form.comment.data or "",
+            next_approver=chosen_user(form.next_approver),
+            **extra,
+        )
     except flow.ConcurrentChangeError:
         return already_handled(reservation)
     except flow.FlowError as error:
-        if not dispatching or not flow.can_act(reservation, user):
+        if not flow.can_act(reservation, user):
             abort(403)
         # แสดงข้อผิดพลาดในโมดอลอนุมัติเอง (ไม่ redirect) เพื่อไม่ให้ฟอร์มปิดและค่าที่เลือกไว้หาย
         # แลกกับการที่รีเฟรชหน้านี้จะส่ง POST ซ้ำ ซึ่งปลอดภัย: step ในฟอร์มกัน approve ซ้ำ (already_handled)
@@ -1005,6 +1072,36 @@ def approve(request_id):
     return redirect(
         inbox_url_if_requested(form)
         or url_for(
+            "car_reservation.requests.detail",
+            request_id=reservation.id,
+            organization_id=g.organization.id,
+        )
+    )
+
+
+@module.route("/<request_id>/approver", methods=["POST"])
+@acl.organization_roles_required(*ANY_ORGANIZATION_ROLE)
+def change_approver(request_id):
+    """คนที่เลือกผู้อนุมัติไว้เปลี่ยนเป็นคนอื่น (หรือเลือกให้คำขอที่ยังไม่มีคน) ระหว่างที่ขั้นนั้นยังรออยู่"""
+    reservation = get_request_or_404(request_id)
+    user = current_user._get_current_object()
+    form = forms.car_reservation.ApproverChangeForm()
+    if not form.validate_on_submit():
+        abort(400)
+    if form.step.data != str(reservation.current_step):
+        return already_handled(reservation)
+    if not flow.can_change_approver(reservation, user):
+        abort(403)
+    try:
+        flow.change_approver(reservation, user, chosen_user(form.approver))
+    except flow.ConcurrentChangeError:
+        return already_handled(reservation)
+    except flow.FlowError as error:
+        flash_flow_error(error)
+    else:
+        flash("เปลี่ยนผู้อนุมัติเรียบร้อยแล้ว", "success")
+    return redirect(
+        url_for(
             "car_reservation.requests.detail",
             request_id=reservation.id,
             organization_id=g.organization.id,

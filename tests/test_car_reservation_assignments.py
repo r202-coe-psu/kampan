@@ -35,6 +35,8 @@ def world(app, create_org, create_user, assign_user_to_org, create_car):
     assign_user_to_org(s.dispatcher, org, roles=["dispatcher"])
     s.head = create_user("VehicleHead", "Three")
     assign_user_to_org(s.head, org, roles=["vehicle_unit_head"])
+    s.director = create_user("Director", "Four")
+    assign_user_to_org(s.director, org, roles=["physical_director"])
     s.drivers = []
     for name in ("Alpha", "Bravo", "Charlie"):
         driver = create_user(name, "Driver")
@@ -61,6 +63,7 @@ def world(app, create_org, create_user, assign_user_to_org, create_car):
             status="pending",
             route_snapshot=list(route),
             current_step=0,
+            assigned_approvers={"dispatcher": s.dispatcher},
             details=cr.DomesticDetails(
                 vehicle_kind="ตู้",
                 vehicle_count=vehicle_count,
