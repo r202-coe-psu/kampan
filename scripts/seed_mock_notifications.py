@@ -116,7 +116,7 @@ def seed(email):
     # 2) ยื่น + คุณอนุมัติขั้นหัวหน้า -> ขั้นผู้จัดรถคือคุณ จึงได้ "approved" จากผู้ขอ (แจ้งในนามผู้ขอ)
     r2 = new_request(org, division, requester, 22, "สนามบินหาดใหญ่")
     flow.submit(r2, requester)
-    flow.approve(r2, me, comment="")
+    flow.approve(r2, me, comment="", next_approver=me)
     notify(r2, "approved", requester)
 
     # 3) เดินครบเส้นทางจน active แล้วผู้ขอขอยกเลิก -> ผู้จัดรถ (คุณ) ได้ "cancel_requested"
@@ -124,9 +124,9 @@ def seed(email):
     flow.submit(r3, requester)
     while r3.status == "pending":
         if flow.current_step_key(r3) == "dispatcher":
-            flow.approve(r3, me, comment="", car=cars[0], driver=drivers[0])
+            flow.approve(r3, me, comment="", car=cars[0], driver=drivers[0], next_approver=me)
         else:
-            flow.approve(r3, me, comment="")
+            flow.approve(r3, me, comment="", next_approver=me)
     flow.cancel(r3, requester, reason="เลื่อนกำหนดการ")
     notify(r3, r3.status, requester)
 
