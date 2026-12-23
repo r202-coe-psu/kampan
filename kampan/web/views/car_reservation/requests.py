@@ -595,6 +595,7 @@ def create_urgent():
         request_type=request_type,
         request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
         urgent_by_dispatcher=True,
+        no_approver=None if directors else flow.no_approver_error(director_key),
         car_picker={"timeline": timeline, "picker_error": picker_error},
     )
 

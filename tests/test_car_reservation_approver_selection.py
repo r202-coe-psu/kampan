@@ -266,6 +266,18 @@ def test_the_urgent_form_asks_for_the_physical_director(world, second):
     assert not inbox_shows(world, a, reservation)
 
 
+def test_the_urgent_form_says_when_there_is_no_physical_director(world):
+    drop_role(world, world.holders["physical_director"])
+
+    doc = page(world, world.dispatcher, urgent_url(world))
+
+    [notice] = doc.xpath("//*[@data-role='no-approver']")
+    assert "ยังไม่มีผู้ดำรงตำแหน่งผู้อำนวยการกองกายภาพ" in notice.text_content()
+    assert not doc.xpath("//select[@name='next_approver']")
+    [button] = doc.xpath("//*[@data-role='form-actions']//button[@type='submit']")
+    assert button.get("disabled") is not None
+
+
 def test_a_clash_after_saving_takes_back_the_chosen_approver(world, monkeypatch):
     reservation = request_at_dispatcher(world)
     results = iter([None, reservation])
