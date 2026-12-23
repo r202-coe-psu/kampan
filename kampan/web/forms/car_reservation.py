@@ -868,6 +868,8 @@ class AbroadReservationForm(CommonReservationForm):
             for check in self.project_file.validators
             if not isinstance(check, FileRequired)
         ]
+        # flag ตั้งไว้ตอนสร้าง field ถ้าไม่ล้าง เบราว์เซอร์ยังบังคับให้เลือกไฟล์
+        self.project_file.flags.required = False
 
     def attach_files(self, reservation):
         upload = self.project_file.data

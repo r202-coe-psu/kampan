@@ -4269,6 +4269,17 @@ def test_location_must_be_picked_from_the_thai_location_list(
     assert models.CarReservation.objects(creator=world.requester).count() == 0
 
 
+def test_project_file_is_required_on_a_new_abroad_request_but_not_when_editing(world):
+    def file_input(url):
+        html = world.client_for(world.requester).get(url).get_data(as_text=True)
+        return re.search(r'<input[^>]*name="project_file"[^>]*>', html).group()
+
+    saved = world.submit_request("abroad")
+
+    assert "required" in file_input(f"{BASE}/new?organization_id={world.org.id}&type=abroad")
+    assert "required" not in file_input(edit_url(world, saved))
+
+
 def test_refused_form_names_the_wrong_fields_in_an_error_toast(world):
     data = world.request_data()
     data.update(province="", district="")
