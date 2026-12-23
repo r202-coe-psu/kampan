@@ -58,8 +58,16 @@
           </div>
           <script>initDatePickersIn(document.querySelector('[data-filter-dates]'));</script>
         </fieldset>
-        <div class="flex flex-wrap justify-end gap-2 sm:col-span-2 sm:pb-1">
-          {% if filters.active or state %}
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">เรียงตาม</legend>
+          <select name="sort" class="select w-full" aria-label="เรียงตาม">
+            {% for key, label in sorts %}
+            <option value="{{ key }}" {{ 'selected' if sort == key }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </fieldset>
+        <div class="flex flex-wrap justify-end gap-2 sm:pb-1">
+          {% if filters.active or state or sort != sorts[0][0] %}
           <a class="btn btn-ghost" href="{{ url_for('car_reservation.reimbursements.all_jobs', organization_id=organization.id) }}">
             <i class="ph ph-x"></i> ล้างตัวกรอง
           </a>
@@ -90,6 +98,7 @@
               {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
               {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
               <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+              <p class="text-sm text-base-content/60">ยื่นเมื่อ {{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</p>
             </td>
             <td class="text-center">{{ reservation.location }}</td>
             <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
@@ -120,6 +129,7 @@
           </div>
           <div class="text-sm text-base-content/70">
             <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            <p>ยื่นเมื่อ {{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</p>
             <p class="break-words">ปลายทาง: {{ reservation.location }}</p>
             <p>วันออกเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</p>
           </div>

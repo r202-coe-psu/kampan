@@ -616,10 +616,10 @@ def test_the_menu_badge_counts_what_is_waiting(world):
 # --- หน้างานทั้งหมด -----------------------------------------------------------
 
 
-def test_all_jobs_lists_approved_and_completed_requests_by_departure(world, create_org):
+def test_all_jobs_lists_approved_and_completed_requests_newest_first(world, create_org):
     def job(day, reason, **values):
         world.reservation(
-            request_reason=reason, departure_datetime=datetime.datetime(2026, 11, day, 8, 0), **values
+            request_reason=reason, created_date=datetime.datetime(2026, 11, day, 8, 0), **values
         )
 
     job(1, "ปิดแล้วเก่า")
@@ -633,6 +633,33 @@ def test_all_jobs_lists_approved_and_completed_requests_by_departure(world, crea
     assert listed(open_page(world, world.dispatcher, "all")) == expected
     # พารามิเตอร์สถานะของหน้า "คำขอของฉัน" ต้องไม่เปิดเผยใบนอกขอบเขต
     assert listed(open_page(world, world.dispatcher, "all", status="pending")) == expected
+
+
+@pytest.mark.parametrize(
+    "sort, selected, expected",
+    [
+        (None, "newest", ["ค", "ข", "ก"]),
+        ("newest", "newest", ["ค", "ข", "ก"]),
+        ("departure_desc", "departure_desc", ["ก", "ค", "ข"]),
+        ("departure_asc", "departure_asc", ["ข", "ค", "ก"]),
+        ("-creator", "newest", ["ค", "ข", "ก"]),
+    ],
+)
+def test_all_jobs_can_be_sorted(world, sort, selected, expected):
+    # (วันที่ยื่น, วันออกเดินทาง) เรียงคนละลำดับกัน
+    for reason, created, departure in (("ก", 1, 20), ("ข", 2, 10), ("ค", 3, 15)):
+        world.reservation(
+            request_reason=reason,
+            created_date=datetime.datetime(2026, 11, created, 9, 0),
+            departure_datetime=datetime.datetime(2026, 11, departure, 8, 0),
+        )
+
+    doc = open_page(world, world.dispatcher, "all", **({"sort": sort} if sort else {}))
+
+    assert listed(doc) == expected
+    assert doc.xpath("//select[@name='sort']/option[@selected]/@value") == [selected]
+    # เห็นวันที่ยื่นในรายการ จะได้รู้ว่าเรียงจากอะไร
+    assert "ยื่นเมื่อ 03/11/2026" in doc.text_content()
 
 
 def test_only_the_dispatcher_and_admins_open_all_jobs(world, create_user):
@@ -708,12 +735,13 @@ def test_sending_and_cancelling_from_the_list_return_to_the_same_filtered_page(w
     app_ = world.reservation(request_reason="งานหนึ่ง")
     client = world.client(world.dispatcher)
 
-    doc = open_page(world, world.dispatcher, "all", q="งานหนึ่ง", request_type="domestic")
+    doc = open_page(world, world.dispatcher, "all", q="งานหนึ่ง", request_type="domestic", sort="departure_asc")
     location = submit_modal(client, doc, f"send-{app_.id}").headers["Location"]
     back_page = client.get(location)
     assert back_page.request.path == f"{BASE}/all"
     assert back_page.request.args["q"] == "งานหนึ่ง"
     assert back_page.request.args["request_type"] == "domestic"
+    assert back_page.request.args["sort"] == "departure_asc"
     assert history(app_) == ["reimbursement_sent"]
 
     doc = lxml_html.fromstring(back_page.get_data(as_text=True))

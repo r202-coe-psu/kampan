@@ -30,7 +30,7 @@ def viewer():
 # หน้าที่ปุ่มพากลับไปได้: {endpoint: query string ที่คงไว้} (whitelist ไม่รับ URL อิสระ)
 RETURN_PAGES = {
     "car_reservation.reimbursements.all_jobs": (
-        "q", "request_type", "reimbursement", "date_from", "date_to", "page",
+        "q", "request_type", "reimbursement", "date_from", "date_to", "sort", "page",
     ),
     "car_reservation.reimbursements.index": ("tab", "page"),
 }
@@ -73,8 +73,10 @@ def all_jobs():
     filters.status = ""  # หน้านี้กรองด้วยสถานะเบิก ไม่ใช่สถานะคำขอ
     state = request.args.get("reimbursement", "")
     state = state if state in reimbursement.STATE_QUERIES else ""
+    sort = request.args.get("sort", "")
+    sort = sort if sort in reimbursement.SORT_FIELDS else reimbursement.DEFAULT_SORT
     pagination = paginate(
-        reimbursement.all_jobs(g.organization, state).filter(**filters.query)
+        reimbursement.all_jobs(g.organization, state, sort).filter(**filters.query)
     )
     return render_template(
         "/car_reservation/reimbursements/all_jobs.html",
@@ -84,6 +86,8 @@ def all_jobs():
         filters=filters,
         state=state,
         states=reimbursement.STATES,
+        sort=sort,
+        sorts=reimbursement.SORTS,
         request_types=models.car_reservations.RESERVATION_TYPES,
         post_form=forms.post_action.PostActionForm(),
         next_url=request.full_path,

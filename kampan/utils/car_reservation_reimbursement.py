@@ -69,11 +69,25 @@ STATE_QUERIES = {
 }
 
 
-def all_jobs(organization, state=""):
-    """งานที่อนุมัติแล้วและที่เสร็จสิ้นของ org เดินทางล่าสุดขึ้นก่อน กรองตาม STATES ได้"""
+# การเรียงของหน้างานทั้งหมด ตัวแรกเป็นค่าเริ่มต้น (-id กันลำดับสลับข้ามหน้าเมื่อเวลาเท่ากัน)
+SORTS = [
+    ("newest", "คำขอล่าสุด"),
+    ("departure_desc", "วันออกเดินทางล่าสุด"),
+    ("departure_asc", "วันออกเดินทางเก่าสุด"),
+]
+DEFAULT_SORT = SORTS[0][0]
+SORT_FIELDS = {
+    "newest": ("-created_date", "-id"),
+    "departure_desc": ("-departure_datetime", "-id"),
+    "departure_asc": ("departure_datetime", "id"),
+}
+
+
+def all_jobs(organization, state="", sort=DEFAULT_SORT):
+    """งานที่อนุมัติแล้วและที่เสร็จสิ้นของ org กรองตาม STATES และเรียงตาม SORTS ได้"""
     jobs = models.CarReservation.objects(
         organization=organization, status__in=["active", "completed"]
-    ).order_by("-departure_datetime", "-id")
+    ).order_by(*SORT_FIELDS[sort])
     return jobs.filter(**STATE_QUERIES[state]) if state else jobs
 
 
