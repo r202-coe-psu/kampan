@@ -52,11 +52,13 @@ def test_form_field_is_capped_to_its_paper_field(app, request_type, field_name, 
 
 
 def test_form_rejects_text_longer_than_the_paper_field(app):
-    limit = layouts.max_chars("phone", ("domestic",))
-    with app.test_request_context(method="POST", data={"phone": "0" * (limit + 1)}):
+    limit = layouts.max_chars("unit", ("domestic",))
+    with app.test_request_context(
+        method="POST", data={"requester_unit": "ก" * (limit + 1)}
+    ):
         form = forms.DomesticReservationForm(meta={"csrf": False})
         form.validate()
-    assert form.phone.errors == [f"ยาวเกินช่องในแบบฟอร์มใบขอใช้รถ (ไม่เกิน {limit} ตัวอักษร)"]
+    assert form.requester_unit.errors == [f"ยาวเกินช่องในแบบฟอร์มใบขอใช้รถ (ไม่เกิน {limit} ตัวอักษร)"]
 
 
 def test_airport_passenger_rows_are_capped(app):

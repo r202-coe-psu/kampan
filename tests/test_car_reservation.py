@@ -322,8 +322,8 @@ def test_airport_request_is_saved_with_its_form_fields_and_shown_on_detail(world
     assert saved.details.arrival_time == ""
     assert saved.details.requester_position == "ผู้ช่วยอธิการบดี"
     assert [(p.name, p.phone) for p in saved.details.passengers] == [
-        ("นภา รักดี", "081-000-1111"),
-        ("ปราณี มีสุข", "082-000-2222"),
+        ("นภา รักดี", "0810001111"),
+        ("ปราณี มีสุข", "0820002222"),
     ]
     assert saved.passenger_number == 2
     assert saved.details.in_office_of_president is True
@@ -331,7 +331,7 @@ def test_airport_request_is_saved_with_its_form_fields_and_shown_on_detail(world
     html = world.client_for(world.requester).get(detail_url(world, saved)).get_data(
         as_text=True
     )
-    for shown in ("FD 3201", "14:35", "นภา รักดี", "081-000-1111", "ปราณี มีสุข", "ผู้ช่วยอธิการบดี"):
+    for shown in ("FD 3201", "14:35", "นภา รักดี", "0810001111", "ปราณี มีสุข", "ผู้ช่วยอธิการบดี"):
         assert shown in html
 
 
@@ -506,7 +506,7 @@ def test_abroad_request_is_saved_with_its_form_fields_and_shown_on_detail(world)
     assert (saved.details.city_state, saved.details.country) == ("รัฐเประ", "มาเลเซีย")
     assert saved.request_reason == "ศึกษาดูงานเครือข่ายมหาวิทยาลัย"
     assert saved.details.coordinator_name == "นางสาวประสาน ดีมาก"
-    assert saved.details.coordinator_phone == "082-333-4444"
+    assert saved.details.coordinator_phone == "0823334444"
     assert saved.details.requester_position == "รองคณบดี"
     assert saved.project_file.filename == "project.pdf"
     html = world.client_for(world.requester).get(detail_url(world, saved)).get_data(
@@ -2873,8 +2873,8 @@ def test_edit_log_shows_airport_passengers_dates_and_choices_as_readable_text(wo
             new_flight_date.strftime("%d/%m/%Y"),
         ),
         "รายชื่อผู้โดยสาร": (
-            "สมชาย ใจดี (089-111-2222)",
-            "สมชาย ใจดี (089-111-2222), สมหญิง รักดี (089-333-4444)",
+            "สมชาย ใจดี (0891112222)",
+            "สมชาย ใจดี (0891112222), สมหญิง รักดี (0893334444)",
         ),
         "หน่วยงานในสำนักงานอธิการบดี": ("ไม่ใช่", "ใช่"),
         "ยินดีรับผิดชอบ": ("-", "ค่าน้ำมันเชื้อเพลิง, เบี้ยเลี้ยง"),
@@ -2943,7 +2943,7 @@ def test_edit_form_of_every_request_type_opens_with_the_saved_values(
 
     html = page.get_data(as_text=True)
     assert page.status_code == 200
-    assert 'value="081-234-5678"' in html
+    assert 'value="0812345678"' in html
     assert 'value="08:00"' in html
     assert "บันทึกการแก้ไข" in html
 

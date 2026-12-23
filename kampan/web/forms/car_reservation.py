@@ -1,5 +1,6 @@
 import datetime
 import io
+import re
 
 from PIL import Image, UnidentifiedImageError
 from flask_wtf.file import FileAllowed, FileField, FileRequired
@@ -43,6 +44,27 @@ def cap_length_to_paper(field, var, request_types):
     field.flags.maxlength = limit
 
 
+PHONE_FORMAT_MESSAGE = "กรอกเบอร์ภายใน 4 หลัก เบอร์บ้าน 9 หลัก หรือมือถือ 10 หลัก"
+PHONE_PATTERN = re.compile(r"[0-9]{4}|[0-9]{9}|[0-9]{10}")
+# data-phone-message: ให้สคริปต์ของหน้าฟอร์ม (_field_checks.html) ตรวจด้วยกฎเดียวกันก่อนส่ง
+PHONE_RENDER_KW = {
+    "placeholder": "เช่น 0812345678",
+    "inputmode": "tel",
+    "data-phone-message": PHONE_FORMAT_MESSAGE,
+}
+
+
+def strip_phone(value):
+    """ตัดขีดและช่องว่างออกจากเบอร์ (รันก่อนตรวจรูปแบบ)"""
+    return re.sub(r"[-\s]", "", value) if value else value
+
+
+def validate_phone(form, field):
+    # หยุดที่นี่เมื่อรูปแบบผิด จะได้ไม่ขึ้นข้อความเรื่องความยาวซ้ำอีกบรรทัด
+    if not PHONE_PATTERN.fullmatch(field.data or ""):
+        raise validators.StopValidation(PHONE_FORMAT_MESSAGE)
+
+
 class CommonReservationForm(ThaiFlaskForm):
     """ฟิลด์ที่ใช้ร่วมกันทุกประเภทใบขอ: ผู้ขอ วันเวลาไป-กลับ และที่ให้รถไปจอดรับ
 
@@ -58,8 +80,9 @@ class CommonReservationForm(ThaiFlaskForm):
     )
     phone = fields.StringField(
         "เบอร์โทรศัพท์ผู้ขอใช้รถ",
-        render_kw={"placeholder": "เช่น 0812345678"},
-        validators=[validators.DataRequired(), validators.Length(max=32)],
+        filters=[strip_phone],
+        render_kw=PHONE_RENDER_KW,
+        validators=[validators.DataRequired(), validate_phone, validators.Length(max=32)],
     )
     contact_name = fields.StringField(
         "ชื่อผู้ติดต่อรับแจ้งสถานะ",
@@ -474,8 +497,9 @@ class PassengerRowForm(ThaiForm):
     )
     phone = fields.StringField(
         "เบอร์โทร",
-        render_kw={"placeholder": "เช่น 0812345678"},
-        validators=[validators.Length(max=32)],
+        filters=[strip_phone],
+        render_kw=PHONE_RENDER_KW,
+        validators=[validators.Optional(), validate_phone, validators.Length(max=32)],
     )
 
 
@@ -762,8 +786,9 @@ class AbroadReservationForm(CommonReservationForm):
     )
     coordinator_phone = fields.StringField(
         "เบอร์โทรผู้ประสานงาน",
-        render_kw={"placeholder": "เช่น 0812345678"},
-        validators=[validators.DataRequired(), validators.Length(max=32)],
+        filters=[strip_phone],
+        render_kw=PHONE_RENDER_KW,
+        validators=[validators.DataRequired(), validate_phone, validators.Length(max=32)],
     )
     requester_position = fields.StringField(
         "ตำแหน่งผู้ขอใช้รถ",

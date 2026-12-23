@@ -1,0 +1,35 @@
+{# ตรวจเบอร์โทรทันทีที่กรอก แสดง error ใต้ช่องที่ผิด include ต่อจากฟอร์มขอใช้รถ
+   กฎและข้อความมาจากฟอร์มฝั่ง server ซึ่งตรวจซ้ำทั้งหมดอีกครั้งตอนส่ง #}
+<script>
+  (function () {
+    var form = document.getElementById({{ form.phone.id | tojson }}).form;
+
+    // message ว่าง = ช่องนี้ผ่าน: ล้างทั้ง error ที่สคริปต์ใส่และที่ server ส่งมา
+    function setError(input, box, message) {
+      var fieldset = input.closest("fieldset");
+      fieldset.querySelectorAll(".fieldset-label.text-error").forEach(function (old) { old.remove(); });
+      box.classList.toggle("input-error", Boolean(message));
+      input.setCustomValidity(message);
+      // validator-hint เป็นข้อความทั่วไปของช่อง ซ่อนไว้ระหว่างที่มีข้อความเฉพาะ
+      var hint = fieldset.querySelector(".validator-hint");
+      if (hint) { hint.style.display = message ? "none" : ""; }
+      if (!message) { return; }
+      var error = document.createElement("p");
+      error.className = "fieldset-label text-error text-sm mt-1";
+      error.setAttribute("role", "alert");
+      error.textContent = message;
+      fieldset.appendChild(error);
+    }
+
+    function checkPhone(input) {
+      input.value = input.value.replace(/[-\s]/g, "");
+      var valid = !input.value || /^([0-9]{4}|[0-9]{9}|[0-9]{10})$/.test(input.value);
+      setError(input, input.closest("label"), valid ? "" : input.dataset.phoneMessage);
+    }
+
+    form.addEventListener("change", function (event) {
+      var target = event.target;
+      if (target.dataset.phoneMessage) { checkPhone(target); }
+    });
+  })();
+</script>
