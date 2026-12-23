@@ -154,18 +154,34 @@ def test_org_admin_and_system_admin_can_send(world, create_user):
         assert history(app_) == ["reimbursement_sent"]
 
 
-def test_a_request_of_another_organization_is_not_found(world, create_org):
-    app_ = world.reservation(org=create_org("Other Org"))
+# ทุกปุ่ม: สถานะที่ปุ่มนั้นกดได้พอดี การปฏิเสธจึงมาจาก org หรือ CSRF ไม่ใช่สถานะ
+READY_FOR = {
+    "send": {},
+    "cancel": {"reimbursement_sent_at": datetime.datetime(2026, 12, 1, 9, 0)},
+    "complete": {"reimbursement_sent_at": datetime.datetime(2026, 12, 1, 9, 0)},
+    "reopen": {
+        "reimbursement_sent_at": datetime.datetime(2026, 12, 1, 9, 0),
+        "reimbursed_at": datetime.datetime(2026, 12, 2, 9, 0),
+    },
+}
 
-    assert world.post(world.dispatcher, app_, "send").status_code == 404
+
+@pytest.mark.parametrize("action", READY_FOR)
+def test_a_request_of_another_organization_is_not_found(world, create_org, create_user, action):
+    app_ = world.reservation(org=create_org("Other Org"), **READY_FOR[action])
+
+    # admin ของระบบมีสิทธิ์ทุก org: กันได้ด้วยการหาใบใน org ที่ดูอยู่เท่านั้น
+    for user in (world.admin, create_user("Root", "Person", roles=["admin"])):
+        assert world.post(user, app_, action, reason="x").status_code == 404
     assert history(app_) == []
 
 
-def test_sending_needs_a_csrf_token(world, app, monkeypatch):
+@pytest.mark.parametrize("action", READY_FOR)
+def test_every_action_needs_a_csrf_token(world, app, monkeypatch, action):
     monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
-    app_ = world.reservation()
+    app_ = world.reservation(**READY_FOR[action])
 
-    assert world.post(world.dispatcher, app_, "send").status_code == 400
+    assert world.post(world.admin, app_, action, reason="x").status_code == 400
     assert history(app_) == []
 
 
