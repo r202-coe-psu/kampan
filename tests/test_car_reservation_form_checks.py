@@ -1,10 +1,13 @@
-"""ตรวจเบอร์โทร (4/9/10 หลัก) ในฟอร์มขอใช้รถ: error ต้องขึ้นที่ช่องที่ผิด"""
+"""ตรวจเบอร์โทร (4/9/10 หลัก) และวันเวลากลับในฟอร์มขอใช้รถ: error ต้องขึ้นที่ช่องที่ผิด"""
+
+import datetime
 
 import pytest
 
 from kampan.web.forms import car_reservation as forms
 
 PHONE_ERROR = "กรอกเบอร์ภายใน 4 หลัก เบอร์บ้าน 9 หลัก หรือมือถือ 10 หลัก"
+DAY = datetime.date(2027, 1, 20)
 
 
 def validated(app, form_class, **data):
@@ -56,3 +59,44 @@ def test_passenger_phone_error_is_on_its_row_and_blank_rows_are_fine(app):
     )
     assert form.passengers[0].form.phone.errors == [PHONE_ERROR]
     assert not form.passengers[1].form.phone.errors
+
+
+def trip(app, form_class, back_day, back_time):
+    return validated(
+        app,
+        form_class,
+        departure_date=DAY.isoformat(),
+        departure_time="13:00",
+        return_date=back_day.isoformat(),
+        return_time=back_time,
+    )
+
+
+def test_return_time_before_departure_is_reported_on_the_time_field(app):
+    form = trip(app, forms.DomesticReservationForm, DAY, "09:00")
+    assert form.return_time.errors == ["เวลากลับต้องไม่ก่อนเวลาออกเดินทาง"]
+    assert not form.return_date.errors
+
+
+def test_return_date_before_departure_is_reported_on_the_date_field(app):
+    form = trip(app, forms.DomesticReservationForm, DAY - datetime.timedelta(days=1), "15:00")
+    assert form.return_date.errors == ["วันกลับต้องไม่ก่อนวันออกเดินทาง"]
+    assert not form.return_time.errors
+
+
+@pytest.mark.parametrize("days, time", [(0, "13:00"), (0, "15:00"), (1, "09:00")])
+def test_return_at_or_after_departure_is_accepted(app, days, time):
+    form = trip(app, forms.DomesticReservationForm, DAY + datetime.timedelta(days=days), time)
+    assert not form.return_date.errors and not form.return_time.errors
+
+
+@pytest.mark.parametrize("time", ["09:00", "13:00"])
+def test_insert_job_must_end_after_it_starts_on_the_time_field(app, time):
+    form = trip(app, forms.InsertJobForm, DAY, time)
+    assert form.return_time.errors == ["เวลาสิ้นสุดต้องหลังเวลาเริ่ม"]
+
+
+def test_missing_times_do_not_crash_the_check(app):
+    form = validated(app, forms.DomesticReservationForm, return_date=DAY.isoformat())
+    assert not form.return_date.errors
+    assert form.return_time.errors == ["กรุณากรอกข้อมูล"]

@@ -1,8 +1,16 @@
-{# ตรวจเบอร์โทรทันทีที่กรอก แสดง error ใต้ช่องที่ผิด include ต่อจากฟอร์มขอใช้รถ
+{# ตรวจเบอร์โทรและวันเวลากลับทันทีที่กรอก แสดง error ใต้ช่องที่ผิด include ต่อจากฟอร์มที่ใช้ TripTimesMixin
    กฎและข้อความมาจากฟอร์มฝั่ง server ซึ่งตรวจซ้ำทั้งหมดอีกครั้งตอนส่ง #}
 <script>
   (function () {
-    var form = document.getElementById({{ form.phone.id | tojson }}).form;
+    var returnDate = document.getElementById({{ form.return_date.id | tojson }});
+    var returnTime = document.getElementById({{ form.return_time.id | tojson }});
+    var departureDate = document.getElementById({{ form.departure_date.id | tojson }});
+    var departureTime = document.getElementById({{ form.departure_time.id | tojson }});
+    var returnDateButton = document.getElementById("cally-" + returnDate.id);
+    var form = returnDate.form;
+    var DATE_MESSAGE = {{ form.RETURN_DATE_MESSAGE | tojson }};
+    var TIME_MESSAGE = {{ form.RETURN_TIME_MESSAGE | tojson }};
+    var MAY_EQUAL = {{ form.RETURN_MAY_EQUAL_DEPARTURE | tojson }};
 
     // message ว่าง = ช่องนี้ผ่าน: ล้างทั้ง error ที่สคริปต์ใส่และที่ server ส่งมา
     function setError(input, box, message) {
@@ -27,9 +35,39 @@
       setError(input, input.closest("label"), valid ? "" : input.dataset.phoneMessage);
     }
 
+    // time_picker.js จัดเวลาที่พิมพ์เป็น HH:MM ตอนออกจากช่องแล้วยิง change ซ้ำ ระหว่างนั้นถือว่ายังไม่มีค่า
+    function timeOf(input) {
+      var match = /^\d{2}:\d{2}/.exec(input.value);
+      return match ? match[0] : "";
+    }
+
+    // ค่าของช่องเป็น ISO (YYYY-MM-DD, HH:MM) จึงเทียบเป็นข้อความได้
+    function checkReturn() {
+      var dates = departureDate.value && returnDate.value;
+      var dateWrong = dates && returnDate.value < departureDate.value;
+      var out = timeOf(departureTime);
+      var back = timeOf(returnTime);
+      var timeWrong = dates && returnDate.value === departureDate.value && out && back &&
+        (back < out || (back === out && !MAY_EQUAL));
+      setError(returnDate, returnDateButton, dateWrong ? DATE_MESSAGE : "");
+      setError(returnTime, returnTime.closest("label"), timeWrong ? TIME_MESSAGE : "");
+      return !dateWrong;
+    }
+
     form.addEventListener("change", function (event) {
       var target = event.target;
-      if (target.dataset.phoneMessage) { checkPhone(target); }
+      if (target.dataset.phoneMessage) { checkPhone(target); return; }
+      var tripFields = [departureDate, departureTime, returnDate, returnTime];
+      var inTripField = tripFields.some(function (input) { return input.closest("fieldset").contains(target); });
+      if (inTripField) { checkReturn(); }
     });
+    // ช่องวันที่จริงเป็น hidden เบราว์เซอร์ไม่กันการส่งให้ จึงกันเอง (capture: ก่อนหน้าต่างเตือนขอกระชั้นชิด)
+    form.addEventListener("submit", function (event) {
+      if (checkReturn()) { return; }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      returnDateButton.scrollIntoView({ block: "center" });
+      returnDateButton.focus();
+    }, true);
   })();
 </script>

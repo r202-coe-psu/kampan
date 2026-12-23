@@ -65,7 +65,34 @@ def validate_phone(form, field):
         raise validators.StopValidation(PHONE_FORMAT_MESSAGE)
 
 
-class CommonReservationForm(ThaiFlaskForm):
+class TripTimesMixin:
+    """ตรวจว่าวันเวลากลับไม่ก่อนวันเวลาออก โดยขึ้น error ใต้ช่องที่ผิด (วันกลับ หรือ เวลากลับ)"""
+
+    RETURN_DATE_MESSAGE = "วันกลับต้องไม่ก่อนวันออกเดินทาง"
+    RETURN_TIME_MESSAGE = "เวลากลับต้องไม่ก่อนเวลาออกเดินทาง"
+    RETURN_MAY_EQUAL_DEPARTURE = True
+
+    def validate_return_date(self, field):
+        departure = self.departure_date.data
+        if departure and field.data and field.data < departure:
+            raise validators.ValidationError(self.RETURN_DATE_MESSAGE)
+
+    def validate_return_time(self, field):
+        departure = self.departure_time.data
+        if (
+            not self.departure_date.data
+            or self.departure_date.data != self.return_date.data
+            or departure is None
+            or field.data is None
+        ):
+            return
+        if field.data < departure or (
+            field.data == departure and not self.RETURN_MAY_EQUAL_DEPARTURE
+        ):
+            raise validators.ValidationError(self.RETURN_TIME_MESSAGE)
+
+
+class CommonReservationForm(TripTimesMixin, ThaiFlaskForm):
     """ฟิลด์ที่ใช้ร่วมกันทุกประเภทใบขอ: ผู้ขอ วันเวลาไป-กลับ และที่ให้รถไปจอดรับ
 
     ฟิลด์ข้อความที่พิมพ์ลงแบบฟอร์มของ request_type ถูกจำกัดความยาวให้พอดีช่องในแบบฟอร์ม
@@ -435,11 +462,19 @@ class UrgentDomesticReservationForm(DomesticReservationForm):
             )
 
 
-class InsertJobForm(ThaiFlaskForm):
+class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
     """ผู้จัดรถเพิ่มงานแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น: งานสั้น ไม่ผ่านการอนุมัติ
 
     choices ของรถ/พขร. ตั้งจาก org ตอนสร้างหน้า ส่วนสิทธิ์และเวลาชนกันตรวจที่ engine
     """
+
+    RETURN_DATE_MESSAGE = "วันสิ้นสุดงานต้องไม่ก่อนวันเริ่มงาน"
+    RETURN_MAY_EQUAL_DEPARTURE = False
+
+    @property
+    def RETURN_TIME_MESSAGE(self):
+        # อ่านตอนใช้งาน: utils กับ forms import วนกัน ตอนสร้าง class นี้ flow อาจยังโหลดไม่เสร็จ
+        return utils.car_reservation_flow.INSERT_END_NOT_AFTER_START
 
     driver = fields.SelectField("พนักงานขับรถ", choices=[], validate_choice=False)
     car = fields.SelectField("รถ", choices=[], validate_choice=False)
