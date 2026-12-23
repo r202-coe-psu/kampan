@@ -110,3 +110,86 @@ def test_dispatcher_sends_a_completed_request_for_reimbursement(world):
     assert app_.reimbursement_sent_by == world.dispatcher
     assert app_.audit_logs[0].actor == world.dispatcher
     assert app_.audit_logs[0].get_action_display() == "ส่งเบิก"
+
+
+@pytest.mark.parametrize("status", ["pending", "active", "denied", "cancelled"])
+def test_a_request_that_is_not_completed_cannot_be_sent(world, status):
+    app_ = world.reservation(status=status)
+
+    response = world.post(world.dispatcher, app_, "send", follow=True)
+
+    assert "ต้องปิดงานก่อน" in response.get_data(as_text=True)
+    assert history(app_) == []
+    assert app_.reimbursement_sent_at is None
+
+
+@pytest.mark.parametrize("request_type", ["domestic", "airport", "welfare", "abroad"])
+@pytest.mark.parametrize("is_insert", [False, True])
+def test_every_request_type_and_inserted_job_can_be_sent(world, request_type, is_insert):
+    app_ = world.reservation(request_type=request_type, is_insert=is_insert)
+
+    world.post(world.dispatcher, app_, "send")
+
+    assert history(app_) == ["reimbursement_sent"]
+
+
+@pytest.mark.parametrize(
+    "role",
+    ["staff", "driver", "finance", "head", "vehicle_unit_head", "strategy_head", "physical_director", "president"],
+)
+def test_other_roles_cannot_send(world, role):
+    app_ = world.reservation()
+
+    response = world.post(world.member("Someone", role), app_, "send")
+
+    assert refused(response)
+    assert history(app_) == []
+
+
+def test_org_admin_and_system_admin_can_send(world, create_user):
+    for admin in (world.admin, create_user("Root", "Person", roles=["admin"])):
+        app_ = world.reservation()
+        world.post(admin, app_, "send")
+        assert history(app_) == ["reimbursement_sent"]
+
+
+def test_a_request_of_another_organization_is_not_found(world, create_org):
+    app_ = world.reservation(org=create_org("Other Org"))
+
+    assert world.post(world.dispatcher, app_, "send").status_code == 404
+    assert history(app_) == []
+
+
+def test_sending_needs_a_csrf_token(world, app, monkeypatch):
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
+    app_ = world.reservation()
+
+    assert world.post(world.dispatcher, app_, "send").status_code == 400
+    assert history(app_) == []
+
+
+def test_the_second_person_to_send_is_told_it_was_already_handled(world):
+    app_ = world.reservation()
+    stale = models.CarReservation.objects.get(id=app_.id)
+
+    world.post(world.dispatcher, app_, "send")
+    response = world.post(world.admin, app_, "send", follow=True)
+
+    assert flow.ALREADY_HANDLED in response.get_data(as_text=True)
+    with pytest.raises(flow.ConcurrentChangeError):
+        reimbursement.send(stale, world.admin)
+    assert history(app_) == ["reimbursement_sent"]
+    assert app_.reimbursement_sent_by == world.dispatcher
+
+
+def test_sending_keeps_what_someone_else_saved_meanwhile(world):
+    app_ = world.reservation()
+    app_.assignments[0].completed_at = datetime.datetime.now()
+    app_.save()
+    stale = models.CarReservation.objects.get(id=app_.id)
+    flow.confirm_close(app_, world.requester, app_.assignments[0], correct=True)
+
+    reimbursement.send(stale, world.dispatcher)
+
+    assert history(app_) == ["close_confirmed", "reimbursement_sent"]
+    assert app_.assignments[0].close_confirmation == "confirmed"
