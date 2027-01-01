@@ -15,7 +15,7 @@
 {% set MODAL_TONES = {
   "primary": {"badge": "bg-primary/10 text-primary", "button": "btn-primary", "icon": "ph-question"},
   "info": {"badge": "bg-info/10 text-info", "button": "btn-info", "icon": "ph-info"},
-  "success": {"badge": "bg-success/10 text-success", "button": "btn-success", "icon": "ph-check-circle"},
+  "success": {"badge": "bg-success/10 text-success", "button": "btn-success tone-deep-success border-0 shadow-none", "confirm_icon": "ph-check", "icon": "ph-check-circle"},
   "warning": {"badge": "bg-warning/10 text-warning", "button": "btn-warning", "icon": "ph-warning"},
   "error": {"badge": "bg-error/10 text-error", "button": "btn-error", "icon": "ph-trash"},
 } %}
@@ -50,7 +50,7 @@ document.getElementById('{{ id }}').showModal()
     </div>
     <div class="modal-action">
       <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">{{ cancel_label }}</button>
-      <button type="submit" class="btn {{ style.button }}" data-modal-confirm>{{ confirm_label }}</button>
+      <button type="submit" class="btn {{ style.button }}" data-modal-confirm>{% if style.confirm_icon %}<i class="ph {{ style.confirm_icon }}" aria-hidden="true"></i> {% endif %}{{ confirm_label }}</button>
     </div>
   </form>
   <form method="dialog" class="modal-backdrop"><button>{{ cancel_label }}</button></form>

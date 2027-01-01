@@ -1,4 +1,4 @@
-"""ส่งเบิก: งานทั้งหมดของผู้จัดรถ งานรอเบิกของการเงิน และปุ่มเปลี่ยนสถานะเบิก
+"""ส่งเบิก: คำขอทั้งหมดของผู้จัดรถ คำขอรอเบิกของการเงิน และปุ่มเปลี่ยนสถานะเบิก
 
 อยู่ใต้ /requests เหมือนหน้าคำขอ (path คงที่ของ blueprint นี้ชนะ /requests/<request_id> เสมอ)
 """
@@ -32,7 +32,6 @@ RETURN_PAGES = {
     "car_reservation.reimbursements.all_jobs": (
         "q", "request_type", "reimbursement", "date_from", "date_to", "sort", "page",
     ),
-    "car_reservation.reimbursements.index": ("tab", "page"),
 }
 
 
@@ -55,6 +54,14 @@ def back(reservation):
     )
 
 
+def back_to_claim(reservation):
+    """กลับหน้าเบิก (ใบที่ยังไม่ส่งเบิกไม่มีหน้าเบิก กลับหน้ารายละเอียด)"""
+    reservation.reload()  # ผู้จัดรถอาจเพิ่งยกเลิกการส่ง
+    if not utils.car_reservation_finance.is_open(reservation):
+        return back(reservation)
+    return redirect(request_views.claim_url(reservation))
+
+
 def paginate(reservations):
     """หน้าของรายการ เลขหน้าเกิน (เช่นใบสุดท้ายของหน้าเพิ่งถูกกดออกจากรายการ) ได้หน้าสุดท้ายแทน 404"""
     last_page = max(1, -(-reservations.count() // request_views.REQUESTS_PER_PAGE))
@@ -65,7 +72,7 @@ def paginate(reservations):
 @module.route("/all")
 @acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
 def all_jobs():
-    """งานทั้งหมดของ org ที่อนุมัติแล้วหรือเสร็จสิ้น ผู้จัดรถเลือกใบที่ต้องเบิกจากหน้านี้"""
+    """คำขอทั้งหมดของ org ที่อนุมัติแล้วหรือเสร็จสิ้น ผู้จัดรถเลือกใบที่ต้องเบิกจากหน้านี้"""
     _, access = viewer()
     if not access.can_manage:
         abort(403)
@@ -98,7 +105,7 @@ def all_jobs():
 @module.route("/reimbursements")
 @acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
 def index():
-    """งานรอเบิกของการเงิน: แท็บรอเบิก (ค่าเริ่มต้น) และเบิกแล้ว"""
+    """คำขอรอเบิกของการเงิน: แท็บรอเบิก (ค่าเริ่มต้น) และเบิกแล้ว"""
     _, access = viewer()
     if not access.can_view_queue:
         abort(403)
@@ -110,9 +117,9 @@ def index():
         reservations=pagination.items,
         pagination=pagination,
         done=done,
-        documents_for=utils.car_reservation_finance.documents_for_reservation,
-        post_form=forms.post_action.PostActionForm(),
-        next_url=request.full_path,
+        filled_ids=utils.car_reservation_finance.ids_with_saved_document(
+            g.organization, pagination.items
+        ),
     )
 
 
@@ -173,10 +180,11 @@ def complete(request_id):
     reservation = request_views.get_request_or_404(request_id)
     if not forms.post_action.PostActionForm().validate_on_submit():
         abort(400)
-    if change(lambda: reimbursement.complete(reservation, user)):
-        email.notify_in_app(reservation, "reimbursement_completed")
+    version = request.form.get("version", "")
+    if change(lambda: reimbursement.complete(reservation, user, version)):
+        email.notify(reservation, "reimbursement_completed")
         flash("บันทึกว่าเบิกแล้ว", "success")
-    return back(reservation)
+    return back_to_claim(reservation)
 
 
 @module.route("/<request_id>/reimbursement/reopen", methods=["POST"])
@@ -190,4 +198,4 @@ def reopen(request_id):
         abort(400)
     if change(lambda: reimbursement.reopen(reservation, user)):
         flash("แก้กลับเป็นรอเบิกแล้ว", "success")
-    return back(reservation)
+    return back_to_claim(reservation)

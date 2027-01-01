@@ -1428,7 +1428,7 @@ def test_the_dispatch_button_is_only_for_the_dispatcher_and_links_to_the_inbox(w
     (link,) = button(world.managers["dispatcher"])
     assert link.text_content().strip() == "จ่ายงาน"
     assert {"btn", "btn-success", "btn-sm"} <= set(link.get("class").split())
-    assert link.get("title") == "ไปที่รายการรออนุมัติเพื่อเลือกคนขับ"
+    assert link.get("title") == "ไปที่คำขอรออนุมัติเพื่อเลือกคนขับ"
     assert urlparse(link.get("href")).path == "/car_reservation/requests/inbox"
     assert parse_qs(urlparse(link.get("href")).query) == {"organization_id": [str(world.org.id)]}
     for viewer in (world.org_admin, world.managers["vehicle_unit_head"], world.managers["strategy_head"]):

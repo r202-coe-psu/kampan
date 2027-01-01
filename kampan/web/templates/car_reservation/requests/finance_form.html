@@ -1,20 +1,71 @@
 {% extends "/car_reservation/base/default-page.html" %}
 
-{% block title %}{{ doc_label }}{% endblock %}
+{% from '/car_reservation/components/reimbursement.html' import ClaimActions %}
+{% from '/car_reservation/components/audit_log.html' import AuditLog %}
+
+{% macro OtherItem(item, number, locked) %}
+<div role="group" aria-label="รายการที่ {{ number }}" class="flex items-start gap-2 sm:gap-4" data-role="other-item">
+  <span class="mt-10 w-5 shrink-0 text-sm text-base-content/60" aria-hidden="true" data-role="other-number">{{ number }}.</span>
+  <div class="grid min-w-0 flex-1 grid-cols-2 gap-x-2 sm:gap-x-4 lg:grid-cols-[2fr_1fr_1fr]">
+    <div class="col-span-2 min-w-0 lg:col-span-1">{{ renderer.render_field(item.name) }}</div>
+    {{ renderer.render_number_field(item.rate) }}
+    {{ renderer.render_number_field(item.days) }}
+  </div>
+  {% if not locked %}
+  <button type="button" class="btn btn-ghost btn-square mt-8 shrink-0 text-error" data-role="remove-other" aria-label="ลบรายการที่ {{ number }}"><i class="ph ph-trash text-lg" aria-hidden="true"></i></button>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% block title %}เบิกค่าใช้จ่ายการเดินทาง{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 
-{% block page_subtitle %}{{ reservation.first_assignment.driver.get_name() if reservation.first_assignment and reservation.first_assignment.driver else '' }} · {{ reservation.location }}{% endblock %}
+{% block page_subtitle %}{{ reservation.request_reason }} · {{ reservation.location }}{% endblock %}
 
 {% block breadcrumbs %}
-{{ RenderBreadcrumb(reservation_crumbs(reservation) + [(doc_label, "")]) }}
+{{ RenderBreadcrumb(reservation_crumbs(reservation) + [("หน้าเบิก", "")]) }}
 {% endblock %}
 
 {% block content %}
-<div class="card bg-base-100 border border-base-300 shadow-sm max-w-3xl">
-  <form method="post" class="card-body gap-4" data-role="finance-form"
-        action="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">
+{# จอกว้าง: สรุปค่าใช้จ่ายกับสรุปเที่ยวอยู่ขวาและค้างไว้ตอนเลื่อนกรอกฟอร์ม
+   จอแคบกว่านั้นเรียงเป็น สรุปเที่ยว > ฟอร์ม > สรุปค่าใช้จ่าย > ปุ่มเบิกแล้ว (contents ให้ order ทำงานข้ามคอลัมน์) #}
+<div class="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+<div class="contents xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1 xl:flex xl:max-h-[calc(100dvh-2rem)] xl:min-w-0 xl:flex-col xl:gap-4 xl:overflow-y-auto">
+<section class="card order-3 shrink-0 bg-base-100 border border-base-300 shadow-sm xl:order-1" data-role="claim-summary" hidden>
+  <div class="card-body gap-3">
+    <h2 class="card-title text-lg">สรุปค่าใช้จ่าย</h2>
+    <p class="text-sm text-base-content/60" data-role="summary-empty">ยังไม่ได้กรอกยอดเงิน</p>
+    <dl class="flex flex-col gap-2 text-sm" data-role="summary-items"></dl>
+    <div class="flex items-baseline justify-between gap-3 border-t border-base-300 pt-3 font-semibold">
+      <span>รวมทั้งสิ้น</span><span class="text-lg tabular-nums" data-role="summary-total" aria-live="polite"></span>
+    </div>
+  </div>
+</section>
+<div class="order-1 min-w-0 shrink-0 xl:order-2">
+{% include '/car_reservation/requests/_trip_summary.html' %}
+</div>
+</div>
+
+<div class="contents xl:col-start-1 xl:row-start-1 xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
+{% if audit_logs %}
+<div role="tablist" aria-label="ใบเบิกและประวัติ" class="tabs tabs-border order-2" data-role="claim-tabs">
+  <button type="button" role="tab" class="tab tab-active" id="claim-tab" aria-selected="true" aria-controls="claim-panel" data-claim-tab="claim">ใบเบิก</button>
+  <button type="button" role="tab" class="tab" id="history-tab" aria-selected="false" aria-controls="history-panel" tabindex="-1" data-claim-tab="history">ประวัติการดำเนินการ</button>
+</div>
+{% endif %}
+<div class="card order-2 min-w-0 bg-base-100 border border-base-300 shadow-sm" id="claim-panel" data-claim-panel="claim"{% if audit_logs %} role="tabpanel" aria-labelledby="claim-tab"{% endif %}>
+  {# autocomplete=off: เบราว์เซอร์ต้องไม่เติมค่าที่เคยพิมพ์กลับมาเองตอนรีเฟรช สคริปต์จะคิดว่าเป็นค่าที่บันทึกแล้ว #}
+  <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if not locked %} data-editable{% endif %}{% if form.errors %} data-unsaved="true"{% endif %}
+        action="{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}">
+    <h2 class="card-title text-lg">ใบเบิกค่าใช้จ่าย</h2>
     {{ form.csrf_token }}
-    <p class="text-sm text-base-content/60">กรอกตัวเลขที่ต้องการให้ปรากฏในเอกสาร ช่องที่เว้นว่างถือเป็น 0 ระบบคำนวณยอดรวมและจำนวนเงินตัวอักษรให้</p>
+    {{ form.version }}
+    {% if locked and not saved %}
+    <p class="text-base-content/70" data-role="nothing-saved">ไม่มีเอกสารที่บันทึกไว้ ถ้าต้องการกรอกให้แก้กลับเป็นรอเบิกก่อน</p>
+    {% else %}
+    {% if locked %}
+    <div role="status" class="alert text-sm" data-role="claim-locked"><i class="ph ph-lock-simple text-lg" aria-hidden="true"></i><span>ใบนี้เบิกแล้ว แก้ไขไม่ได้ ดาวน์โหลดเอกสารจากค่าที่บันทึกไว้ได้</span></div>
+    {% endif %}
     {% if saved %}
     <p class="text-sm text-base-content/70" data-role="finance-saved-at">
       บันทึกล่าสุดเมื่อ {{ saved.updated_date.strftime('%d/%m/%Y %H:%M') }} น.
@@ -22,11 +73,13 @@
     </p>
     {% endif %}
 
+    {# ปุ่มและ csrf อยู่นอก fieldset: ใบที่เบิกแล้วยังดาวน์โหลดได้ ตัวเลขที่ล็อกต้องยังอ่านชัด ไม่จางแบบช่อง disabled ทั่วไป #}
+    <fieldset class="flex min-w-0 flex-col gap-4{% if locked %} [&_:disabled]:text-base-content [&_:disabled]:placeholder:text-transparent{% endif %}"{% if locked %} disabled{% endif %}>
     <section class="flex flex-col gap-2">
       <h3 class="font-semibold">อ้างอิงบันทึกอนุมัติ</h3>
       <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
         {{ renderer.render_field(form.memo_number) }}
-        {{ renderer.date_field(form.memo_date) }}
+        {{ renderer.date_field(form.memo_date, placeholder_text='-' if locked else '') }}
       </div>
     </section>
 
@@ -40,22 +93,38 @@
     </section>
 
     <section class="flex flex-col gap-2">
-      <h3 class="font-semibold">ค่าเช่าที่พักและค่าพาหนะ</h3>
+      <h3 class="font-semibold">ค่าเช่าที่พัก</h3>
       <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
+        {{ renderer.render_field(form.lodging_type) }}
         {{ renderer.render_number_field(form.lodging_days) }}
         {{ renderer.render_number_field(form.lodging_amount) }}
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-2">
+      <h3 class="font-semibold">ค่าพาหนะ</h3>
+      <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
         {{ renderer.render_number_field(form.vehicle_cost) }}
       </div>
     </section>
 
     <section class="flex flex-col gap-2">
-      <h3 class="font-semibold">เงินช่วยเหลือค่าอาหาร พขร. (ค่าใช้จ่ายอื่นและใบสำคัญรับเงิน)</h3>
-      <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-        {{ renderer.render_number_field(form.meal_rate_1) }}
-        {{ renderer.render_number_field(form.meal_days_1) }}
-        {{ renderer.render_number_field(form.meal_rate_2) }}
-        {{ renderer.render_number_field(form.meal_days_2) }}
-      </div>
+      <label class="flex cursor-pointer items-center gap-3 self-start py-1">
+        {{ form.has_other(class='checkbox checkbox-primary', **{'aria-controls': 'other-expenses'}) }}
+        <span class="font-semibold">{{ form.has_other.label.text }}</span>
+      </label>
+      {# ไม่ได้ติ๊ก = disabled ด้วย: เบราว์เซอร์ไม่ส่งค่าและไม่บังคับกรอกช่องที่ซ่อนอยู่ #}
+      <fieldset id="other-expenses" class="flex min-w-0 flex-col gap-2" data-role="other-expenses"{% if not form.has_other.data %} hidden disabled{% endif %}>
+        {{ renderer.render_field(form.other_heading) }}
+        <p class="text-sm text-base-content/60">หัวข้อนี้พิมพ์ในช่อง "ค่าใช้จ่ายอื่น" ของใบเบิก ส่วนแต่ละรายการพิมพ์ในใบสำคัญรับเงิน เพิ่มได้สูงสุด {{ form.other_items.max_entries }} รายการ</p>
+        <div class="flex flex-col gap-2" data-role="other-items" data-max="{{ form.other_items.max_entries }}">
+          {% for item in form.other_items %}{{ OtherItem(item.form, loop.index, locked) }}{% endfor %}
+        </div>
+        {% if not locked %}<template data-role="other-item-template">{{ OtherItem(form.blank_item, '', locked) }}</template>{% endif %}
+        {% if not locked %}
+        <button type="button" class="btn btn-primary btn-soft btn-sm mt-3 mb-2 gap-1.5 self-center border-0 px-4 shadow-none" data-role="add-other"><i class="ph ph-plus text-base!" aria-hidden="true"></i> เพิ่มรายการ</button>
+        {% endif %}
+      </fieldset>
     </section>
 
     <section class="flex flex-col gap-2">
@@ -64,18 +133,43 @@
         {{ renderer.render_number_field(form.evidence_count) }}
       </div>
     </section>
+    </fieldset>
 
+    {% if not locked %}
     <div class="card-actions justify-end">
-      <a class="btn btn-ghost"
-         href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ย้อนกลับ</a>
-      <button type="submit" name="action" value="save" class="btn btn-outline">บันทึก</button>
-      <button type="submit" name="action" value="download_docx" class="btn btn-outline btn-primary">
-        <i class="ph ph-file-doc"></i> บันทึกและดาวน์โหลด Word
-      </button>
-      <button type="submit" name="action" value="download" class="btn btn-primary">
-        <i class="ph ph-file-pdf"></i> บันทึกและดาวน์โหลด PDF
-      </button>
+      <button type="submit" name="action" value="save" class="btn btn-primary">บันทึก</button>
     </div>
+    {% endif %}
+    <section class="flex flex-col gap-2">
+      <h3 class="font-semibold">{{ 'ดาวน์โหลดเอกสาร' if locked else 'บันทึกและดาวน์โหลดเอกสาร' }}</h3>
+      <p class="text-sm text-base-content/70" data-role="download-hint">{% if not locked %}กดดาวน์โหลดแล้วระบบบันทึกทุกช่องในฟอร์มให้ก่อน {% endif %}{% if saved %}ยอดที่บันทึกไว้ {{ saved_total | format_amount }} บาท{% endif %}</p>
+      <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        {% for key, label in documents if saved or not locked %}
+        {% set url = url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=key, organization_id=organization.id) %}
+        <li class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-role="finance-document" data-doc="{{ key }}">
+          <p class="min-w-0 font-medium break-words">{{ label }}</p>
+          <div class="flex shrink-0 gap-2">
+            <button type="submit" name="action" value="download_docx" formaction="{{ url }}" class="btn btn-outline btn-sm" aria-label="ดาวน์โหลด{{ label }} เป็น Word"><i class="ph ph-file-doc" aria-hidden="true"></i> Word</button>
+            <button type="submit" name="action" value="download" formaction="{{ url }}" class="btn btn-outline btn-sm" aria-label="ดาวน์โหลด{{ label }} เป็น PDF"><i class="ph ph-file-pdf" aria-hidden="true"></i> PDF</button>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
   </form>
 </div>
+
+<div class="order-4 min-w-0" data-claim-panel="claim">
+{{ ClaimActions(reservation, organization, post_form.csrf_token, saved, saved_total, saved_version) }}
+</div>
+{% if audit_logs %}<div class="order-2 min-w-0" id="history-panel" role="tabpanel" aria-labelledby="history-tab" data-claim-panel="history" hidden>{{ AuditLog(audit_logs) }}</div>{% endif %}
+</div>
+</div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ 'js/forms/finance_items.js' | static_url }}"></script>
+<script src="{{ 'js/forms/finance_form.js' | static_url }}"></script>
+<script src="{{ 'js/forms/finance_tabs.js' | static_url }}"></script>
 {% endblock %}

@@ -1,19 +1,26 @@
 {% extends "/car_reservation/base/default-page.html" %}
 {% from '/base/components/empty_state.html' import EmptyState %}
 {% from '/car_reservation/components/list_header.html' import ListHeader %}
-{% from '/car_reservation/components/reimbursement.html' import FinanceAction %}
 {% import '/base/components/paginations/pagination.html' as paginated %}
 
-{% macro Documents(reservation) %}
-{% for doc, label in documents_for(reservation) %}
-<a class="btn btn-primary btn-soft btn-sm h-auto min-h-8 py-1 whitespace-normal text-left" data-role="finance-document" data-doc="{{ doc }}"
-   href="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">{{ label }}</a>
+{% macro ClaimState(reservation) %}
+{% if reservation.id in filled_ids %}
+<span class="badge badge-success badge-soft badge-sm tone-deep-success whitespace-nowrap font-medium" data-role="claim-state">กรอกแล้ว</span>
 {% else %}
-<span class="text-sm text-base-content/60">ไม่มีแบบฟอร์มเบิกในระบบ</span>
-{% endfor %}
+<span class="badge badge-warning badge-soft badge-sm whitespace-nowrap font-medium" data-role="claim-state">ยังไม่กรอก</span>
+{% endif %}
 {% endmacro %}
 
-{% block title %}งานรอเบิก{% endblock %}
+{% macro ClaimUrl(reservation) -%}
+{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}
+{%- endmacro %}
+
+{% macro OpenClaim(reservation) %}
+<a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="เปิดหน้าเบิก" aria-label="เปิดหน้าเบิก" data-role="open-claim"
+   href="{{ ClaimUrl(reservation) }}"><i class="ph ph-eye text-lg" aria-hidden="true"></i></a>
+{% endmacro %}
+
+{% block title %}คำขอรอเบิก{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 {% block page_subtitle %}ใบขอใช้รถที่ผู้จัดรถส่งเบิกค่าใช้จ่ายมาแล้ว{% endblock %}
 
@@ -36,7 +43,7 @@
             <th class="text-center">วันออกเดินทาง</th>
             <th class="text-center">ส่งเบิกเมื่อ</th>
             {% if done %}<th class="text-center">เบิกแล้วเมื่อ</th>{% endif %}
-            <th>เอกสารเบิก</th>
+            <th class="text-center">การกรอก</th>
             <th class="w-px"></th>
           </tr>
         </thead>
@@ -45,20 +52,14 @@
           <tr class="hover:bg-base-200/50" data-request="{{ reservation.id }}">
             <td>
               <a class="link link-hover font-medium" data-role="request-title"
-                 href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+                 href="{{ ClaimUrl(reservation) }}">{{ reservation.request_reason }}</a>
               <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
             </td>
             <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y') }}</td>
             <td class="text-center whitespace-nowrap">{{ reservation.reimbursement_sent_at.strftime('%d/%m/%Y %H:%M') }} น.</td>
             {% if done %}<td class="text-center whitespace-nowrap">{{ reservation.reimbursed_at.strftime('%d/%m/%Y %H:%M') }} น.</td>{% endif %}
-            <td><div class="flex flex-col items-start gap-1">{{ Documents(reservation) }}</div></td>
-            <td>
-              <div class="flex items-center justify-end gap-1 whitespace-nowrap">
-                {{ FinanceAction(reservation, organization, post_form.csrf_token, next_url) }}
-                <a class="btn btn-ghost btn-sm btn-square tooltip tooltip-left" data-tip="ดูใบขอ" aria-label="ดูใบขอ" data-role="view-request"
-                   href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}"><i class="ph ph-eye text-lg"></i></a>
-              </div>
-            </td>
+            <td class="text-center">{{ ClaimState(reservation) }}</td>
+            <td>{{ OpenClaim(reservation) }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -68,16 +69,18 @@
       {% for reservation in reservations %}
       <div class="card card-border bg-base-100" data-role="request-card">
         <div class="card-body gap-2 p-4">
-          <a class="link link-hover font-medium break-words" data-role="request-title"
-             href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
+          <div class="flex items-start justify-between gap-2">
+            <a class="link link-hover min-w-0 font-medium break-words" data-role="request-title"
+               href="{{ ClaimUrl(reservation) }}">{{ reservation.request_reason }}</a>
+            {{ OpenClaim(reservation) }}
+          </div>
           <div class="text-sm text-base-content/70">
             <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
             <p>วันออกเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y') }}</p>
             <p>ส่งเบิกเมื่อ: {{ reservation.reimbursement_sent_at.strftime('%d/%m/%Y %H:%M') }} น.</p>
             {% if done %}<p>เบิกแล้วเมื่อ: {{ reservation.reimbursed_at.strftime('%d/%m/%Y %H:%M') }} น.</p>{% endif %}
           </div>
-          <div class="flex flex-col gap-2">{{ Documents(reservation) }}</div>
-          {{ FinanceAction(reservation, organization, post_form.csrf_token, next_url, class='btn-block') }}
+          <div>{{ ClaimState(reservation) }}</div>
         </div>
       </div>
       {% endfor %}
@@ -88,9 +91,9 @@
     </nav>
     {% endif %}
     {% elif done %}
-    {{ EmptyState('ph-receipt', 'ยังไม่มีงานที่เบิกแล้ว', description='งานที่กด "เบิกแล้ว" จะแสดงที่นี่') }}
+    {{ EmptyState('ph-receipt', 'ยังไม่มีคำขอที่เบิกแล้ว', description='คำขอที่กด "เบิกแล้ว" จะแสดงที่นี่') }}
     {% else %}
-    {{ EmptyState('ph-receipt', 'ไม่มีงานรอเบิก', description='เมื่อผู้จัดรถส่งเบิกจะแสดงที่นี่') }}
+    {{ EmptyState('ph-receipt', 'ไม่มีคำขอรอเบิก', description='เมื่อผู้จัดรถส่งเบิกจะแสดงที่นี่') }}
     {% endif %}
   </div>
 </div>

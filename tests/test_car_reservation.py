@@ -1313,18 +1313,18 @@ def test_sidebar_shows_inbox_link_to_approvers_with_count_badge_only_when_waitin
     index_url = f"{BASE}/?organization_id={world.org.id}"
 
     quiet = world.client_for(world.supervisor).get(index_url).get_data(as_text=True)
-    assert "รายการรออนุมัติ" in quiet
+    assert "คำขอรออนุมัติ" in quiet
     assert 'data-testid="inbox-count"' not in quiet
 
     world.submit_domestic_request()
     world.submit_domestic_request()
 
     busy = world.client_for(world.supervisor).get(index_url).get_data(as_text=True)
-    assert "รายการรออนุมัติ" in busy
+    assert "คำขอรออนุมัติ" in busy
     assert 'data-testid="inbox-count">2<' in busy
     assert f"{BASE}/inbox?organization_id={world.org.id}" in busy
     stranger = world.client_for(world.stranger).get(index_url).get_data(as_text=True)
-    assert "รายการรออนุมัติ" not in stranger
+    assert "คำขอรออนุมัติ" not in stranger
 
 
 def test_sidebar_inbox_link_is_visible_to_every_approval_role_member_even_when_empty(
@@ -1337,11 +1337,11 @@ def test_sidebar_inbox_link_is_visible_to_every_approval_role_member_even_when_e
     approvers = [delegate, *world.holders.values()]
     for approver in approvers:
         html = world.client_for(approver).get(index_url).get_data(as_text=True)
-        assert "รายการรออนุมัติ" in html
+        assert "คำขอรออนุมัติ" in html
         assert 'data-testid="inbox-count"' not in html
     for outsider in (world.requester, world.stranger):
         html = world.client_for(outsider).get(index_url).get_data(as_text=True)
-        assert "รายการรออนุมัติ" not in html
+        assert "คำขอรออนุมัติ" not in html
 
 
 def test_inbox_never_lists_requests_of_another_organization(
@@ -3466,7 +3466,7 @@ def test_dispatcher_adds_an_insert_job_that_is_active_at_once_and_logged(insert_
     assert job.departure_datetime == DAY + datetime.timedelta(hours=2)
     assert job.return_datetime == DAY + datetime.timedelta(hours=3, minutes=30)
     assert [(log.action, log.comment) for log in job.audit_logs] == [
-        ("submitted", "งานแทรก")
+        ("submitted", "คำขอแทรก")
     ]
 
 
@@ -3491,8 +3491,8 @@ def test_insert_job_shows_up_in_the_drivers_task_list_with_an_insert_badge(
     cards = html.split('data-role="task-card"')[1:]
     [insert_card] = [card for card in cards if "สนามบินหาดใหญ่" in card]
     assert 'data-role="insert-badge"' in insert_card
-    assert "งานแทรก" in insert_card
-    assert "งานแทรก" not in [card for card in cards if "ที่อื่น" in card][0]
+    assert "คำขอแทรก" in insert_card
+    assert "คำขอแทรก" not in [card for card in cards if "ที่อื่น" in card][0]
 
 
 def test_driver_starts_and_closes_an_insert_job_with_its_own_mileage(insert_world):
@@ -3701,8 +3701,8 @@ def test_sidebar_offers_the_insert_job_link_only_to_dispatchers(world):
     assert f'href="{INSERT_URL}?organization_id={world.org.id}"' in sidebar_of(
         world.dispatcher
     )
-    assert "เพิ่มงานแทรก" in sidebar_of(world.dispatcher)
-    assert "เพิ่มงานแทรก" not in sidebar_of(world.requester)
+    assert "เพิ่มคำขอแทรก" in sidebar_of(world.dispatcher)
+    assert "เพิ่มคำขอแทรก" not in sidebar_of(world.requester)
 
 
 CLOSED_AT = datetime.datetime(2030, 3, 10, 17, 0)

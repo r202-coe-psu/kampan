@@ -34,7 +34,7 @@
                 url_for('car_reservation.timeline.index', organization_id=organization.id)) }}
     {% endif %}
     {% if can_view_all_jobs %}
-    {{ MenuItem(['car_reservation.reimbursements.all_jobs'], 'ph-stack', 'งานทั้งหมด',
+    {{ MenuItem(['car_reservation.reimbursements.all_jobs'], 'ph-stack', 'คำขอทั้งหมด',
                 url_for('car_reservation.reimbursements.all_jobs', organization_id=organization.id)) }}
     {% endif %}
     {% if can_request %}
@@ -42,35 +42,35 @@
                 url_for('car_reservation.requests.index', organization_id=organization.id)) }}
     {% endif %}
     {% if can_create_insert %}
-    {{ MenuItem(['car_reservation.requests.create_insert'], 'ph-plus-circle', 'เพิ่มงานแทรก',
+    {{ MenuItem(['car_reservation.requests.create_insert'], 'ph-plus-circle', 'เพิ่มคำขอแทรก',
                 url_for('car_reservation.requests.create_insert', organization_id=organization.id)) }}
     {% endif %}
 
     {% if is_approver or inbox_count %}
     <li class="menu-title">การอนุมัติ</li>
-    {% call MenuItem(['car_reservation.requests.inbox'], 'ph-tray', 'รายการรออนุมัติ',
+    {% call MenuItem(['car_reservation.requests.inbox'], 'ph-tray', 'คำขอรออนุมัติ',
                      url_for('car_reservation.requests.inbox', organization_id=organization.id)) %}
-      {% if inbox_count %}<span class="badge badge-solid badge-error badge-sm ml-auto" data-testid="inbox-count">{{ inbox_count }}</span>{% endif %}
+      {% if inbox_count %}<span class="badge badge-error badge-sm ml-auto" data-testid="inbox-count">{{ inbox_count }}</span>{% endif %}
     {% endcall %}
     {% endif %}
 
     {% if can_view_reimbursements %}
     <li class="menu-title">การเงิน</li>
-    {% call MenuItem(['car_reservation.reimbursements.index'], 'ph-receipt', 'งานรอเบิก',
+    {% call MenuItem(['car_reservation.reimbursements.index'], 'ph-receipt', 'คำขอรอเบิก',
                      url_for('car_reservation.reimbursements.index', organization_id=organization.id)) %}
-      {% if reimbursement_count %}<span class="badge badge-solid badge-error badge-sm ml-auto" data-testid="reimbursement-count">{{ reimbursement_count }}</span>{% endif %}
+      {% if reimbursement_count %}<span class="badge badge-error badge-sm ml-auto" data-testid="reimbursement-count">{{ reimbursement_count }}</span>{% endif %}
     {% endcall %}
     {% endif %}
 
-    <li class="menu-title">รถ</li>
+    <li class="menu-title">รถและพนักงานขับรถ</li>
     {% if is_driver %}
-    {{ MenuItem(['car_reservation.tasks.index', 'car_reservation.tasks.close'], 'ph-user', 'รายการงาน',
+    {{ MenuItem(['car_reservation.tasks.index', 'car_reservation.tasks.close'], 'ph-user', 'งานขับรถของฉัน',
                 url_for('car_reservation.tasks.index', organization_id=organization.id)) }}
     {% endif %}
     {{ MenuItem(['car_reservation.cars.directory'], 'ph-identification-card', 'ข้อมูลรถและพนักงานขับรถ',
                 url_for('car_reservation.cars.directory', organization_id=organization.id)) }}
     {% if can_view_stats %}
-    {{ MenuItem(['car_reservation.stats.drivers'], 'ph-chart-bar', 'แดชบอร์ดพนักงานขับรถ',
+    {{ MenuItem(['car_reservation.stats.drivers'], 'ph-chart-bar', 'สถิติพนักงานขับรถ',
                 url_for('car_reservation.stats.drivers', organization_id=organization.id)) }}
     {% endif %}
     {% if current_user.has_organization_roles("admin") %}
@@ -80,9 +80,9 @@
                 url_for('car_reservation.feedback.index', organization_id=organization.id)) }}
     {% endif %}
 
-    <li class="menu-title">ตั้งค่า</li>
+    <li class="menu-title">ระบบ</li>
     {% if current_user.has_organization_roles("admin") %}
-    {{ MenuItem(['car_reservation.settings.index'], 'ph-gear', 'ตั้งค่า',
+    {{ MenuItem(['car_reservation.settings.index'], 'ph-gear', 'ตั้งค่าระบบจองรถ',
                 url_for('car_reservation.settings.index', organization_id=organization.id)) }}
     {% endif %}
     {# แสดงเสมอแม้หน่วยงานมีระบบเดียว เพราะหน้าเลือกระบบเป็นทางเข้าโปรไฟล์ด้วย #}

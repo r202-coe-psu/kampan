@@ -8,16 +8,16 @@
 {% set key = step_key(reservation) %}
 {% set detail_url = url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) %}
 {% if key == 'dispatcher' %}
-<a class="btn btn-success {% if block %}btn-md btn-block{% else %}btn-sm{% endif %}" data-role="dispatch-link"{% if block %} style="grid-column: 1 / -1"{% endif %} href="{{ detail_url }}">จัดรถ</a>
+<a class="btn btn-success tone-deep-success border-0 shadow-none {% if block %}btn-md btn-block{% else %}btn-sm{% endif %}" data-role="dispatch-link"{% if block %} style="grid-column: 1 / -1"{% endif %} href="{{ detail_url }}">จัดรถ</a>
 {% elif key %}
 {% set approve_id = 'quick-approve-' ~ reservation.id ~ suffix %}
 {% set deny_id = 'quick-deny-' ~ reservation.id ~ suffix %}
-<button type="button" class="btn btn-success {% if block %}btn-md btn-block{% else %}btn-sm{% endif %}" data-role="quick-approve"
-        onclick="document.getElementById('{{ approve_id }}').showModal()">อนุมัติ</button>
+<button type="button" class="btn btn-success tone-deep-success border-0 shadow-none {% if block %}btn-md btn-block{% else %}btn-sm{% endif %}" data-role="quick-approve"
+        onclick="document.getElementById('{{ approve_id }}').showModal()"><i class="ph ph-check" aria-hidden="true"></i> อนุมัติ</button>
 <button type="button" class="btn btn-error btn-outline {% if block %}btn-md btn-block{% else %}btn-sm{% endif %}" data-role="quick-deny"
         onclick="document.getElementById('{{ deny_id }}').showModal()">ไม่อนุมัติ</button>
 {% for dialog_id, route, title, confirm, button_class in [
-  (approve_id, 'approve', 'อนุมัติคำขอ', 'ยืนยันอนุมัติ', 'btn-success'),
+  (approve_id, 'approve', 'อนุมัติคำขอ', 'ยืนยันอนุมัติ', 'btn-success tone-deep-success border-0 shadow-none'),
   (deny_id, 'deny', 'ไม่อนุมัติคำขอ', 'ยืนยันไม่อนุมัติ', 'btn-error')] %}
 <dialog id="{{ dialog_id }}" class="modal modal-bottom sm:modal-middle">
   <form method="post" class="modal-box whitespace-normal text-left"
@@ -47,7 +47,7 @@
     </div>
     <div class="modal-action">
       <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ยกเลิก</button>
-      <button type="submit" class="btn {{ button_class }}"{% if quick.no_approver %} disabled{% endif %}>{{ confirm }}</button>
+      <button type="submit" class="btn {{ button_class }}"{% if quick.no_approver %} disabled{% endif %}>{% if route == 'approve' %}<i class="ph ph-check" aria-hidden="true"></i> {% endif %}{{ confirm }}</button>
     </div>
   </form>
   <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
@@ -56,7 +56,7 @@
 {% endif %}
 {% endmacro %}
 
-{% block title %}รายการรออนุมัติ{% endblock %}
+{% block title %}คำขอรออนุมัติ{% endblock %}
 {% block page_icon %}ph-tray{% endblock %}
 
 {% block page_subtitle %}คำขอใช้รถที่รอการพิจารณาจากคุณ{% endblock %}
@@ -132,7 +132,7 @@
       {% endfor %}
     </div>
     {% else %}
-    {{ EmptyState('ph-tray', 'ไม่มีรายการรออนุมัติ', description='เมื่อมีคำขอรอการพิจารณาจะแสดงที่นี่') }}
+    {{ EmptyState('ph-tray', 'ไม่มีคำขอรออนุมัติ', description='เมื่อมีคำขอรอการพิจารณาจะแสดงที่นี่') }}
     {% endif %}
   </div>
 </div>

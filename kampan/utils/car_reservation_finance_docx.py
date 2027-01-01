@@ -1,10 +1,10 @@
 """เอกสารเบิกค่าใช้จ่าย พขร. เป็นไฟล์ Word (.docx) หน้าตาเดียวกับ PDF
 
-ทั้งสองแบบเริ่มจาก .docx ต้นฉบับของกองกายภาพ (static/data/car_reservation_finance/source/) ที่ลบค่าตัวอย่างออกด้วย
-blank_samples: PDF แปลงฟอร์มเปล่านั้นด้วย LibreOffice ครั้งเดียว (scripts/prepare_car_finance_forms.py) แล้วพิมพ์ทับ
-ส่วน .docx เติมค่าลงช่องตารางของฟอร์มเปล่าโดยตรง ช่องตารางมีเส้นประเป็นขอบล่าง ตำแหน่งจึงตรงกับฟอร์มจริง
+เริ่มจาก .docx ต้นฉบับของกองกายภาพ (static/data/car_reservation_finance/source/) ลบค่าตัวอย่างด้วย blank_samples
+แล้วเติมค่าลงช่องตารางโดยตรง ช่องตารางมีเส้นประเป็นขอบล่าง ตำแหน่งจึงตรงกับฟอร์มจริง
+ส่วน PDF วาดเองทั้งหน้าใน car_reservation_finance_forms ไม่ได้ใช้ไฟล์นี้
 
-หาช่องด้วยข้อความของแถว ไม่ใช้ลำดับ ฟอร์มเบี้ยเลี้ยงมีแถวมากกว่าฟอร์มค่าเดินทางหนึ่งแถว
+หาช่องด้วยข้อความของแถว ไม่ใช้ลำดับ ต้นฉบับมีทุกใบในไฟล์เดียว จึงเติมครบแล้วตัดใบอื่นออก
 """
 
 import copy
@@ -23,10 +23,10 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 FINANCE_DIR = (
     pathlib.Path(__file__).resolve().parent.parent / "web/static/data/car_reservation_finance"
 )
-SOURCES = {"travel": "source/travel_expense.docx", "allowance": "source/allowance.docx"}
+SOURCE = FINANCE_DIR / "source/travel_expense.docx"
 
 # ---------------------------------------------------------------------------
-# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ (ใช้ร่วมกับ scripts/prepare_car_finance_forms.py)
+# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ
 # ---------------------------------------------------------------------------
 
 # ข้อความของ paragraph (รวมทุก run) ที่เป็นค่าตัวอย่างและต้องลบทิ้งให้เหลือช่องว่าง
@@ -34,8 +34,6 @@ SAMPLE_PARAGRAPHS = {
     "ชื่อ-สกุล พนักงานขับรถ",
     "นายจิรชัย  ชวดชุม",
     "(บาทถ้วน)",
-    "หนึ่งร้อยห้าสิบบาทถ้วน",
-    "(หนึ่งร้อยห้าสิบบาทถ้วน)",
     "0.0",
     "0.5",
     "150",
@@ -43,6 +41,7 @@ SAMPLE_PARAGRAPHS = {
     "450",
     "830",
     "ประเภท ก",
+    "เงินช่วยเหลือค่าอาหาร พขร.",
     "-",
 }
 # ค่าตัวอย่างที่แทรกอยู่ในบรรทัดที่มีจุดไข่ปลา (ลบเฉพาะ run นั้น เก็บจุดไว้)
@@ -59,6 +58,9 @@ WORDS_EXTRA_DOTS = 55
 PAGE_BREAK_BEFORE = {"-2-", "ใบสำคัญรับเงิน"}
 PAGE_MARGIN_TOP = "700"
 PAGE_MARGIN_BOTTOM = "400"
+RECEIPT_LINES = 11  # บรรทัดในช่องรายการของใบสำคัญรับเงิน (บรรทัดแรกว่าง) สูงเท่าตารางในฟอร์ม PDF
+RECEIPT_LINE_HEIGHT = "426"  # twip (21.3pt) เท่าบรรทัดเดี่ยวของตัวอักษร 16pt
+RECEIPT_TEXT_INDENT = 993  # ระยะเยื้องซ้าย (twip) ของย่อหน้าเหนือตารางในใบสำคัญรับเงินต้นฉบับ
 
 CHECKED_BOX = ("Wingdings 2", "F052")
 EMPTY_BOX = ("Wingdings", "F0A8")
@@ -94,6 +96,78 @@ def blank_samples(root):
     for margin in root.iter(W + "pgMar"):
         margin.set(W + "top", PAGE_MARGIN_TOP)
         margin.set(W + "bottom", PAGE_MARGIN_BOTTOM)
+    center_receipt(root)
+
+
+def _indent(paragraph, **sides):
+    properties = paragraph.find(W + "pPr")
+    indent = properties.find(W + "ind")
+    if indent is None:
+        indent = etree.Element(W + "ind")
+        # ลำดับใน pPr ตายตัวตาม schema: ind อยู่ก่อน jc และ rPr
+        following = next((e for e in properties if e.tag in (W + "jc", W + "rPr")), None)
+        if following is None:
+            properties.append(indent)
+        else:
+            following.addprevious(indent)
+    for side, value in sides.items():
+        indent.set(W + side, str(value))
+
+
+def _shift_tabs(paragraph, distance):
+    """เลื่อนจุดแท็บของย่อหน้า: ตำแหน่งแท็บวัดจากขอบกระดาษ ไม่ได้เลื่อนตามระยะเยื้อง"""
+    for tab in paragraph.iterfind(f"{W}pPr/{W}tabs/{W}tab"):
+        tab.set(W + "pos", str(int(tab.get(W + "pos")) + distance))
+
+
+def _receipt_start(blocks):
+    """ลำดับของย่อหน้าชื่อ "ใบสำคัญรับเงิน" ใน body ทุกอย่างก่อนหน้านี้คือใบเบิก"""
+    return next(i for i, b in enumerate(blocks) if b.tag == W + "p" and _text(b) == "ใบสำคัญรับเงิน")
+
+
+def center_receipt(root):
+    """จัดหน้าใบสำคัญรับเงินให้อยู่กลางกระดาษ (ต้นฉบับเยื้องขวา และใช้ช่องว่างนำหน้าจัดชื่อเอกสาร)
+
+    PDF วาดหน้าเดียวกันนี้ด้วย RECEIPT_* ใน car_reservation_finance_forms แก้ที่หนึ่งต้องแก้อีกที่ให้ตรงกัน
+    """
+    body = root.find(W + "body")
+    blocks = list(body)
+    start = _receipt_start(blocks)
+    margin = next(root.iter(W + "pgMar"))
+    left, right = int(margin.get(W + "left")), int(margin.get(W + "right"))
+    available = int(next(root.iter(W + "pgSz")).get(W + "w")) - left - right
+
+    def centred(width):
+        """ระยะเยื้อง (ซ้าย, ขวา) จากขอบเนื้อหาที่ทำให้กล่องกว้าง width อยู่กลางกระดาษ"""
+        before = (available - width + right - left) // 2
+        return before, available - width - before
+
+    title, *rest = blocks[start:]
+    table_at = next(i for i, b in enumerate(rest) if b.tag == W + "tbl")
+    for t in title.iter(W + "t"):
+        t.text = t.text.strip()
+    before, after = centred(available - abs(left - right))
+    _indent(title, left=before, right=after)
+    justify = title.find(f"{W}pPr/{W}jc")
+    if justify is None:
+        justify = etree.Element(W + "jc")
+        title.find(f"{W}pPr/{W}ind").addnext(justify)
+    justify.set(W + "val", "center")
+
+    # ย่อหน้าเหนือตารางคงความกว้างเดิมไว้ จุดไข่ปลาที่พิมพ์มาเต็มบรรทัดจะได้ไม่ตัดบรรทัดใหม่
+    before, after = centred(available - RECEIPT_TEXT_INDENT)
+    for paragraph in rest[:table_at]:
+        _indent(paragraph, left=before, right=after)
+        _shift_tabs(paragraph, before - RECEIPT_TEXT_INDENT)
+
+    table = rest[table_at]
+    indent = table.find(f"{W}tblPr/{W}tblInd")
+    before, _ = centred(sum(int(col.get(W + "w")) for col in table.iter(W + "gridCol")))
+    shift = before - int(indent.get(W + "w"))
+    indent.set(W + "w", str(before))
+    for paragraph in rest[table_at + 1 :]:
+        if paragraph.tag == W + "p":
+            _shift_tabs(paragraph, shift)
 
 
 def rewrite_document(source, edit):
@@ -174,7 +248,7 @@ def set_paragraph(paragraph, text, size=None):
     run = etree.SubElement(paragraph, W + "r")
     run.append(rpr)
     t = etree.SubElement(run, W + "t")
-    t.text = str(text)
+    t.text = finance.printable(text)
     t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
 
@@ -187,13 +261,13 @@ def _cell_width(tc):
 
 def fill(tc, text, paragraph=0):
     """เติม text ลงช่องตาราง ย่อตัวอักษรถ้ายาวกว่าช่อง (เหมือน PDF) ไม่ให้ขึ้นบรรทัดใหม่จนแถวสูงขึ้น"""
-    text = str(text)
+    text = finance.printable(text)
     if not text:
         return
     paragraphs = tc.findall(W + "p")
     target = paragraphs[min(paragraph, len(paragraphs) - 1)]
     width = _cell_width(tc)
-    size = finance._fitted_size(text, width) if width else None
+    text, size = finance.fit(text, width) if width else (text, None)
     set_paragraph(target, text, size if size and size < FONT_SIZE else None)
 
 
@@ -211,6 +285,7 @@ def _dot_count(text, size=FONT_SIZE):
 
 def write_on_dots(paragraph, after, text):
     """แทนจุดไข่ปลาที่ต่อจาก after ในย่อหน้าด้วย text ไว้กลางเส้น (จุดที่เหลือแบ่งซ้าย-ขวา)"""
+    text = finance.printable(text)
     pattern = re.compile(re.escape(after) + r"(\.+)")
     for t in paragraph.iter(W + "t"):
         match = pattern.search(t.text or "")
@@ -242,19 +317,22 @@ def _purpose_lines(form, reservation):
     first = form.cell("เดินทางไปปฏิบัติราชการ", "เดินทางไปปฏิบัติราชการ")
     following = form.cell("เดินทางไปปฏิบัติราชการ", after=1)
     widths = [_cell_width(first) or 400, _cell_width(following) or 470]
-    purpose = f"{reservation.request_reason} ณ {reservation.location}".strip()
+    purpose = finance.printable(f"{reservation.request_reason} ณ {reservation.location}").strip()
     return finance._wrap(purpose, widths)[:3]
 
 
 def _page1(form, reservation, data):
-    finance._register_font()
+    finance.register_fonts()
     money, count = finance.money, finance._count
     fill(form.cell("ตามบันทึก", "ตามบันทึก"), data.memo_number)
     if data.memo_date:
         fill(form.cell("ตามบันทึก", "ลงวันที่"), finance.thai_date(data.memo_date))
     payee = finance.payee_name(reservation)
     fill(form.cell("ได้อนุมัติให้ข้าพเจ้า", "ได้อนุมัติให้ข้าพเจ้า"), payee)
-    fill(form.cell("พร้อมด้วย", "พร้อมด้วย"), reservation.extra_travelers or "")
+    with_cells = (form.cell("พร้อมด้วย", "พร้อมด้วย"), form.cell("พร้อมด้วย", after=1))
+    widths = [_cell_width(tc) or fallback for tc, fallback in zip(with_cells, (200, 470))]
+    for tc, text in zip(with_cells, finance.traveler_lines(reservation, widths)):
+        fill(tc, text)
 
     for index, line in enumerate(_purpose_lines(form, reservation)):
         if index == 0:
@@ -278,13 +356,15 @@ def _page1(form, reservation, data):
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "ค่าเบี้ยเลี้ยงเดินทาง"), data.allowance_type)
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "จำนวน"), count(data.allowance_days))
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "รวม"), money(data.allowance_amount))
+    fill(form.cell("ค่าเช่าที่พักประเภท", "ค่าเช่าที่พักประเภท"), data.printed_lodging_type)
     if data.lodging_amount:
         fill(form.cell("ค่าเช่าที่พักประเภท", "จำนวน"), count(data.lodging_days))
         fill(form.cell("ค่าเช่าที่พักประเภท", "รวม"), money(data.lodging_amount))
     if data.vehicle_cost:
         fill(form.cell("ค่าพาหนะ", "รวม"), money(data.vehicle_cost))
-    if data.meal_total:
-        fill(form.cell("ค่าใช้จ่ายอื่น", "รวม"), money(data.meal_total))
+    if data.other_total:
+        fill(form.cell("ค่าใช้จ่ายอื่น", "ค่าใช้จ่ายอื่น"), data.other_heading)
+        fill(form.cell("ค่าใช้จ่ายอื่น", "รวม"), money(data.other_total))
     fill(form.cell("จำนวนเงิน (ตัวอักษร)", "จำนวนเงิน (ตัวอักษร)"), finance.thai_baht_text(data.total))
     fill(form.cell("จำนวนเงิน (ตัวอักษร)", "รวมเงินทั้งสิ้น"), money(data.total))
     if data.evidence_count:
@@ -309,21 +389,44 @@ def _satang(amount):
     return f"{baht:,}", f"{satang:02d}" if satang else "-"
 
 
+def _ensure_lines(tc, count):
+    """เติมย่อหน้าว่างให้ครบ count (เรียกก่อนเขียนค่า เพราะทำซ้ำจากย่อหน้าสุดท้าย)"""
+    while len(paragraphs := tc.findall(W + "p")) < count:
+        paragraphs[-1].addnext(copy.deepcopy(paragraphs[-1]))
+
+
+def _single_spaced(tc):
+    for paragraph in tc.findall(W + "p"):
+        properties = paragraph.find(W + "pPr")
+        spacing = properties.find(W + "spacing")
+        if spacing is None:
+            spacing = etree.Element(W + "spacing")
+            # ลำดับใน pPr ตายตัวตาม schema: spacing อยู่ก่อน ind, jc และ rPr
+            following = next((e for e in properties if e.tag in (W + "ind", W + "jc", W + "rPr")), None)
+            if following is None:
+                properties.append(spacing)
+            else:
+                following.addprevious(spacing)
+        # สูงคงที่: ชื่อรายการที่ย่อตัวอักษรต้องไม่ทำให้บรรทัดเตี้ยกว่าช่องจำนวนเงิน
+        for name, value in (("before", "0"), ("after", "0"), ("line", RECEIPT_LINE_HEIGHT), ("lineRule", "exact")):
+            spacing.set(W + name, value)
+
+
 def _receipt(form, root, reservation, data):
-    """หน้า 3 ใบสำคัญรับเงิน (มีเฉพาะฟอร์มค่าเดินทาง)"""
-    paragraphs = [p for p in root.iter(W + "p") if "อยู่บ้านเลขที่" in paragraph_text(p)]
-    if not paragraphs:
-        return
-    write_on_dots(paragraphs[0], "ข้าพเจ้า", finance.payee_name(reservation))
+    """หน้า 3 ใบสำคัญรับเงิน"""
+    payee_line = next(p for p in root.iter(W + "p") if "อยู่บ้านเลขที่" in paragraph_text(p))
+    write_on_dots(payee_line, "ข้าพเจ้า", finance.payee_name(reservation))
 
     # ทุกช่องของตารางรายการขึ้นต้นด้วยย่อหน้าว่างหนึ่งย่อหน้า ค่าจึงอยู่ตั้งแต่ย่อหน้าที่ 2 (ตำแหน่งเดียวกับตัวอย่างในต้นฉบับ)
     items = form.row("รายการ", after=1).findall(W + "tc")
-    for index, ((rate, days), amount) in enumerate(zip(data.meal_rows, data.meal_amounts), start=1):
-        description = f"เงินช่วยเหลือค่าอาหาร พขร. ({finance.money(rate)} บาท x {finance._count(days)} วัน)"
-        baht, satang = _satang(amount)
-        set_paragraph(items[0].findall(W + "p")[index], description)
-        set_paragraph(items[1].findall(W + "p")[index], baht)
-        set_paragraph(items[2].findall(W + "p")[index], satang)
+    # บรรทัดชิดกันแบบใน PDF ให้รายการมากสุดยังอยู่หน้าเดียว และตารางสูงเท่ากันทุกใบ
+    for cell in items:
+        _ensure_lines(cell, RECEIPT_LINES)
+        _single_spaced(cell)
+    for index, (description, amount) in enumerate(data.receipt_lines, start=1):
+        baht, satang = ("", "") if amount is None else _satang(amount)
+        for cell, text in zip(items, (description, baht, satang)):
+            fill(cell, text, index)
     total = form.row("รายการ", after=2).findall(W + "tc")
     baht, satang = _satang(data.total)
     set_paragraph(total[1].findall(W + "p")[1], baht)
@@ -335,8 +438,32 @@ def _receipt(form, root, reservation, data):
             break
 
 
+def _keep_only(doc, root):
+    """ตัดใบที่ไม่ได้ขอออกจากไฟล์ที่เติมครบแล้ว"""
+    body = root.find(W + "body")
+    blocks = [block for block in body if block.tag != W + "sectPr"]
+    start = _receipt_start(blocks)
+    if doc == "receipt":
+        for block in blocks[:start]:
+            body.remove(block)
+        # เป็นหน้าแรกของไฟล์แล้ว ไม่ต้องบังคับขึ้นหน้าใหม่
+        page_break = blocks[start].find(f"{W}pPr/{W}pageBreakBefore")
+        page_break.getparent().remove(page_break)
+    else:
+        for block in blocks[start:]:
+            body.remove(block)
+        # ไฟล์ Word ต้องจบด้วยย่อหน้า: ใส่ย่อหน้าเตี้ยสุดไม่ให้ล้นไปหน้าใหม่ (หน้า 2 เต็มพอดี)
+        last = etree.Element(W + "p")
+        properties = etree.SubElement(last, W + "pPr")
+        spacing = etree.SubElement(properties, W + "spacing")
+        for name, value in (("before", "0"), ("after", "0"), ("line", "20"), ("lineRule", "exact")):
+            spacing.set(W + name, value)
+        _set_size(etree.SubElement(properties, W + "rPr"), 1)
+        blocks[start - 1].addnext(last)
+
+
 def render(doc, reservation, data):
-    """.docx (bytes) ของเอกสาร doc ("travel" | "allowance") เติมข้อมูลเดียวกับ PDF"""
+    """.docx (bytes) ของเอกสาร doc (key ของ finance.DOCUMENT_LABELS) เติมข้อมูลเดียวกับ PDF"""
 
     def edit(root):
         blank_samples(root)
@@ -344,5 +471,6 @@ def render(doc, reservation, data):
         _page1(form, reservation, data)
         _page2(form, reservation, data)
         _receipt(form, root, reservation, data)
+        _keep_only(doc, root)
 
-    return rewrite_document(FINANCE_DIR / SOURCES[doc], edit)
+    return rewrite_document(SOURCE, edit)

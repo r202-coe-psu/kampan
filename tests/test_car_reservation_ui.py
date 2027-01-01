@@ -91,13 +91,13 @@ def test_sidebar_groups_the_menu_under_titles_and_hides_approvals_from_non_appro
     assert sidebar_titles(world.page(world.dispatcher, "/requests/")) == [
         "การจอง",
         "การอนุมัติ",
-        "รถ",
-        "ตั้งค่า",
+        "รถและพนักงานขับรถ",
+        "ระบบ",
     ]
     assert sidebar_titles(world.page(world.staff, "/requests/")) == [
         "การจอง",
-        "รถ",
-        "ตั้งค่า",
+        "รถและพนักงานขับรถ",
+        "ระบบ",
     ]
 
 
@@ -233,7 +233,7 @@ def test_inbox_lists_waiting_requests_as_table_rows_and_cards_with_a_count(world
 
     doc = world.page(world.dispatcher, "/requests/inbox")
 
-    assert words(find(doc, "h1")[0]) == "รายการรออนุมัติ"
+    assert words(find(doc, "h1")[0]) == "คำขอรออนุมัติ"
     assert "ทั้งหมด 2 รายการ" in words(find(doc, "*", data_role="list-count")[0])
     rows = find(doc, "tr", within="//table[" + has_class("table") + "]/tbody")
     cards = find(doc, "*", data_role="request-card")
@@ -246,7 +246,7 @@ def test_inbox_shows_an_empty_state_with_a_zero_count_when_nothing_waits(world):
     doc = world.page(world.dispatcher, "/requests/inbox")
 
     assert "ทั้งหมด 0 รายการ" in words(find(doc, "*", data_role="list-count")[0])
-    assert "ไม่มีรายการรออนุมัติ" in words(find(doc, "div", role="status")[0])
+    assert "ไม่มีคำขอรออนุมัติ" in words(find(doc, "div", role="status")[0])
 
 
 def test_car_management_list_has_a_count_and_one_photo_card_per_car(world, create_car):
@@ -527,7 +527,7 @@ def test_detail_audit_details_modal_lists_what_changed_from_old_to_new(world):
         ["เวลาออกเดินทาง", "08:00", "09:30"],
     ]
     old, new = rows[0].xpath("./td")[1:]
-    assert "line-through" in old.get("class") and "text-base-content/60" in old.get("class")
+    assert "line-through" not in old.get("class") and "text-base-content/60" in old.get("class")
     assert "font-bold" in new.get("class")
     assert find(dialog, "form", "modal-backdrop", method="dialog")
 
@@ -564,8 +564,8 @@ def crumbs(doc):
 
 def test_detail_breadcrumb_sits_above_the_title_and_leads_to_the_list_the_viewer_uses(world):
     mine = ("คำขอของฉัน", f"{BASE}/requests/")
-    inbox = ("รายการรออนุมัติ", f"{BASE}/requests/inbox")
-    all_jobs = ("งานทั้งหมด", f"{BASE}/requests/all")
+    inbox = ("คำขอรออนุมัติ", f"{BASE}/requests/inbox")
+    all_jobs = ("คำขอทั้งหมด", f"{BASE}/requests/all")
     pending = world.reservation()
     active = world.reservation(status="active", assignments=[models.CarAssignment(car=world.car)])
 
@@ -595,8 +595,8 @@ def test_detail_breadcrumb_of_a_driver_who_is_also_finance_follows_the_job(
             assignments=[models.CarAssignment(car=world.car, driver=driver, completed_at=now)],
         )
 
-    assert crumbs(detail(world, both, sent()))[0][0] == "งานรอเบิก"
-    assert crumbs(detail(world, both, sent(driver=both)))[0][0] == "รายการงาน"
+    assert crumbs(detail(world, both, sent()))[0][0] == "คำขอรอเบิก"
+    assert crumbs(detail(world, both, sent(driver=both)))[0][0] == "งานขับรถของฉัน"
 
 
 @pytest.mark.parametrize(
@@ -750,7 +750,7 @@ def test_every_request_row_and_card_shows_when_it_was_requested(world, user_attr
     assert "วันที่ขอ: 25/12/2030 14:05 น." in words(find(doc, "*", data_role="request-card")[0])
 
 
-def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
+def test_unread_counters_use_the_same_soft_style_as_the_other_vehicle_badges():
     import pathlib
 
     templates = pathlib.Path(__file__).parent.parent / "kampan/web/templates/car_reservation"
@@ -760,9 +760,9 @@ def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
         ("notifications/index.html", 'data-role="unread-tab-count"'),
     ]:
         line = next(l for l in (templates / name).read_text().splitlines() if marker in l)
-        assert "badge-solid" in line, name
+        assert "badge badge-error" in line and "badge-solid" not in line, name
     css = (templates.parent.parent / "static/css/setup.css").read_text()
-    assert ".vehicle-badges .badge:not(.role-badge, .module-badge, .badge-solid)" in css
+    assert ".vehicle-badges .badge:not(.role-badge, .module-badge) {" in css
 
 
 # ---- เตือนรถมินิบัสตอนเลือกประเภทรถ ----------------------------------------------

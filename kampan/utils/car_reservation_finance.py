@@ -1,25 +1,32 @@
-"""เอกสารเบิกค่าใช้จ่ายของพนักงานขับรถ (ระบบจองรถ): จำนวนเงินตัวอักษรไทยและการพิมพ์ทับแบบฟอร์ม PDF
+"""เอกสารเบิกค่าใช้จ่ายของพนักงานขับรถ (ระบบจองรถ): จำนวนเงินตัวอักษรไทย ข้อมูลที่บันทึก และ PDF
 
-แบบฟอร์มเปล่าอยู่ที่ kampan/web/static/data/car_reservation_finance/*.pdf (สร้างจาก .docx ของกองกายภาพด้วย
-scripts/prepare_car_finance_forms.py) ฟังก์ชัน render พิมพ์ข้อมูลทับลงบนเส้นประ/ช่องตาราง
+แบบฟอร์มเปล่าวาดโดย car_reservation_finance_forms แล้ว render พิมพ์ข้อมูลลงบนเส้นประ/ช่องตารางในหน้าเดียวกัน
 """
 
 import dataclasses
 import datetime
 import io
-import pathlib
+import re
 from decimal import ROUND_HALF_EVEN, Decimal
 
-import mongoengine as me
-
-from PyPDF2 import PdfReader, PdfWriter
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from kampan import models
 from kampan.utils import template_filters
+from kampan.utils.car_reservation_finance_forms import (
+    BOX_OFFICE_X,
+    BOX_SELF_X,
+    FONT_NAME,
+    LINE_STEP,
+    PAGE_HEIGHT,
+    PAGE_WIDTH,
+    PAGES,
+    draw_page,
+    register_fonts,
+)
 from kampan.utils.car_reservation_paper_layouts import CHAR_EM
+from kampan.utils.thai_pdf import draw_text
 
 DIGITS = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
 PLACES = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"]
@@ -79,15 +86,10 @@ def thai_baht_text(amount):
 # ผู้ออกเอกสารเบิก: การเงินและ admin ของ org (admin ของระบบผ่านอยู่แล้ว)
 FINANCE_ROLES = ("admin", "finance")
 
-# เอกสารที่ออกได้ของใบขอแต่ละประเภท (airport ไม่มีเอกสารเบิก)
-DOCUMENTS_BY_REQUEST_TYPE = {
-    "domestic": ("travel", "allowance"),
-    "welfare": ("travel",),
-    "abroad": ("travel",),
-    "airport": (),
-}
+# ทุกประเภทใบขอออกเอกสารชุดเดียวกัน และพิมพ์ยอดเดียวกันจากใบเบิกใบเดียว
 DOCUMENT_LABELS = dict(models.car_reservation_finance.FINANCE_DOCUMENT_TYPES)
-DOCUMENT_PDFS = {"travel": "travel_expense.pdf", "allowance": "allowance.pdf"}
+# เคยแยกเบี้ยเลี้ยงเป็นอีกใบ: ลิงก์และประวัติการออกเอกสารเดิมยังอ้างถึง
+RETIRED_DOCUMENTS = {"allowance": "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง"}
 
 THAI_MONTHS = [
     "มกราคม",
@@ -103,10 +105,6 @@ THAI_MONTHS = [
     "พฤศจิกายน",
     "ธันวาคม",
 ]
-
-
-def documents_for(request_type):
-    return DOCUMENTS_BY_REQUEST_TYPE.get(request_type, ())
 
 
 def can_issue(organization, user):
@@ -135,7 +133,7 @@ def documents_for_reservation(reservation):
     """เอกสารที่ออกได้ของใบขอนี้: เฉพาะที่ส่งเบิกแล้ว (is_open) คืน [(key, ชื่อเอกสาร)]"""
     if not is_open(reservation):
         return []
-    return [(doc, DOCUMENT_LABELS[doc]) for doc in documents_for(reservation.request_type)]
+    return list(DOCUMENT_LABELS.items())
 
 
 # ช่องของฟอร์มที่บันทึกลง CarReservationFinanceDocument (ชื่อเดียวกันทั้งสองฝั่ง)
@@ -145,58 +143,133 @@ SAVED_FIELDS = (
     "allowance_type",
     "allowance_days",
     "allowance_amount",
+    "lodging_type",
     "lodging_days",
     "lodging_amount",
     "vehicle_cost",
-    "meal_rate_1",
-    "meal_days_1",
-    "meal_rate_2",
-    "meal_days_2",
     "evidence_count",
 )
 
 
-def saved_document(reservation, doc):
-    """ค่าที่บันทึกไว้ของเอกสารนี้ ไม่เคยบันทึกคืน None"""
+def saved_claim(reservation):
+    """ใบเบิกที่บันทึกไว้ของคำขอ ไม่เคยบันทึกคืน None"""
     return models.CarReservationFinanceDocument.objects(
-        organization=reservation.organization, reservation=reservation, doc=doc
+        organization=reservation.organization, reservation=reservation
     ).first()
 
 
-def saved_docs(reservation):
-    """ประเภทเอกสารที่บันทึกไว้แล้วของคำขอนี้ {doc: เอกสาร}"""
-    return {
-        record.doc: record
-        for record in models.CarReservationFinanceDocument.objects(
-            organization=reservation.organization, reservation=reservation
+def ids_with_saved_document(organization, reservations):
+    """id ของคำขอใน reservations ที่บันทึกใบเบิกไว้แล้ว (query เดียวสำหรับหน้ารายการ)"""
+    records = (
+        models.CarReservationFinanceDocument.objects(
+            organization=organization, reservation__in=list(reservations)
         )
-    }
+        .only("reservation")
+        .no_dereference()
+    )
+    return {record.reservation.id for record in records}
 
 
-def save_document(reservation, doc, form, user):
-    """บันทึกค่าจากฟอร์มลงเอกสารของคำขอ/ประเภทนี้ (สร้างใหม่ถ้ายังไม่มี)"""
+def version_of(record):
+    """รุ่นของใบเบิกที่หน้าเบิกแสดงอยู่ ส่งกลับมาตอนบันทึกหรือกดเบิกแล้ว ("" = ยังไม่มีใบเบิก)"""
+    return record.updated_date.isoformat() if record else ""
+
+
+def stored_now():
+    """เวลาปัจจุบันตามความละเอียดที่ MongoDB เก็บ (มิลลิวินาที) เทียบกับค่าที่อ่านกลับมาได้ตรง"""
     now = datetime.datetime.now()
-    record = saved_document(reservation, doc) or models.CarReservationFinanceDocument(
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
+def save_document(reservation, form, user, record):
+    """เขียนฟอร์มลงใบเบิก record ที่อ่านมา (None = สร้างใหม่)
+
+    มีคนอื่นเขียนหลังจากที่อ่าน record: ไม่เขียนทับ แต่ raise SaveConditionError หรือ NotUniqueError
+    """
+    now = stored_now()
+    if record is not None:
+        unchanged = {"updated_date": record.updated_date}
+        return _fill(record, form, user, now).save(save_condition=unchanged)
+    record = models.CarReservationFinanceDocument(
         organization=reservation.organization,
         reservation=reservation,
-        doc=doc,
         created_by=user,
         created_date=now,
     )
-    try:
-        return _fill(record, form, user, now).save()
-    except me.NotUniqueError:
-        # อีก request (ดับเบิลคลิก หรือกดบันทึกกับดาวน์โหลดพร้อมกัน) สร้างเอกสารนี้ไปก่อน: เขียนลงฉบับนั้นแทน
-        return _fill(saved_document(reservation, doc), form, user, now).save()
+    return _fill(record, form, user, now).save()
+
+
+def has_same_values(record, form):
+    """ฟอร์มมีค่าตรงกับใบเบิกที่บันทึกไว้แล้ว (เช่น กดบันทึกซ้ำสองครั้ง)"""
+    if record is None:
+        return False
+    posted = _fill(models.CarReservationFinanceDocument(), form, None, record.updated_date)
+    return history_snapshot(posted) == history_snapshot(record)
 
 
 def _fill(record, form, user, now):
     for name in SAVED_FIELDS:
         value = form[name].data
-        setattr(record, name, "" if value is None and name in ("memo_number", "allowance_type") else value)
+        setattr(record, name, "" if value is None and name in ("memo_number", "allowance_type", "lodging_type") else value)
+    finance_models = models.car_reservation_finance
+    record.other_expenses = (
+        finance_models.OtherExpenses(
+            heading=form.other_heading.data,
+            items=[
+                finance_models.ClaimItem(name=item["name"], rate=item["rate"], days=item["days"])
+                for item in form.other_items.data
+            ],
+        )
+        if form.has_other.data
+        else None
+    )
     record.updated_by = user
     record.updated_date = now
     return record
+
+
+DEFAULT_LODGING_TYPE = "ค่าที่พัก"
+
+HISTORY_LABELS = {
+    "memo_number": "ตามบันทึก ที่",
+    "memo_date": "ลงวันที่",
+    "allowance_type": "ประเภทค่าเบี้ยเลี้ยง",
+    "allowance_days": "ค่าเบี้ยเลี้ยง จำนวน (วัน)",
+    "allowance_amount": "ค่าเบี้ยเลี้ยง รวม (บาท)",
+    "lodging_type": "ประเภทค่าเช่าที่พัก",
+    "lodging_days": "ค่าเช่าที่พัก จำนวน (วัน)",
+    "lodging_amount": "ค่าเช่าที่พัก รวม (บาท)",
+    "vehicle_cost": "ค่าพาหนะ (บาท)",
+    "other_heading": "หัวข้อค่าใช้จ่ายอื่นๆ",
+    "other_items": "รายการค่าใช้จ่ายอื่นๆ",
+    "evidence_count": "จำนวนเอกสารหลักฐาน (ฉบับ)",
+    "total": "ยอดรวม (บาท)",
+}
+
+
+def history_snapshot(record):
+    """ค่าของใบเบิกเป็นข้อความตาม HISTORY_LABELS ไว้เทียบก่อนและหลังบันทึก (None = ยังไม่มีใบเบิก ทุกช่องเป็น "-")"""
+    if record is None:
+        return dict.fromkeys(HISTORY_LABELS, "-")
+    data = FinanceData.from_record(record)
+    texts = {
+        "memo_number": data.memo_number,
+        "memo_date": data.memo_date.strftime("%d/%m/%Y") if data.memo_date else "",
+        "allowance_type": data.allowance_type,
+        "allowance_days": _count(data.allowance_days),
+        "allowance_amount": money(data.allowance_amount) if data.allowance_amount else "",
+        "lodging_type": data.lodging_type,
+        "lodging_days": _count(data.lodging_days),
+        "lodging_amount": money(data.lodging_amount) if data.lodging_amount else "",
+        "vehicle_cost": money(data.vehicle_cost) if data.vehicle_cost else "",
+        "other_heading": data.other_heading,
+        "other_items": ", ".join(
+            f"{name} ({money(rate)} บาท x {_count(days) or 0} วัน)" for name, rate, days in data.other_items
+        ),
+        "evidence_count": str(data.evidence_count or ""),
+        "total": money(data.total),
+    }
+    return {name: text or "-" for name, text in texts.items()}
 
 
 def thai_date(date):
@@ -229,43 +302,43 @@ class FinanceData:
     allowance_type: str = ""
     allowance_days: Decimal = Decimal(0)
     allowance_amount: Decimal = Decimal(0)
+    lodging_type: str = ""
     lodging_days: Decimal = Decimal(0)
     lodging_amount: Decimal = Decimal(0)
     vehicle_cost: Decimal = Decimal(0)
-    # เงินช่วยเหลือค่าอาหาร พขร.: (อัตราต่อวัน, จำนวนวัน) สูงสุด 2 แถว ตามใบสำคัญรับเงิน
-    meal_rows: tuple = ()
+    other_heading: str = ""
+    other_items: tuple = ()  # (ชื่อรายการ, อัตราต่อวัน, จำนวนวัน)
     evidence_count: int = 0
 
     @classmethod
-    def from_form(cls, form):
-        meal_rows = []
-        for rate, days in (
-            (form.meal_rate_1.data, form.meal_days_1.data),
-            (form.meal_rate_2.data, form.meal_days_2.data),
-        ):
-            if _decimal(rate) and _decimal(days):
-                meal_rows.append((cents(rate), _decimal(days)))
+    def from_record(cls, record):
+        """จากค่าที่บันทึกไว้ (CarReservationFinanceDocument) ไม่ใช่จากฟอร์ม: ดาวน์โหลดซ้ำจึงได้ยอดเดิมเสมอ"""
+        other = record.other_expenses
         return cls(
-            memo_number=form.memo_number.data or "",
-            memo_date=form.memo_date.data,
-            allowance_type=form.allowance_type.data or "",
-            allowance_days=_decimal(form.allowance_days.data),
-            allowance_amount=cents(form.allowance_amount.data),
-            lodging_days=_decimal(form.lodging_days.data),
-            lodging_amount=cents(form.lodging_amount.data),
-            vehicle_cost=cents(form.vehicle_cost.data),
-            meal_rows=tuple(meal_rows),
-            evidence_count=form.evidence_count.data or 0,
+            memo_number=record.memo_number or "",
+            memo_date=record.memo_date,
+            allowance_type=record.allowance_type or "",
+            allowance_days=_decimal(record.allowance_days),
+            allowance_amount=cents(record.allowance_amount),
+            lodging_type=record.lodging_type or "",
+            lodging_days=_decimal(record.lodging_days),
+            lodging_amount=cents(record.lodging_amount),
+            vehicle_cost=cents(record.vehicle_cost),
+            other_heading=other.heading if other else "",
+            other_items=tuple(
+                (item.name, cents(item.rate), _decimal(item.days)) for item in (other.items if other else ())
+            ),
+            evidence_count=record.evidence_count or 0,
         )
 
     @property
-    def meal_amounts(self):
-        """จำนวนเงินของแต่ละแถวค่าอาหาร ปัดเป็นสตางค์แล้ว ผลรวมจึงเท่ายอดรวมที่พิมพ์"""
-        return tuple(cents(rate * days) for rate, days in self.meal_rows)
+    def other_amounts(self):
+        """จำนวนเงินของแต่ละรายการ ปัดเป็นสตางค์แล้ว ผลรวมจึงเท่ายอดรวมที่พิมพ์"""
+        return tuple(cents(rate * days) for _, rate, days in self.other_items)
 
     @property
-    def meal_total(self):
-        return sum(self.meal_amounts, Decimal(0))
+    def other_total(self):
+        return sum(self.other_amounts, Decimal(0))
 
     @property
     def total(self):
@@ -273,8 +346,43 @@ class FinanceData:
             self.allowance_amount
             + self.lodging_amount
             + self.vehicle_cost
-            + self.meal_total
+            + self.other_total
         )
+
+    @property
+    def printed_lodging_type(self):
+        """ช่องประเภทที่พักในใบเบิก: ไม่กรอก (หรือไม่มียอด) พิมพ์คำเดิมของแบบฟอร์ม"""
+        return (self.lodging_amount and self.lodging_type) or DEFAULT_LODGING_TYPE
+
+    @property
+    def receipt_items(self):
+        """(รายการ, จำนวนเงิน) ที่พิมพ์ในใบสำคัญรับเงิน: ครบทุกยอดที่เบิก ผลรวมจึงเท่า total เสมอ"""
+
+        def with_days(label, days):
+            return f"{label} ({_count(days)} วัน)" if days else label
+
+        items = (
+            (with_days(f"ค่าเบี้ยเลี้ยงเดินทาง {self.allowance_type}".strip(), self.allowance_days), self.allowance_amount),
+            (with_days(f"ค่าเช่าที่พัก {self.lodging_type}".strip(), self.lodging_days), self.lodging_amount),
+            ("ค่าพาหนะ", self.vehicle_cost),
+            *(
+                (f"{name} ({money(rate)} บาท x {_count(days)} วัน)", amount)
+                for (name, rate, days), amount in zip(self.other_items, self.other_amounts)
+            ),
+        )
+        return tuple((label, amount) for label, amount in items if amount)
+
+    @property
+    def receipt_lines(self):
+        """บรรทัดในตารางของใบสำคัญรับเงิน: receipt_items ที่มีหัวข้อค่าใช้จ่ายอื่นๆ (ไม่มียอด = None) คั่นก่อนรายการของมัน
+
+        ทุกรายการชื่อเดียวกับหัวข้ออยู่แล้วไม่ต้องพิมพ์หัวข้อซ้ำ
+        """
+        count = sum(1 for amount in self.other_amounts if amount)
+        if not count or all(name == self.other_heading for name, _, _ in self.other_items):
+            return self.receipt_items
+        before, others = self.receipt_items[:-count], self.receipt_items[-count:]
+        return (*before, (self.other_heading, None), *((f"- {label}", amount) for label, amount in others))
 
 
 def payee_assignment(reservation):
@@ -301,6 +409,12 @@ def trip_period(reservation):
     return start, end
 
 
+def has_actual_times(reservation):
+    """trip_period เป็นเวลาที่ พขร. บันทึกจริงทั้งสองค่า ไม่ใช่เวลาตามใบขอ"""
+    assignment = payee_assignment(reservation)
+    return bool(assignment and assignment.started_at and assignment.completed_at)
+
+
 def trip_duration(reservation):
     """(วัน, ชั่วโมง) ของทริป นับจาก trip_period"""
     start, end = trip_period(reservation)
@@ -309,27 +423,22 @@ def trip_duration(reservation):
 
 
 # ---------------------------------------------------------------------------
-# พิมพ์ทับแบบฟอร์ม PDF เปล่า
+# พิมพ์ข้อมูลลงแบบฟอร์ม
 #
-# พิกัดวัดจากแบบฟอร์มเปล่าเป็น pt: x จากซ้าย, y จากบนของเส้นประ/เส้นกรอบของบรรทัด ถ้าสร้างฟอร์มเปล่าใหม่
-# (scripts/prepare_car_finance_forms.py) ต้องวัดพิกัดด้านล่างใหม่
+# พิกัดเป็น pt: x จากซ้าย, y จากบนของเส้นประ/เส้นกรอบของบรรทัดใน car_reservation_finance_forms
 # ---------------------------------------------------------------------------
 
-STATIC = pathlib.Path(__file__).resolve().parent.parent / "web/static"
-FORMS_DIR = STATIC / "data/car_reservation_finance"
-FONT_NAME = "THSarabunNew"
-FONT_PATH = STATIC / "fonts/THSarabunNew.ttf"
 FONT_SIZE = 16
-MIN_FONT_SIZE = 11
-PAGE_WIDTH, PAGE_HEIGHT = 612, 792
+MIN_FONT_SIZE = 11  # ช่องที่ฟอร์มจำกัดความยาวไว้ไม่เล็กกว่านี้
+SMALLEST_FONT_SIZE = 8  # ข้อความจากใบขอ (ชื่อ ผู้ร่วมเดินทาง) ที่ไม่ได้จำกัดตามช่อง
 BASELINE_RAISE = 4.5  # ตัวอักษรอยู่เหนือเส้นประเท่านี้
-LINE_STEP = 21.8
 
 # ช่วงแนวนอน (x0, x1) ของช่องที่ซ้ำกันทั้งสองฟอร์ม
 MEMO_NUMBER = (203, 380)
 MEMO_DATE = (432, 551)
 NAME = (160, 289)
 WITH_CELL = (345, 551)
+WITH_NEXT = (71, 551)
 PURPOSE_FIRST = (190, 551)
 PURPOSE_NEXT = (76, 551)
 DATE_CELL = (471, 553)
@@ -337,17 +446,16 @@ TIME_CELL = (97, 138)
 TRIP_DAYS = (281, 324)
 TRIP_HOURS = (353, 402)
 ALLOWANCE_TYPE = (167, 310)
+LODGING_TYPE = (170.35, 310)
 DAYS_CELL = (351, 387)
 AMOUNT_CELL = (444, 521)
 WORDS_CELL = (176, 378)
 EVIDENCE_CELL = (111, 175)
 SIGNER_CELL = (279, 434)
-BOX_OFFICE_X = 284.4  # กลางช่องสี่เหลี่ยม "สำนักงาน"
-BOX_SELF_X = 393.9  # กลางช่องสี่เหลี่ยม "ข้าพเจ้า"
 BOX_HALF = 6
 BOX_RISE = 12.8
 
-# y (จากบน) ของแต่ละบรรทัดหน้า 1 ฟอร์มเบี้ยเลี้ยงมีบรรทัดเส้นประเพิ่ม 1 บรรทัดก่อนถึงส่วนวันเดินทาง
+# y (จากบน) ของแต่ละบรรทัดหน้า 1
 PAGE1_ROWS = {
     "memo": 252.1,
     "name": 273.9,
@@ -367,40 +475,59 @@ PAGE1_ROWS = {
     "evidence": 633.7,
     "signer": 707.3,
 }
-PAGE1_SHIFT = {"travel": 0, "allowance": LINE_STEP}
-  # ไม่เลื่อนตามฟอร์ม
 
 # หน้า 2 (ส่วนรับเงิน): y ของบรรทัด
-PAGE2_ROWS = {
-    "travel": {"received": 342.9, "words": 364.7, "payee": 426.3},
-    "allowance": {"received": 364.2, "words": 386.0, "payee": 447.6},
-}
+PAGE2_ROWS = {"received": 342.9, "words": 364.7, "payee": 426.3}
 PAGE2_RECEIVED_CELL = (437, 516)
 PAGE2_WORDS_CELL = (74, 360)
 PAGE2_PAYEE_CELL = (121, 267)
 
-# หน้า 3: ใบสำคัญรับเงิน (เฉพาะฟอร์ม travel)
-RECEIPT_NAME = (209, 366)
+OTHER_HEADING = (142, 414)  # หน้า 1 ช่อง "ค่าใช้จ่ายอื่น"
+
+# หน้า 3: ใบสำคัญรับเงิน
+RECEIPT_NAME = (177, 334)
 RECEIPT_NAME_LINE = 139.0  # บรรทัดจุดไข่ปลาที่เป็นตัวอักษร: ยกตัวหนังสือให้อยู่เหนือจุดเล็กน้อย
-RECEIPT_ITEM_X = 110
+RECEIPT_ITEM = (95, 417)
+# ตัวอักษรที่เหลือให้ชื่อรายการ เมื่อต่อท้ายด้วยอัตราและจำนวนวันที่ยาวที่สุดที่คาดไว้
+RECEIPT_NAME_MAX = int((322 - 4) / (CHAR_EM * MIN_FONT_SIZE)) - len("- (99,999.99 บาท x 99.5 วัน)")
 RECEIPT_FIRST_ROW = 285.0
-RECEIPT_AMOUNT_RIGHT = 503
-RECEIPT_SATANG_CENTER = 520.5
+RECEIPT_AMOUNT_RIGHT = 490
+RECEIPT_SATANG_CENTER = 507.5
 RECEIPT_TOTAL_LINE = 546.0
-RECEIPT_WORDS = (162, 445)
+RECEIPT_WORDS = (149, 432)
 RECEIPT_WORDS_LINE = 613.0
 
 
-def _register_font():
-    if FONT_NAME not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(FONT_NAME, str(FONT_PATH)))
+def printable(value):
+    """ข้อความบรรทัดเดียวที่พิมพ์ลงเอกสารได้: อักขระควบคุม (เช่นที่ติดมาจากการวางข้อความ) เป็นช่องว่าง"""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]+", " ", str(value))
 
 
-def _fitted_size(text, width):
+def fit(text, width):
+    """(ข้อความ, ขนาดตัวอักษร) ที่พอดีความกว้าง ย่อจนเล็กสุดแล้วยังไม่พอ ตัดท้ายด้วย ..."""
+
+    def too_wide(candidate):
+        return pdfmetrics.stringWidth(candidate, FONT_NAME, size) > width
+
     size = FONT_SIZE
-    while size > MIN_FONT_SIZE and pdfmetrics.stringWidth(text, FONT_NAME, size) > width:
+    while size > SMALLEST_FONT_SIZE and too_wide(text):
         size -= 0.5
-    return size
+    if too_wide(text):
+        while text and too_wide(text + "..."):
+            text = text[:-1]
+        text = text.rstrip() + "..."
+    return text, size
+
+
+def traveler_lines(reservation, widths):
+    """ผู้ร่วมเดินทางในช่อง "พร้อมด้วย" และเส้นประบรรทัดถัดไป ย่อตัวอักษรเท่าที่จำเป็นให้พอดีสองบรรทัด"""
+    text = printable(reservation.extra_travelers or "").strip()
+    size = FONT_SIZE
+    while size > SMALLEST_FONT_SIZE and len(_wrap(text, widths, size)) > len(widths):
+        size -= 0.5
+    lines = _wrap(text, widths, size)
+    last = len(widths) - 1
+    return lines[:last] + ([" ".join(lines[last:])] if lines[last:] else [])
 
 
 def max_chars(cell):
@@ -412,20 +539,13 @@ def max_chars(cell):
 
 def put(pdf, text, cell, line, align="center"):
     """พิมพ์ text ลงช่อง cell=(x0, x1) บนเส้น y=line (จากบน) ย่อขนาดตัวอักษรถ้าไม่พอดี"""
-    text = str(text)
+    text = printable(text)
     if not text:
         return
     x0, x1 = cell
-    width = x1 - x0 - 4
-    size = _fitted_size(text, width)
-    pdf.setFont(FONT_NAME, size)
-    y = PAGE_HEIGHT - line + BASELINE_RAISE
-    if align == "right":
-        pdf.drawRightString(x1 - 2, y, text)
-    elif align == "left":
-        pdf.drawString(x0 + 2, y, text)
-    else:
-        pdf.drawCentredString((x0 + x1) / 2, y, text)
+    text, size = fit(text, x1 - x0 - 4)
+    x = {"left": x0 + 2, "right": x1 - 2, "center": (x0 + x1) / 2}[align]
+    draw_text(pdf, x, PAGE_HEIGHT - line + BASELINE_RAISE, text, FONT_NAME, size, align)
 
 
 def check(pdf, center_x, row_line):
@@ -446,14 +566,14 @@ def check(pdf, center_x, row_line):
     )
 
 
-def _wrap(text, widths):
+def _wrap(text, widths, size=FONT_SIZE):
     """ตัดข้อความเป็นหลายบรรทัดตามความกว้างของแต่ละบรรทัด (ภาษาไทยไม่มีช่องว่างจึงตัดตามตัวอักษร)"""
     combining = set("ะัาิีึืุูเแโใไ็่้๊๋์ํ")  # ห้ามขึ้นบรรทัดใหม่ด้วยอักขระกลุ่มนี้ที่ต้องติดตัวก่อนหน้า
     lines, current = [], ""
     for char in text:
         candidate = current + char
         limit = widths[min(len(lines), len(widths) - 1)]
-        too_wide = pdfmetrics.stringWidth(candidate, FONT_NAME, FONT_SIZE) > limit
+        too_wide = pdfmetrics.stringWidth(candidate, FONT_NAME, size) > limit
         if too_wide and current and char not in combining:
             space = current.rfind(" ")
             if space > len(current) // 2:  # ตัดที่ช่องว่างถ้าไม่ทำให้บรรทัดสั้นเกินไป
@@ -477,19 +597,18 @@ def _count(value):
     return f"{value.normalize():f}" if value else ""
 
 
-def _reservation_page1(pdf, doc, reservation, data):
-    shift = PAGE1_SHIFT[doc]
-    rows = {
-        key: line if key in ("memo", "name", "with") else line + shift
-        for key, line in PAGE1_ROWS.items()
-    }
+def _reservation_page1(pdf, reservation, data):
+    rows = PAGE1_ROWS
     put(pdf, data.memo_number, MEMO_NUMBER, rows["memo"], "left")
     if data.memo_date:
         put(pdf, thai_date(data.memo_date), MEMO_DATE, rows["memo"])
     put(pdf, payee_name(reservation), NAME, rows["name"])
-    put(pdf, reservation.extra_travelers, WITH_CELL, rows["with"], "left")
+    with_cells = (WITH_CELL, WITH_NEXT)
+    travelers = traveler_lines(reservation, [x1 - x0 - 4 for x0, x1 in with_cells])
+    for index, (cell, text) in enumerate(zip(with_cells, travelers)):
+        put(pdf, text, cell, rows["with"] + LINE_STEP * index, "left")
 
-    purpose = f"{reservation.request_reason} ณ {reservation.location}".strip()
+    purpose = printable(f"{reservation.request_reason} ณ {reservation.location}").strip()
     first_width = PURPOSE_FIRST[1] - PURPOSE_FIRST[0] - 4
     next_width = PURPOSE_NEXT[1] - PURPOSE_NEXT[0] - 4
     lines = _wrap(purpose, [first_width, next_width])[:3]
@@ -513,13 +632,15 @@ def _reservation_page1(pdf, doc, reservation, data):
         put(pdf, data.allowance_type, ALLOWANCE_TYPE, rows["allowance"])
         put(pdf, _count(data.allowance_days), DAYS_CELL, rows["allowance"])
         put(pdf, money(data.allowance_amount), AMOUNT_CELL, rows["allowance"], "right")
+    put(pdf, data.printed_lodging_type, LODGING_TYPE, rows["lodging"], "left")
     if data.lodging_amount:
         put(pdf, _count(data.lodging_days), DAYS_CELL, rows["lodging"])
         put(pdf, money(data.lodging_amount), AMOUNT_CELL, rows["lodging"], "right")
     if data.vehicle_cost:
         put(pdf, money(data.vehicle_cost), AMOUNT_CELL, rows["vehicle"], "right")
-    if data.meal_total:
-        put(pdf, money(data.meal_total), AMOUNT_CELL, rows["other"], "right")
+    if data.other_total:
+        put(pdf, data.other_heading, OTHER_HEADING, rows["other"], "left")
+        put(pdf, money(data.other_total), AMOUNT_CELL, rows["other"], "right")
     put(pdf, thai_baht_text(data.total), WORDS_CELL, rows["total"])
     put(pdf, money(data.total), AMOUNT_CELL, rows["total"], "right")
     if data.evidence_count:
@@ -527,8 +648,8 @@ def _reservation_page1(pdf, doc, reservation, data):
     put(pdf, payee_name(reservation), SIGNER_CELL, rows["signer"])
 
 
-def _reservation_page2(pdf, doc, reservation, data):
-    rows = PAGE2_ROWS[doc]
+def _reservation_page2(pdf, reservation, data):
+    rows = PAGE2_ROWS
     put(pdf, money(data.total), PAGE2_RECEIVED_CELL, rows["received"], "right")
     put(pdf, f"({thai_baht_text(data.total)})", PAGE2_WORDS_CELL, rows["words"])
     put(pdf, payee_name(reservation), PAGE2_PAYEE_CELL, rows["payee"])
@@ -536,12 +657,11 @@ def _reservation_page2(pdf, doc, reservation, data):
 
 def _receipt_page(pdf, reservation, data):
     put(pdf, payee_name(reservation), RECEIPT_NAME, RECEIPT_NAME_LINE)
-    for index, ((rate, days), amount) in enumerate(zip(data.meal_rows, data.meal_amounts)):
+    for index, (description, amount) in enumerate(data.receipt_lines):
         line = RECEIPT_FIRST_ROW + LINE_STEP * index
-        description = f"เงินช่วยเหลือค่าอาหาร พขร. ({money(rate)} บาท x {_count(days)} วัน)"
-        pdf.setFont(FONT_NAME, FONT_SIZE)
-        pdf.drawString(RECEIPT_ITEM_X, PAGE_HEIGHT - line + BASELINE_RAISE, description)
-        _amount_with_satang(pdf, amount, line)
+        put(pdf, description, RECEIPT_ITEM, line, "left")
+        if amount is not None:
+            _amount_with_satang(pdf, amount, line)
     _amount_with_satang(pdf, data.total, RECEIPT_TOTAL_LINE)
     put(pdf, f"{thai_baht_text(data.total)}", RECEIPT_WORDS, RECEIPT_WORDS_LINE)
 
@@ -557,28 +677,17 @@ def _amount_with_satang(pdf, amount, line):
     pdf.drawCentredString(RECEIPT_SATANG_CENTER, y, f"{satang:02d}" if satang else "-")
 
 
-def render(doc, reservation, data):
-    """PDF (bytes) ของเอกสาร doc ("travel" | "allowance") ของใบขอที่เสร็จสิ้นแล้ว"""
-    _register_font()
-    base = PdfReader(str(FORMS_DIR / DOCUMENT_PDFS[doc]))
-    overlays = {}
-    for page_number in range(len(base.pages)):
-        buffer = io.BytesIO()
-        pdf = canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
-        if page_number == 0:
-            _reservation_page1(pdf, doc, reservation, data)
-        elif page_number == 1:
-            _reservation_page2(pdf, doc, reservation, data)
-        else:
-            _receipt_page(pdf, reservation, data)
-        pdf.save()
-        buffer.seek(0)
-        overlays[page_number] = PdfReader(buffer).pages[0]
+FILL_PAGES = {"page1": _reservation_page1, "page2": _reservation_page2, "receipt": _receipt_page}
 
-    writer = PdfWriter()
-    for page_number, page in enumerate(base.pages):
-        page.merge_page(overlays[page_number])
-        writer.add_page(page)
-    output = io.BytesIO()
-    writer.write(output)
-    return output.getvalue()
+
+def render(doc, reservation, data):
+    """PDF (bytes) ของเอกสาร doc (key ของ DOCUMENT_LABELS) ของใบขอที่เสร็จสิ้นแล้ว"""
+    register_fonts()
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
+    for page in PAGES[doc]:
+        draw_page(pdf, page)
+        FILL_PAGES[page](pdf, reservation, data)
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()

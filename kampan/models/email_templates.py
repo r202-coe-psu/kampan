@@ -30,6 +30,7 @@ EMAIL_TYPE = [
     ("car_reservation_close_disputed", "จองรถ: ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
     ("car_reservation_vehicle_count_reduced", "จองรถ: ผู้จัดรถจัดรถน้อยกว่าที่ขอ"),
     ("car_reservation_reimbursement_sent", "จองรถ: ส่งเบิกให้การเงิน"),
+    ("car_reservation_reimbursement_completed", "จองรถ: การเงินเบิกแล้ว"),
     ("ma_assigned", "MA: แจ้งมอบหมายผู้รับผิดชอบ"),
     ("ma_expiry", "MA: เตือนใกล้หมดอายุ / สิ้นสุดสัญญา"),
     ("ma_payment", "MA: เตือนครบกำหนดจ่ายงวด"),
@@ -158,6 +159,11 @@ EMAIL_TYPE_INFO = {
         "system": "car_reservation",
         "recipient": "เจ้าหน้าที่การเงินทุกคนขององค์กร",
         "trigger": "เมื่อผู้จัดรถส่งเบิกใบขอที่ปิดงานแล้ว",
+    },
+    "car_reservation_reimbursement_completed": {
+        "system": "car_reservation",
+        "recipient": "ผู้ที่กดส่งเบิกใบนั้น",
+        "trigger": "เมื่อการเงินกดเบิกแล้ว (แก้กลับแล้วกดใหม่จะส่งอีกครั้ง)",
     },
     "ma_assigned": {
         "system": "procurement",

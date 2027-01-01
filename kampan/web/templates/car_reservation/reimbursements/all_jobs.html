@@ -6,14 +6,14 @@
 {% import '/base/html-renderer.html' as renderer %}
 {% import '/base/components/paginations/pagination.html' as paginated %}
 
-{% block title %}งานทั้งหมด{% endblock %}
+{% block title %}คำขอทั้งหมด{% endblock %}
 {% block page_icon %}ph-stack{% endblock %}
-{% block page_subtitle %}งานที่อนุมัติแล้วและเสร็จสิ้นของหน่วยงาน เลือกงานที่ต้องเบิกแล้วส่งให้การเงิน{% endblock %}
+{% block page_subtitle %}คำขอที่อนุมัติแล้วและเสร็จสิ้นของหน่วยงาน เลือกคำขอที่ต้องเบิกแล้วส่งให้การเงิน{% endblock %}
 
 {% block content %}
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">
-    {{ ListHeader('รายการงาน', pagination.total) }}
+    {{ ListHeader('รายการคำขอ', pagination.total) }}
     <form method="get" class="flex flex-col gap-3 rounded-box border border-base-300 p-4" data-role="job-filters">
       <input type="hidden" name="organization_id" value="{{ organization.id }}" />
       <div class="grid grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
@@ -156,9 +156,9 @@
     </nav>
     {% endif %}
     {% elif filters.active or state %}
-    {{ EmptyState('ph-magnifying-glass', 'ไม่พบงานที่ตรงกับตัวกรอง', description='ลองเปลี่ยนคำค้นหรือล้างตัวกรอง') }}
+    {{ EmptyState('ph-magnifying-glass', 'ไม่พบคำขอที่ตรงกับตัวกรอง', description='ลองเปลี่ยนคำค้นหรือล้างตัวกรอง') }}
     {% else %}
-    {{ EmptyState('ph-stack', 'ยังไม่มีงาน', description='คำขอที่อนุมัติแล้วจะแสดงที่นี่') }}
+    {{ EmptyState('ph-stack', 'ยังไม่มีคำขอ', description='คำขอที่อนุมัติแล้วจะแสดงที่นี่') }}
     {% endif %}
   </div>
 </div>
