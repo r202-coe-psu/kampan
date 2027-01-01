@@ -727,7 +727,15 @@ def _default_drivers_by_car(organization, start, end, exclude_id=None):
     driver_ids = {car.id: _ref_id(car.default_driver) for car in cars}
     if not driver_ids:
         return {}
-    names = {driver.id: driver.get_name() for driver in flow.assignable_drivers(organization)}
+    # เงื่อนไขเดียวกับ flow.assignable_drivers แต่ดึงชื่อทีเดียวแทน dereference ทีละคน
+    members = (
+        models.OrganizationUserRole.objects(
+            organization=organization, status="active", roles="driver"
+        )
+        .only("user")
+        .no_dereference()
+    )
+    names = _user_names({_ref_id(member.user) for member in members} & set(driver_ids.values()))
     reservations = (
         flow.overlapping_reservations(organization, start, end, exclude_id=exclude_id)
         .only("assignments.driver")

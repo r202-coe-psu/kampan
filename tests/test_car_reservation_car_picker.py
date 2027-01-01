@@ -4,6 +4,7 @@
 import datetime
 import re
 
+import mongomock
 import pytest
 from lxml import html as lxml_html
 
@@ -1163,6 +1164,33 @@ def test_a_default_driver_who_is_no_longer_a_driver_is_not_offered(picker_world)
 
     row = row_of(picker_world.text(picker_world.window()), picker_world.car)
     assert row.get("data-default-driver") is None
+
+
+def test_default_drivers_take_the_same_number_of_queries_however_many_drivers_there_are(
+    picker_world, create_user, assign_user_to_org, monkeypatch
+):
+    queried = []
+    find = mongomock.collection.Collection.find
+
+    def counting_find(self, *args, **kwargs):
+        queried.append(self.name)
+        return find(self, *args, **kwargs)
+
+    monkeypatch.setattr(mongomock.collection.Collection, "find", counting_find)
+
+    def queries():
+        queried.clear()
+        found = car_timeline._default_drivers_by_car(picker_world.org, DAY, DAY + HOUR)
+        assert found[picker_world.car.id].name == picker_world.driver.get_name()
+        return len(queried)
+
+    set_default_driver(picker_world.car, picker_world.driver)
+    before = queries()
+    for number in range(5):
+        user = create_user(f"Driver{number}", "Wheel")
+        assign_user_to_org(user, picker_world.org, roles=["driver"])
+
+    assert queries() == before
 
 
 def test_approve_and_urgent_forms_have_a_default_driver_note_per_slot_but_insert_does_not(
