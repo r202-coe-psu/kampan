@@ -124,6 +124,10 @@ class ConcurrentChangeError(FlowError):
     """มีคนอื่นเปลี่ยนคำขอนี้ไปก่อนระหว่างที่เรากำลังบันทึก"""
 
 
+class AlreadyInsertedError(FlowError):
+    """งานแทรกนี้บันทึกไปแล้ว (กดบันทึกซ้ำจากฟอร์มเดียวกัน)"""
+
+
 class CarConflictError(FlowError):
     """รถคันนี้มีคำขอ (CarReservation) อื่นในช่วงเวลาที่ทับกัน: เก็บคำขอที่ชนไว้ให้ view ทำลิงก์ไปหน้ารายละเอียด"""
 
@@ -814,16 +818,22 @@ def _write_change(app, log, times, *, assignment=None, inserted=None):
     open_car = {"completed_at": None}
     if assignment is not None:
         open_car["assignment_id"] = assignment.assignment_id
+    not_inserted = {"inserted_jobs.insert_id": {"$ne": inserted.insert_id}} if inserted else {}
     try:
         _update_if(
             app,
-            {"status": "active", **_stored_times(app), "assignments": {"$elemMatch": open_car}},
+            {
+                "status": "active",
+                **_stored_times(app),
+                "assignments": {"$elemMatch": open_car},
+                **not_inserted,
+            },
             _time_values(times) if changed else {},
             log,
             push={"inserted_jobs": inserted.to_mongo()} if inserted else None,
         )
-    except ConcurrentChangeError:
-        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
+    except ConcurrentChangeError as error:
+        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD) from error
     if not changed:
         return
 
@@ -874,16 +884,42 @@ def change_time(app, user, times, seen=None) -> TripTimes | None:
     return before
 
 
-def insert_job(app, dispatcher, assignment, location, reason, *, times=None, seen=None):
+def _is_inserted(app, inserted) -> bool:
+    return any(
+        (job.insert_id, job.assignment_id, job.location, job.reason)
+        == (inserted.insert_id, inserted.assignment_id, inserted.location, inserted.reason)
+        for job in app.inserted_jobs
+    )
+
+
+def insert_job(
+    app, dispatcher, assignment, location, reason, *, times=None, seen=None, insert_id=None
+):
     """ผู้จัดรถแทรกงานให้ พขร. ของชุด assignment และแก้เวลางานหลักได้พร้อมกัน
 
     times = เวลาใหม่ของงานหลัก (ไม่ระบุหรือเท่าเดิม = ไม่แก้) คืน (งานแทรก, เวลาเดิม หรือ None ถ้าเวลาไม่เปลี่ยน)
+    insert_id = id ที่ฟอร์มสร้างไว้ตอนเปิดหน้า: ส่งงานเดิมซ้ำได้ AlreadyInsertedError ไม่ถูกเพิ่มสองครั้ง
     """
     if not can_create_insert(app.organization, dispatcher):
         raise FlowError("ไม่มีสิทธิ์แทรกงาน")
+    inserted = None
+    if assignment is not None:
+        inserted = models.car_reservations.InsertedJob(
+            assignment_id=assignment.assignment_id,
+            location=location,
+            reason=reason,
+            created_by=dispatcher,
+        )
+        if bson.ObjectId.is_valid(insert_id or ""):
+            inserted.insert_id = bson.ObjectId(insert_id)
+        if _is_inserted(app, inserted):
+            raise AlreadyInsertedError("แทรกงานนี้ไปแล้ว")
+        if any(job.insert_id == inserted.insert_id for job in app.inserted_jobs):
+            # กดย้อนกลับมาแก้ฟอร์มเดิมเป็นงานใหม่: ไม่ใช่การส่งซ้ำ
+            inserted.insert_id = bson.ObjectId()
     if (
-        not can_insert_into(app, dispatcher)
-        or assignment is None
+        inserted is None
+        or not can_insert_into(app, dispatcher)
         or assignment.assignment_id not in {a.assignment_id for a in open_assignments(app)}
     ):
         raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
@@ -893,12 +929,6 @@ def insert_job(app, dispatcher, assignment, location, reason, *, times=None, see
     times = times or before
     if times != before:
         check_times(app, times)
-    inserted = models.car_reservations.InsertedJob(
-        assignment_id=assignment.assignment_id,
-        location=location,
-        reason=reason,
-        created_by=dispatcher,
-    )
     inserted.validate()
     log = _new_log(
         "inserted",
@@ -908,7 +938,13 @@ def insert_job(app, dispatcher, assignment, location, reason, *, times=None, see
         changes=_time_changes(app, times),
         is_acting=is_acting_for_step(app, dispatcher, "dispatcher"),
     )
-    _write_change(app, log, times, assignment=assignment, inserted=inserted)
+    try:
+        _write_change(app, log, times, assignment=assignment, inserted=inserted)
+    except ConcurrentChangeError:
+        app.reload()
+        if _is_inserted(app, inserted):  # อีกคำสั่งของการกดซ้ำบันทึกไปก่อนเสี้ยววินาที
+            raise AlreadyInsertedError("แทรกงานนี้ไปแล้ว") from None
+        raise
     return inserted, before if times != before else None
 
 

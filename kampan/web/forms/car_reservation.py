@@ -2,6 +2,7 @@ import datetime
 import io
 import re
 
+from bson import ObjectId
 from PIL import Image, UnidentifiedImageError
 from flask_wtf.file import FileAllowed, FileField, FileRequired
 from wtforms import fields, validators, widgets
@@ -488,6 +489,8 @@ class InsertJobForm(ThaiFlaskForm):
     """
 
     main_job = fields.HiddenField("งานหลัก")  # flow.MainJob.key
+    # id ของงานแทรกที่จะบันทึก สร้างตอนเปิดหน้า กดบันทึกซ้ำจึงได้งานเดียว
+    insert_id = fields.HiddenField(default=lambda: str(ObjectId()))
     new = fields.FormField(TripTimeForm, "เวลาใหม่ของงานหลัก")
     location = fields.StringField(
         "สถานที่",

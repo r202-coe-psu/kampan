@@ -50,6 +50,7 @@
       class="card bg-base-100 border border-base-300 shadow-sm" data-role="insert-form">
   <div class="card-body gap-8">
     {{ form.csrf_token }}
+    {{ form.insert_id }}
     <div id="main-job" class="flex flex-col gap-8">
       {% if main %}
       {% include "/car_reservation/requests/_main_job.html" %}

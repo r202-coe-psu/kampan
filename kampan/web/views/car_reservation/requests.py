@@ -688,6 +688,15 @@ def create_insert():
             if main_times:
                 try:
                     return save_insert(user, form, main, main_times)
+                except flow.AlreadyInsertedError:
+                    flash("แทรกงานเรียบร้อยแล้ว", "success")
+                    return redirect(
+                        url_for(
+                            "car_reservation.requests.detail",
+                            request_id=main.reservation.id,
+                            organization_id=organization.id,
+                        )
+                    )
                 except flow.ConcurrentChangeError as error:
                     save_error = str(error)
                     # เวลาที่พิมพ์ไว้อิงเวลาเก่า: แสดงเวลาล่าสุดของงานหลักให้ตรวจใหม่ ส่วนงานแทรกที่กรอกไว้ยังอยู่
@@ -719,10 +728,11 @@ def save_insert(user, form, main, main_times):
         reservation,
         user,
         main.assignment,
-        form.location.data,
-        form.request_reason.data,
+        form.location.data.strip(),
+        form.request_reason.data.strip(),
         times=main_times,
-        seen=form.new.form.seen.data,
+        seen=form.new.form.seen.data or "",
+        insert_id=form.insert_id.data,
     )
     utils.car_reservation_email.notify(reservation, "inserted", previous_times=before, inserted=inserted)
     flash("แทรกงานและแก้เวลางานหลักเรียบร้อยแล้ว" if before else "แทรกงานเรียบร้อยแล้ว", "success")
