@@ -557,7 +557,7 @@ def time_check(reservation, form):
     if times is None:
         return {"state": "incomplete", "message": PICKUP_TIME_REQUIRED}
     if times == flow.TripTimes.of(reservation):
-        return {"state": "unchanged", "message": "ยังไม่ได้เปลี่ยนเวลา"}
+        return {"state": "unchanged", "message": "ไม่มีการแก้ไขเวลาของงานหลัก"}
     try:
         flow.check_times(reservation, times)
     except flow.FlowError as error:
