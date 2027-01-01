@@ -39,6 +39,24 @@
   <a class="btn btn-sm btn-primary btn-soft" data-role="edit-request"
      href="{{ url_for('car_reservation.requests.edit', request_id=reservation.id, organization_id=organization.id) }}">แก้ไข</a>
   {% endif %}
+  {% if insert_into | length == 1 %}
+  <a class="btn btn-sm btn-primary btn-soft" data-role="insert-into"
+     href="{{ url_for('car_reservation.requests.create_insert', organization_id=organization.id, main=insert_into[0].assignment_id) }}"><i class="ph ph-plus-circle" aria-hidden="true"></i> แทรกงาน</a>
+  {% elif insert_into %}
+  {# งานหลายคัน: เลือกว่าจะแทรกให้คันไหน #}
+  <details class="dropdown dropdown-end">
+    <summary class="btn btn-sm btn-primary btn-soft"><i class="ph ph-plus-circle" aria-hidden="true"></i> แทรกงาน <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
+    <ul class="menu dropdown-content z-20 mt-1 w-72 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg">
+      {% for assignment in insert_into %}
+      <li><a data-role="insert-into" href="{{ url_for('car_reservation.requests.create_insert', organization_id=organization.id, main=assignment.assignment_id) }}">{{ assignment.car.license_plate }} · พขร. {{ assignment.driver.get_name() }}</a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if can_change_time %}
+  <button type="button" class="btn btn-sm btn-primary btn-soft" data-role="open-change-time"
+          onclick="document.getElementById('time-modal').showModal()"><i class="ph ph-clock" aria-hidden="true"></i> แก้เวลา</button>
+  {% endif %}
   {% if can_cancel %}
   <button type="button" class="btn btn-sm btn-error btn-soft" data-role="open-cancel"
           onclick="document.getElementById('cancel-modal').showModal()">ยกเลิกคำขอ</button>
@@ -138,6 +156,22 @@
 {% if reservation.extra_travelers and shows_assignment %}
 {% call InfoCard('ผู้ร่วมเดินทาง', icon='ph-users') %}
   {% call Item('ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด', role='extra-travelers', wide=True) %}{{ reservation.extra_travelers }}{% endcall %}
+{% endcall %}
+{% endif %}
+
+{% if parent_job %}
+{% call InfoCard('งานหลัก', role='parent-job') %}
+  {% call Item('แทรกอยู่ในงาน', wide=True) %}<a class="link link-primary" href="{{ url_for('car_reservation.requests.detail', request_id=parent_job.id, organization_id=organization.id) }}">{{ parent_job.request_reason or parent_job.location }}</a> · {{ trip_window(parent_job) }} น.{% endcall %}
+{% endcall %}
+{% endif %}
+{% if insert_jobs %}
+{% call InfoCard('งานแทรก', role='insert-jobs') %}
+  {% for job in insert_jobs %}
+  <div class="md:col-span-2" data-role="insert-job">
+    <dt class="text-sm text-base-content/60">{{ trip_window(job) }} น.{% for car in job.cars %} · {{ car.license_plate }}{% endfor %}</dt>
+    <dd class="flex flex-wrap items-center gap-2 break-words font-medium"><a class="link link-primary" href="{{ url_for('car_reservation.requests.detail', request_id=job.id, organization_id=organization.id) }}">{{ job.request_reason or job.location }}</a>{{ status_badge.render(job) }}</dd>
+  </div>
+  {% endfor %}
 {% endcall %}
 {% endif %}
 
@@ -377,6 +411,30 @@
   })();
 </script>
 {% endif %}
+{% endif %}
+{% if can_change_time %}
+<dialog id="time-modal" class="modal" data-role="time-modal">
+  <div class="modal-box max-w-2xl">
+    <h3 class="mb-3 text-lg font-bold">แก้เวลางาน</h3>
+    <form method="post" class="flex flex-col gap-3"
+          action="{{ url_for('car_reservation.requests.change_time', request_id=reservation.id, organization_id=organization.id) }}">
+      {{ time_change_form.csrf_token }}
+      {% if time_change_error %}
+      <div role="alert" class="alert alert-error alert-soft text-sm" data-role="time-change-error">
+        <i class="ph ph-warning-circle text-lg" aria-hidden="true"></i><span class="break-words">{{ time_change_error }}</span>
+      </div>
+      {% endif %}
+      {% with in_dialog = true %}{% include "/car_reservation/requests/_time_change.html" %}{% endwith %}
+      <p class="text-sm text-base-content/60">บันทึกแล้วระบบแจ้งเวลาเดิมและเวลาใหม่ให้ผู้ขอ ผู้ติดต่อ และพนักงานขับรถ</p>
+      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>
+        <button type="submit" class="btn btn-primary">บันทึกเวลา</button>
+      </div>
+    </form>
+  </div>
+  <form method="dialog" class="modal-backdrop"><button>ปิด</button></form>
+</dialog>
+{% if reopen_time_change %}<script>document.getElementById('time-modal').showModal();</script>{% endif %}
 {% endif %}
 {% if approver_form %}
 <dialog id="approver-modal" class="modal" data-role="approver-modal">

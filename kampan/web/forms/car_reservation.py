@@ -440,10 +440,54 @@ def chosen_assignments(form):
     return chosen, half_filled
 
 
-class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
-    """ผู้จัดรถเพิ่มคำขอแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น: งานสั้น ไม่ผ่านการอนุมัติ
+class TripTimeForm(TripTimesMixin, ThaiForm):
+    """เวลาใหม่ของงานที่อนุมัติแล้ว ซ้อนในฟอร์มอื่นจึงไม่มี CSRF ของตัวเอง
 
-    choices ของรถ/พขร. ตั้งจาก org ตอนสร้างหน้า ส่วนสิทธิ์และเวลาชนกันตรวจที่ engine
+    เวลากลับเท่ากับเวลาออกผ่านที่นี่ได้ เพราะใบขอเก่ามีแบบนั้นและผู้จัดรถอาจไม่ได้แก้เวลา (engine ตรวจเมื่อแก้จริง)
+    """
+
+    departure_date = fields.DateField("วันออกเดินทาง", validators=[validators.DataRequired()])
+    departure_time = fields.TimeField("เวลาออกเดินทาง", validators=[validators.DataRequired()])
+    return_date = fields.DateField("วันกลับ", validators=[validators.DataRequired()])
+    return_time = fields.TimeField("เวลากลับ", validators=[validators.DataRequired()])
+    pickup_time = fields.TimeField("เวลารับ", validators=[validators.Optional()])
+    # เวลาที่ผู้ใช้เห็นตอนเปิดฟอร์ม (flow.TripTimes.token) ไว้จับว่ามีคนแก้ไปก่อน
+    seen = fields.HiddenField()
+
+    def prefill(self, times):
+        """ใส่เวลาปัจจุบันของงาน ทับค่าที่ส่งมากับฟอร์มด้วย (ช่องที่ยังมี raw_data จะแสดงค่าที่ส่งมาแทน data)"""
+        for field in self:
+            field.raw_data = None
+        self.departure_date.data = times.departure.date()
+        self.departure_time.data = times.departure.time()
+        end = times.return_ or times.departure
+        self.return_date.data = end.date()
+        self.return_time.data = end.time()
+        self.pickup_time.data = _parse_hhmm(times.pickup_time)
+        self.seen.data = times.token
+
+
+class TimeChangeForm(ThaiFlaskForm):
+    """ผู้จัดรถแก้เวลางานจากหน้ารายละเอียด"""
+
+    new = fields.FormField(TripTimeForm, "เวลาใหม่")
+
+
+class MainJobFilterForm(ThaiForm):
+    """ค้นหางานหลักในหน้าเพิ่มคำขอแทรก"""
+
+    q = fields.StringField(
+        "ค้นหา",
+        render_kw={"placeholder": "วัตถุประสงค์ / สถานที่ / ผู้ขอ / พขร. / ทะเบียน", "maxlength": 128},
+    )
+    request_type = fields.SelectField("ประเภท", choices=[], validate_choice=False)
+    date = fields.DateField("วันที่")
+
+
+class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
+    """ผู้จัดรถเพิ่มคำขอแทรกเข้างานหลัก (ใช้รถและ พขร. ของงานหลัก) และแก้เวลางานหลักได้พร้อมกัน
+
+    สิทธิ์ งานหลักที่เลือกได้ และเวลาชนกันตรวจที่ engine
     """
 
     RETURN_DATE_MESSAGE = "วันสิ้นสุดงานต้องไม่ก่อนวันเริ่มงาน"
@@ -454,8 +498,8 @@ class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
         # อ่านตอนใช้งาน: utils กับ forms import วนกัน ตอนสร้าง class นี้ flow อาจยังโหลดไม่เสร็จ
         return utils.car_reservation_flow.INSERT_END_NOT_AFTER_START
 
-    driver = fields.SelectField("พนักงานขับรถ", choices=[], validate_choice=False)
-    car = fields.SelectField("รถ", choices=[], validate_choice=False)
+    main_job = fields.HiddenField("งานหลัก")  # flow.MainJob.key
+    new = fields.FormField(TripTimeForm, "เวลาใหม่ของงานหลัก")
     departure_date = fields.DateField(
         "วันเริ่มงาน", validators=[validators.InputRequired()]
     )
@@ -486,13 +530,13 @@ class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
     contact_name = fields.StringField(
         "ชื่อผู้ติดต่อรับแจ้งสถานะ",
         render_kw={"placeholder": "ชื่อ-นามสกุลผู้ใช้รถจริง"},
-        validators=[validators.DataRequired(), validators.Length(max=256)],
+        validators=[validators.Optional(), validators.Length(max=256)],
     )
     contact_email = fields.EmailField(
         "อีเมลผู้ติดต่อรับแจ้งสถานะ",
         render_kw={"placeholder": "เช่น name@psu.ac.th"},
         validators=[
-            validators.DataRequired(),
+            validators.Optional(),
             validators.Length(max=256),
             validators.Regexp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", message="รูปแบบอีเมลไม่ถูกต้อง"),
         ],

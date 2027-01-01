@@ -158,6 +158,16 @@ def inject_feedback_link():
     }
 
 
+@module.context_processor
+def inject_trip_labels():
+    """ชื่อสั้นของประเภทใบขอ และช่วงเวลาของคำขอแบบบรรทัดเดียว"""
+    flow = utils.car_reservation_flow
+    return {
+        "job_type_labels": dict(flow.JOB_TYPE_CHOICES),
+        "trip_window": lambda reservation: flow.TripTimes.of(reservation).window,
+    }
+
+
 # ไอคอนและคำแนะนำสั้น ๆ ของใบขอแต่ละประเภท ใช้ในหน้าและ modal เลือกประเภท (ชื่อใบขอมาจาก RESERVATION_TYPES)
 REQUEST_TYPE_CARDS = {
     "domestic": ("ph-map-trifold", "ยื่นล่วงหน้า 3–30 วันทำการ"),
