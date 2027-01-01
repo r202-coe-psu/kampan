@@ -5,6 +5,7 @@ Migration: ใบเบิกของ พขร. เหลือใบเดี
 เดิมเก็บแยกเอกสารละใบ (doc = travel / allowance) และค่าอาหาร พขร. อยู่ใน meal_rate_1, meal_days_1, ...
 
 - รวมสองใบของคำขอเดียวกันเป็นใบเดียว แล้วลบใบที่ถูกรวม: เบี้ยเลี้ยงใช้ของใบเบี้ยเลี้ยงถ้ามียอด ที่เหลือใช้ของใบค่าเดินทาง
+  (ใบค่าเดินทางเป็น 0 หรือว่าง ใช้ของใบเบี้ยเลี้ยง)
   ช่องที่สองใบกรอกไม่ตรงกันพิมพ์บอกว่าเก็บค่าไหน
 - ค่าอาหารย้ายเข้า other_expenses {heading, items: [{name, rate, days}]}
   รายการที่กรอกไม่ครบเก็บไว้ตามเดิม (ยอดเป็น 0 เหมือนเดิม) การเงินต้องกรอกให้ครบตอนบันทึกครั้งถัดไป
@@ -39,7 +40,9 @@ def _meals(doc):
 
 
 def _first(name, *docs):
-    return next((doc[name] for doc in docs if doc.get(name) not in (None, "")), None)
+    """ค่าแรกที่กรอกไว้ 0 ใช้ต่อเมื่อไม่มีใบไหนกรอกค่าอื่น"""
+    values = [doc[name] for doc in docs if doc.get(name) not in (None, "")]
+    return next((value for value in values if value), values[0] if values else None)
 
 
 def merge(travel, allowance):

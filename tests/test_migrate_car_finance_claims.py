@@ -102,3 +102,15 @@ def test_a_run_that_stopped_before_deleting_finishes_the_next_time(claims):
     run(claims)
     (record,) = claims.find()
     assert record["vehicle_cost"] == 700 and "doc" not in record
+
+
+def test_a_typed_zero_does_not_hide_the_amount_in_the_other_document(claims):
+    request = ObjectId()
+    old(claims, request, "travel", lodging_amount=0.0, vehicle_cost=0.0)
+    old(claims, request, "allowance", lodging_amount=500.0, allowance_amount=240.0)
+
+    output = run(claims)
+
+    (record,) = claims.find()
+    assert (record["lodging_amount"], record["vehicle_cost"]) == (500.0, 0.0)
+    assert "lodging_amount: travel=0.0 allowance=500.0, kept 500.0" in output
