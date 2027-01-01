@@ -59,6 +59,7 @@ PAGE_BREAK_BEFORE = {"-2-", "ใบสำคัญรับเงิน"}
 PAGE_MARGIN_TOP = "700"
 PAGE_MARGIN_BOTTOM = "400"
 RECEIPT_LINES = 11  # บรรทัดในช่องรายการของใบสำคัญรับเงิน (บรรทัดแรกว่าง) สูงเท่าตารางในฟอร์ม PDF
+RECEIPT_LINE_HEIGHT = "426"  # twip (21.3pt) เท่าบรรทัดเดี่ยวของตัวอักษร 16pt
 RECEIPT_TEXT_INDENT = 993  # ระยะเยื้องซ้าย (twip) ของย่อหน้าเหนือตารางในใบสำคัญรับเงินต้นฉบับ
 
 CHECKED_BOX = ("Wingdings 2", "F052")
@@ -247,7 +248,7 @@ def set_paragraph(paragraph, text, size=None):
     run = etree.SubElement(paragraph, W + "r")
     run.append(rpr)
     t = etree.SubElement(run, W + "t")
-    t.text = str(text)
+    t.text = finance.printable(text)
     t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
 
 
@@ -260,13 +261,13 @@ def _cell_width(tc):
 
 def fill(tc, text, paragraph=0):
     """เติม text ลงช่องตาราง ย่อตัวอักษรถ้ายาวกว่าช่อง (เหมือน PDF) ไม่ให้ขึ้นบรรทัดใหม่จนแถวสูงขึ้น"""
-    text = str(text)
+    text = finance.printable(text)
     if not text:
         return
     paragraphs = tc.findall(W + "p")
     target = paragraphs[min(paragraph, len(paragraphs) - 1)]
     width = _cell_width(tc)
-    size = finance._fitted_size(text, width) if width else None
+    text, size = finance.fit(text, width) if width else (text, None)
     set_paragraph(target, text, size if size and size < FONT_SIZE else None)
 
 
@@ -284,6 +285,7 @@ def _dot_count(text, size=FONT_SIZE):
 
 def write_on_dots(paragraph, after, text):
     """แทนจุดไข่ปลาที่ต่อจาก after ในย่อหน้าด้วย text ไว้กลางเส้น (จุดที่เหลือแบ่งซ้าย-ขวา)"""
+    text = finance.printable(text)
     pattern = re.compile(re.escape(after) + r"(\.+)")
     for t in paragraph.iter(W + "t"):
         match = pattern.search(t.text or "")
@@ -315,7 +317,7 @@ def _purpose_lines(form, reservation):
     first = form.cell("เดินทางไปปฏิบัติราชการ", "เดินทางไปปฏิบัติราชการ")
     following = form.cell("เดินทางไปปฏิบัติราชการ", after=1)
     widths = [_cell_width(first) or 400, _cell_width(following) or 470]
-    purpose = f"{reservation.request_reason} ณ {reservation.location}".strip()
+    purpose = finance.printable(f"{reservation.request_reason} ณ {reservation.location}").strip()
     return finance._wrap(purpose, widths)[:3]
 
 
@@ -327,7 +329,10 @@ def _page1(form, reservation, data):
         fill(form.cell("ตามบันทึก", "ลงวันที่"), finance.thai_date(data.memo_date))
     payee = finance.payee_name(reservation)
     fill(form.cell("ได้อนุมัติให้ข้าพเจ้า", "ได้อนุมัติให้ข้าพเจ้า"), payee)
-    fill(form.cell("พร้อมด้วย", "พร้อมด้วย"), reservation.extra_travelers or "")
+    with_cells = (form.cell("พร้อมด้วย", "พร้อมด้วย"), form.cell("พร้อมด้วย", after=1))
+    widths = [_cell_width(tc) or fallback for tc, fallback in zip(with_cells, (200, 470))]
+    for tc, text in zip(with_cells, finance.traveler_lines(reservation, widths)):
+        fill(tc, text)
 
     for index, line in enumerate(_purpose_lines(form, reservation)):
         if index == 0:
@@ -402,7 +407,8 @@ def _single_spaced(tc):
                 properties.append(spacing)
             else:
                 following.addprevious(spacing)
-        for name, value in (("before", "0"), ("after", "0"), ("line", "240"), ("lineRule", "auto")):
+        # สูงคงที่: ชื่อรายการที่ย่อตัวอักษรต้องไม่ทำให้บรรทัดเตี้ยกว่าช่องจำนวนเงิน
+        for name, value in (("before", "0"), ("after", "0"), ("line", RECEIPT_LINE_HEIGHT), ("lineRule", "exact")):
             spacing.set(W + name, value)
 
 

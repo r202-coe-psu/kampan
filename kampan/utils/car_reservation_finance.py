@@ -6,6 +6,7 @@
 import dataclasses
 import datetime
 import io
+import re
 from decimal import ROUND_HALF_EVEN, Decimal
 
 from reportlab.pdfbase import pdfmetrics
@@ -174,13 +175,18 @@ def version_of(record):
     return record.updated_date.isoformat() if record else ""
 
 
+def stored_now():
+    """เวลาปัจจุบันตามความละเอียดที่ MongoDB เก็บ (มิลลิวินาที) เทียบกับค่าที่อ่านกลับมาได้ตรง"""
+    now = datetime.datetime.now()
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
 def save_document(reservation, form, user, record):
     """เขียนฟอร์มลงใบเบิก record ที่อ่านมา (None = สร้างใหม่)
 
     มีคนอื่นเขียนหลังจากที่อ่าน record: ไม่เขียนทับ แต่ raise SaveConditionError หรือ NotUniqueError
     """
-    now = datetime.datetime.now()
-    now = now.replace(microsecond=now.microsecond // 1000 * 1000)  # MongoDB เก็บแค่มิลลิวินาที
+    now = stored_now()
     if record is not None:
         unchanged = {"updated_date": record.updated_date}
         return _fill(record, form, user, now).save(save_condition=unchanged)
@@ -423,7 +429,8 @@ def trip_duration(reservation):
 # ---------------------------------------------------------------------------
 
 FONT_SIZE = 16
-MIN_FONT_SIZE = 11
+MIN_FONT_SIZE = 11  # ช่องที่ฟอร์มจำกัดความยาวไว้ไม่เล็กกว่านี้
+SMALLEST_FONT_SIZE = 8  # ข้อความจากใบขอ (ชื่อ ผู้ร่วมเดินทาง) ที่ไม่ได้จำกัดตามช่อง
 BASELINE_RAISE = 4.5  # ตัวอักษรอยู่เหนือเส้นประเท่านี้
 
 # ช่วงแนวนอน (x0, x1) ของช่องที่ซ้ำกันทั้งสองฟอร์ม
@@ -431,6 +438,7 @@ MEMO_NUMBER = (203, 380)
 MEMO_DATE = (432, 551)
 NAME = (160, 289)
 WITH_CELL = (345, 551)
+WITH_NEXT = (71, 551)
 PURPOSE_FIRST = (190, 551)
 PURPOSE_NEXT = (76, 551)
 DATE_CELL = (471, 553)
@@ -490,11 +498,36 @@ RECEIPT_WORDS = (149, 432)
 RECEIPT_WORDS_LINE = 613.0
 
 
-def _fitted_size(text, width):
+def printable(value):
+    """ข้อความบรรทัดเดียวที่พิมพ์ลงเอกสารได้: อักขระควบคุม (เช่นที่ติดมาจากการวางข้อความ) เป็นช่องว่าง"""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff\ufffe\uffff]+", " ", str(value))
+
+
+def fit(text, width):
+    """(ข้อความ, ขนาดตัวอักษร) ที่พอดีความกว้าง ย่อจนเล็กสุดแล้วยังไม่พอ ตัดท้ายด้วย ..."""
+
+    def too_wide(candidate):
+        return pdfmetrics.stringWidth(candidate, FONT_NAME, size) > width
+
     size = FONT_SIZE
-    while size > MIN_FONT_SIZE and pdfmetrics.stringWidth(text, FONT_NAME, size) > width:
+    while size > SMALLEST_FONT_SIZE and too_wide(text):
         size -= 0.5
-    return size
+    if too_wide(text):
+        while text and too_wide(text + "..."):
+            text = text[:-1]
+        text = text.rstrip() + "..."
+    return text, size
+
+
+def traveler_lines(reservation, widths):
+    """ผู้ร่วมเดินทางในช่อง "พร้อมด้วย" และเส้นประบรรทัดถัดไป ย่อตัวอักษรเท่าที่จำเป็นให้พอดีสองบรรทัด"""
+    text = printable(reservation.extra_travelers or "").strip()
+    size = FONT_SIZE
+    while size > SMALLEST_FONT_SIZE and len(_wrap(text, widths, size)) > len(widths):
+        size -= 0.5
+    lines = _wrap(text, widths, size)
+    last = len(widths) - 1
+    return lines[:last] + ([" ".join(lines[last:])] if lines[last:] else [])
 
 
 def max_chars(cell):
@@ -506,12 +539,11 @@ def max_chars(cell):
 
 def put(pdf, text, cell, line, align="center"):
     """พิมพ์ text ลงช่อง cell=(x0, x1) บนเส้น y=line (จากบน) ย่อขนาดตัวอักษรถ้าไม่พอดี"""
-    text = str(text)
+    text = printable(text)
     if not text:
         return
     x0, x1 = cell
-    width = x1 - x0 - 4
-    size = _fitted_size(text, width)
+    text, size = fit(text, x1 - x0 - 4)
     x = {"left": x0 + 2, "right": x1 - 2, "center": (x0 + x1) / 2}[align]
     draw_text(pdf, x, PAGE_HEIGHT - line + BASELINE_RAISE, text, FONT_NAME, size, align)
 
@@ -534,14 +566,14 @@ def check(pdf, center_x, row_line):
     )
 
 
-def _wrap(text, widths):
+def _wrap(text, widths, size=FONT_SIZE):
     """ตัดข้อความเป็นหลายบรรทัดตามความกว้างของแต่ละบรรทัด (ภาษาไทยไม่มีช่องว่างจึงตัดตามตัวอักษร)"""
     combining = set("ะัาิีึืุูเแโใไ็่้๊๋์ํ")  # ห้ามขึ้นบรรทัดใหม่ด้วยอักขระกลุ่มนี้ที่ต้องติดตัวก่อนหน้า
     lines, current = [], ""
     for char in text:
         candidate = current + char
         limit = widths[min(len(lines), len(widths) - 1)]
-        too_wide = pdfmetrics.stringWidth(candidate, FONT_NAME, FONT_SIZE) > limit
+        too_wide = pdfmetrics.stringWidth(candidate, FONT_NAME, size) > limit
         if too_wide and current and char not in combining:
             space = current.rfind(" ")
             if space > len(current) // 2:  # ตัดที่ช่องว่างถ้าไม่ทำให้บรรทัดสั้นเกินไป
@@ -571,9 +603,12 @@ def _reservation_page1(pdf, reservation, data):
     if data.memo_date:
         put(pdf, thai_date(data.memo_date), MEMO_DATE, rows["memo"])
     put(pdf, payee_name(reservation), NAME, rows["name"])
-    put(pdf, reservation.extra_travelers, WITH_CELL, rows["with"], "left")
+    with_cells = (WITH_CELL, WITH_NEXT)
+    travelers = traveler_lines(reservation, [x1 - x0 - 4 for x0, x1 in with_cells])
+    for index, (cell, text) in enumerate(zip(with_cells, travelers)):
+        put(pdf, text, cell, rows["with"] + LINE_STEP * index, "left")
 
-    purpose = f"{reservation.request_reason} ณ {reservation.location}".strip()
+    purpose = printable(f"{reservation.request_reason} ณ {reservation.location}").strip()
     first_width = PURPOSE_FIRST[1] - PURPOSE_FIRST[0] - 4
     next_width = PURPOSE_NEXT[1] - PURPOSE_NEXT[0] - 4
     lines = _wrap(purpose, [first_width, next_width])[:3]
