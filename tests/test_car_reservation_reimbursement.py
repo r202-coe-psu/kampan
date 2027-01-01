@@ -546,10 +546,8 @@ def test_the_complete_modal_says_who_is_emailed_what_is_saved_and_that_it_locks(
     text = dialog.text_content()
     assert "ส่งอีเมล" in text and world.dispatcher.get_name() in text
     assert "แก้ไขไม่ได้" in text
-    assert [node.text_content().strip() for node in by_role(dialog, "saved-document")] == [
-        "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน: 0 บาท",
-        "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง: 150 บาท",
-    ]
+    (total,) = by_role(dialog, "saved-total")
+    assert "150 บาท" in total.text_content()
 
 
 def test_the_complete_modal_does_not_promise_an_email_to_a_sender_without_one(world):
@@ -1008,8 +1006,10 @@ def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_his
     reimbursement.cancel_send(app_, world.dispatcher, "เหตุผลภายใน")
     reimbursement.send(app_, world.dispatcher)
     complete(app_, world.finance)
+    flow.push_log(app_, "reimbursement_saved", world.finance)
     flow.log_document_issued(app_, world.finance, "ใบขอใช้รถ (PDF)")
-    for label in utils.car_reservation_finance.DOCUMENT_LABELS.values():
+    finance = utils.car_reservation_finance
+    for label in (*finance.DOCUMENT_LABELS.values(), *finance.RETIRED_DOCUMENTS.values()):
         flow.log_document_issued(app_, world.finance, f"{label} (PDF)")
 
     for user in (world.dispatcher, world.finance, world.admin, create_user("Root", "Person", roles=["admin"])):

@@ -1008,7 +1008,7 @@ PAPER_FILE_LABELS = {
 }
 FINANCE_FILE_LABELS = {
     "travel": "ใบเบิกค่าเดินทาง",
-    "allowance": "ใบเบิกเบี้ยเลี้ยง",
+    "receipt": "ใบสำคัญรับเงิน",
 }
 SHORT_ID_LENGTH = 6
 
@@ -1325,7 +1325,7 @@ def claim_url(reservation):
 def send_finance_document(reservation, doc, action):
     """ไฟล์ของเอกสารเบิกจากค่าที่บันทึกไว้ (action อื่นนอกจาก download_docx = PDF) และลงประวัติการออกเอกสาร"""
     user = current_user._get_current_object()
-    data = finance.FinanceData.from_record(finance.saved_claim(reservation)).only(doc)
+    data = finance.FinanceData.from_record(finance.saved_claim(reservation))
     filename = finance_filename(reservation, doc)
     if action == "download_docx":
         content = utils.car_reservation_finance_docx.render(doc, reservation, data)
@@ -1363,10 +1363,10 @@ def finance_page(request_id):
 def finance_document(request_id, doc):
     """POST: บันทึกใบเบิกแล้วดาวน์โหลดเอกสาร doc ส่วน GET (ลิงก์เดิมที่แยกหน้าตามเอกสาร) พาไปหน้าเบิก"""
     reservation = claim_request_or_abort(request_id)
-    if doc not in finance.documents_for(reservation.request_type):
-        abort(404)
-    if request.method == "GET":
+    if request.method == "GET" and (doc in finance.DOCUMENT_LABELS or doc in finance.RETIRED_DOCUMENTS):
         return redirect(claim_url(reservation))
+    if doc not in finance.DOCUMENT_LABELS:
+        abort(404)
     return claim_page(reservation, doc)
 
 
@@ -1377,26 +1377,25 @@ def claim_page(reservation, doc=None):
     saved = finance.saved_claim(reservation)
     form = forms.car_reservation_finance.FinanceForm.for_claim(saved)
     if form.validate_on_submit():
+        action = request.form.get("action")
+        downloads = doc is not None and action != "save"
         try:
-            reimbursement.save_document(reservation, form, current_user._get_current_object())
+            reimbursement.save_document(
+                reservation, form, current_user._get_current_object(), log_unchanged=not downloads
+            )
         except flow.FlowError as error:
             flash(str(error), "error")
             return redirect(claim_url(reservation))
-        action = request.form.get("action")
-        if doc and action != "save":
+        if downloads:
             return send_finance_document(reservation, doc, action)
         flash("บันทึกใบเบิกแล้ว", "success")
         return redirect(claim_url(reservation))
-    data = finance.FinanceData.from_record(saved) if saved else None
-    documents = [
-        (key, label, data.only(key) if data else None)
-        for key, label in finance.documents_for_reservation(reservation)
-    ]
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,
         reservation=reservation,
-        documents=documents,
+        documents=finance.documents_for_reservation(reservation),
+        saved_total=finance.FinanceData.from_record(saved).total if saved else None,
         post_form=forms.post_action.PostActionForm(),
         trip_period=finance.trip_period(reservation),
         trip_duration=finance.trip_duration(reservation),
@@ -1404,4 +1403,5 @@ def claim_page(reservation, doc=None):
         form=form,
         saved=saved,
         locked=reservation.reimbursed_at is not None,
+        audit_logs=reimbursement.reimbursement_logs(reservation.audit_logs),
     )

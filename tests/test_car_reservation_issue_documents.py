@@ -122,9 +122,9 @@ def test_finance_officer_who_created_a_domestic_request_gets_paper_and_both_fina
         (control,) = controls(doc, where)
         assert len(items(control, "issue-paper")) == 1
         finance = items(control, "issue-finance")
-        assert [item.get("data-doc") for item in finance] == ["travel", "allowance"]
+        assert [item.get("data-doc") for item in finance] == ["travel", "receipt"]
         assert f"/{reservation.id}/finance/travel" in finance[0].get("href")
-        assert f"/{reservation.id}/finance/allowance" in finance[1].get("href")
+        assert f"/{reservation.id}/finance/receipt" in finance[1].get("href")
         assert "download" not in finance[0].get("href")
 
 
@@ -144,7 +144,7 @@ def test_airport_request_offers_the_paper_and_both_finance_forms_to_finance(worl
 
     (control,) = controls(doc, ROW)
     assert len(items(control, "issue-paper")) == 1
-    assert [item.get("data-doc") for item in items(control, "issue-finance")] == ["travel", "allowance"]
+    assert [item.get("data-doc") for item in items(control, "issue-finance")] == ["travel", "receipt"]
 
 
 def test_request_that_is_not_yet_approved_has_no_issue_documents_control(world):

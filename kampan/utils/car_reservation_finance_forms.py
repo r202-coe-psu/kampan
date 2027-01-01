@@ -17,10 +17,6 @@ FONTS_DIR = pathlib.Path(__file__).resolve().parent.parent / "web/static/fonts"
 FONT_NAME = "THSarabunNew"
 BOLD = "THSarabunNew-Bold"
 
-# ฟอร์มเบี้ยเลี้ยงมีบรรทัดเพิ่ม 1 บรรทัด ส่วนที่อยู่ต่อจากนั้นจึงเลื่อนลงทั้งหมด
-PAGE1_SHIFT = {"travel": 0, "allowance": LINE_STEP}
-PAGE2_SHIFT = {"travel": 0, "allowance": 21.3}
-
 # ---- หน้า 1: (y ของ baseline, [(x, ข้อความ)]) และ (y ของเส้นประ, [(x0, x1)])
 PAGE1_HEAD = (
     (49.0, [(76.4, "สัญญายืมเงินเลขที่"), (312.05, "วันที่")]),
@@ -31,9 +27,8 @@ PAGE1_HEAD = (
     (217.45, [(76.4, "เรียน"), (115.8, "ผู้อำนวยการกองกายภาพและสิ่งแวดล้อม")]),
     (244.75, [(150.5, "ตามบันทึก"), (387.95, "ลงวันที่")]),
     (266.55, [(76.4, "ได้อนุมัติให้ข้าพเจ้า"), (304.75, "ตำแหน่ง"), (351.1, "พนักงานขับรถยนต์")]),
-    (288.35, [(76.4, "สังกัด"), (296.05, "พร้อมด้วย")]),
+    (288.35, [(76.4, "สังกัด"), (144.65, "กองกายภาพและสิ่งแวดล้อม"), (296.05, "พร้อมด้วย")]),
 )
-UNIT_X = {"travel": 144.65, "allowance": 124.1}
 PAGE1_HEAD_LINES = (
     (56.5, [(159.1, 306.3), (336.3, 492.3)]),
     (78.4, [(116.9, 306.3), (364.1, 456.8)]),
@@ -65,7 +60,7 @@ PAGE1_BODY = (
         ],
     ),
     (490.05, [(76.4, "ค่าเบี้ยเลี้ยงเดินทาง"), *DAYS, *SUM]),
-    (511.85, [(76.4, "ค่าเช่าที่พักประเภท"), *DAYS, *SUM]),
+    (511.85, [(76.4, "ค่าเช่าที่พักประเภท"), (172.35, "ค่าที่พัก"), *DAYS, *SUM]),
     (533.65, [(76.4, "ค่าพาหนะ"), *SUM]),
     (555.45, [(76.4, "ค่าใช้จ่ายอื่น"), *SUM]),
     (577.25, [(76.4, "จำนวนเงิน (ตัวอักษร)"), (383.1, "รวมเงินทั้งสิ้น"), (527.8, "บาท")]),
@@ -141,18 +136,20 @@ PAGE2_LINES = (
     *((y, [(119.1, 268.0), (360.1, 501.8)]) for y in (404.8, 427.2, 449.1)),
     (470.9, [(119.1, 260.8), (360.1, 501.8)]),
     (514.0, [(211.3, 310.4), (360.1, 494.8)]),
+    (557.5, [(71.7, 549.2)]),  # หมายเหตุ
+    (579.3, [(71.7, 549.2)]),
 )
-PAGE2_FRAME = (  # กรอบตารางอนุมัติ (x0, y0, x1, y1)
+PAGE2_FRAME = (  # กรอบตารางอนุมัติและช่องหมายเหตุ (x0, y0, x1, y1)
     (71.0, 56.5, 550.0, 56.5),
     (71.0, 303.4, 550.0, 303.4),
     (71.2, 56.3, 71.2, 303.6),
     (310.4, 56.3, 310.4, 303.6),
     (549.7, 56.3, 549.7, 303.6),
     (71.7, 535.8, 549.2, 535.8),
+    (71.2, 601.1, 549.7, 601.1),
 )
-NOTE_LINES = {"travel": 2, "allowance": 3}  # เส้นประของช่องหมายเหตุ
 
-# ---- หน้า 3: ใบสำคัญรับเงิน (เฉพาะฟอร์ม travel) เส้นเป็นจุดไข่ปลาตามแบบเดิม
+# ---- หน้า 3: ใบสำคัญรับเงิน เส้นเป็นจุดไข่ปลาตามแบบเดิม
 RECEIPT_TEXT = (
     (94.25, [(336.65, f"วันที่{'.' * 11}เดือน{'.' * 23}พ.ศ{'.' * 16}")]),
     (136.85, [(144.1, f"ข้าพเจ้า{'.' * 62}อยู่บ้านเลขที่{'.' * 22}หมู่ที่{'.' * 21}")]),
@@ -181,69 +178,58 @@ def register_fonts():
             pdfmetrics.registerFont(TTFont(name, str(FONTS_DIR / filename)))
 
 
-def _text(pdf, rows, shift=0, font=FONT_NAME, size=16):
+def _text(pdf, rows, font=FONT_NAME, size=16):
     for y, labels in rows:
         for x, text in labels:
-            draw_text(pdf, x, PAGE_HEIGHT - y - shift, text, font, size)
+            draw_text(pdf, x, PAGE_HEIGHT - y, text, font, size)
 
 
-def _solid(pdf, lines, shift=0):
+def _solid(pdf, lines):
     for x0, y0, x1, y1 in lines:
-        pdf.line(x0, PAGE_HEIGHT - y0 - shift, x1, PAGE_HEIGHT - y1 - shift)
+        pdf.line(x0, PAGE_HEIGHT - y0, x1, PAGE_HEIGHT - y1)
 
 
-def _dotted(pdf, rows, shift=0):
+def _dotted(pdf, rows):
     pdf.setDash(0.5, 1)
-    _solid(pdf, ((x0, y, x1, y) for y, spans in rows for x0, x1 in spans), shift)
+    _solid(pdf, ((x0, y, x1, y) for y, spans in rows for x0, x1 in spans))
     pdf.setDash()
 
 
-def _page1(pdf, doc):
-    shift = PAGE1_SHIFT[doc]
-    _text(pdf, [(49.0, [(509.95, "ส่วนที่ 1")]), (70.8, [(497.65, "แบบ 8708")])], font=BOLD)
-    _text(pdf, [(106.35, [(205.95, "ใบเบิกค่าใช้จ่ายในการเดินทางไปปฏิบัติงาน")])], font=BOLD, size=18)
-    _text(pdf, PAGE1_HEAD)
-    _text(pdf, [(288.35, [(UNIT_X[doc], "กองกายภาพและสิ่งแวดล้อม")])])
-    _dotted(pdf, PAGE1_HEAD_LINES)
-    if doc == "allowance":
-        _dotted(pdf, [(339.6, [(70.9, 551.2)])])
-    else:
-        _text(pdf, [(511.85, [(172.35, "ค่าที่พัก")])])
-    _text(pdf, PAGE1_BODY, shift)
-    _dotted(pdf, PAGE1_BODY_LINES, shift)
+def _page1(pdf):
+    _text(pdf, [(49.0, [(509.95, "ส่วนที่ 1")]), (70.8, [(497.65, "แบบ 8708")])], BOLD)
+    _text(pdf, [(106.35, [(205.95, "ใบเบิกค่าใช้จ่ายในการเดินทางไปปฏิบัติงาน")])], BOLD, 18)
+    _text(pdf, PAGE1_HEAD + PAGE1_BODY)
+    _dotted(pdf, PAGE1_HEAD_LINES + PAGE1_BODY_LINES)
+    pdf.setLineWidth(0.9)
     for y, centers in BOXES:
         for x in centers:
-            bottom = PAGE_HEIGHT - y - shift + BOX_CENTER - BOX_SIZE / 2
-            pdf.setLineWidth(0.9)
+            bottom = PAGE_HEIGHT - y + BOX_CENTER - BOX_SIZE / 2
             pdf.rect(x - BOX_SIZE / 2, bottom, BOX_SIZE, BOX_SIZE)
-            pdf.setLineWidth(0.5)
 
 
-def _page2(pdf, doc):
-    shift = PAGE2_SHIFT[doc]
+def _page2(pdf):
     draw_text(pdf, 313.5, PAGE_HEIGHT - 49, "-2-", FONT_NAME, 16, "center")
-    _text(pdf, [(70.8, [(76.65, "เรียน")]), (549.95, [(76.65, "หมายเหตุ")])], shift, BOLD)
-    _text(pdf, [(634.85, [(74.7, "คำชี้แจง")])], shift, BOLD, 14)
-    _solid(pdf, [(76.7, 550.8, 118.7, 550.8), (74.7, 635.6, 106.2, 635.6)], shift)
-    _text(pdf, PAGE2_TEXT, shift)
-    _text(pdf, PAGE2_SMALL_TEXT, shift, size=14)
-    _dotted(pdf, PAGE2_LINES, shift)
-    notes = [557.5 + LINE_STEP * index for index in range(NOTE_LINES[doc] + 1)]
-    _dotted(pdf, [(y, [(71.7, 549.2)]) for y in notes[:-1]], shift)
-    _solid(pdf, [*PAGE2_FRAME, (71.2, notes[-1], 549.7, notes[-1])], shift)
+    _text(pdf, [(70.8, [(76.65, "เรียน")]), (549.95, [(76.65, "หมายเหตุ")])], BOLD)
+    _text(pdf, [(634.85, [(74.7, "คำชี้แจง")])], BOLD, 14)
+    _solid(pdf, [(76.7, 550.8, 118.7, 550.8), (74.7, 635.6, 106.2, 635.6)])
+    _text(pdf, PAGE2_TEXT)
+    _text(pdf, PAGE2_SMALL_TEXT, size=14)
+    _dotted(pdf, PAGE2_LINES)
+    _solid(pdf, PAGE2_FRAME)
 
 
-def _receipt(pdf, doc):
-    _text(pdf, [(50.75, [(268.75, "ใบสำคัญรับเงิน")])], font=BOLD, size=18)
+def _receipt(pdf):
+    _text(pdf, [(50.75, [(268.75, "ใบสำคัญรับเงิน")])], BOLD, 18)
     _text(pdf, RECEIPT_TEXT)
     _solid(pdf, RECEIPT_FRAME)
 
 
-PAGES = {"travel": (_page1, _page2, _receipt), "allowance": (_page1, _page2)}
+DRAW_PAGES = {"page1": _page1, "page2": _page2, "receipt": _receipt}
+PAGES = {"travel": ("page1", "page2"), "receipt": ("receipt",)}
 
 
-def draw_page(pdf, doc, index):
-    """วาดฟอร์มเปล่าหน้า index (จาก 0) ของเอกสาร doc ลงหน้าปัจจุบันของ canvas"""
+def draw_page(pdf, page):
+    """วาดฟอร์มเปล่าหน้า page (key ของ DRAW_PAGES) ลงหน้าปัจจุบันของ canvas"""
     register_fonts()
     pdf.setLineWidth(0.5)
-    PAGES[doc][index](pdf, doc)
+    DRAW_PAGES[page](pdf)

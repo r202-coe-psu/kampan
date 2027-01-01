@@ -17,21 +17,20 @@ W = docx_forms.W
 pytestmark = pytest.mark.usefixtures("app")
 
 
-@pytest.mark.parametrize("name", ["travel_expense", "allowance"])
-def test_the_stray_word_before_the_finance_check_paragraph_is_removed(name):
-    with zipfile.ZipFile(docx_forms.FINANCE_DIR / f"source/{name}.docx") as docx:
+def test_the_stray_word_before_the_finance_check_paragraph_is_removed():
+    with zipfile.ZipFile(docx_forms.SOURCE) as docx:
         root = etree.fromstring(docx.read("word/document.xml"))
     docx_forms.blank_samples(root)
     texts = [docx_forms.paragraph_text(p).strip() for p in root.iter(W + "p")]
     assert [t for t in texts if "ตรวจสอบหลักฐาน" in t] == ["ได้ตรวจสอบหลักฐานการเบิกจ่ายเงินที่แนบ"]
 
 
-@pytest.mark.parametrize("doc, pages", [("travel", 3), ("allowance", 2)])
+@pytest.mark.parametrize("doc, pages", [("travel", 2), ("receipt", 1)])
 def test_blank_forms_are_letter_pages_with_embedded_fonts(doc, pages):
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=(forms.PAGE_WIDTH, forms.PAGE_HEIGHT))
-    for index in range(len(forms.PAGES[doc])):
-        forms.draw_page(pdf, doc, index)
+    for page in forms.PAGES[doc]:
+        forms.draw_page(pdf, page)
         pdf.showPage()
     pdf.save()
     reader = PdfReader(buffer)

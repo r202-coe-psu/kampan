@@ -13,8 +13,8 @@
 {% endmacro %}
 
 {# ส่วนท้ายของหน้าเบิก: ใบที่รอเบิกกด "เบิกแล้ว" (ต้องมีเอกสารที่บันทึกแล้ว) ใบที่เบิกแล้วแก้กลับได้
-   saved: มีใบเบิกที่บันทึกแล้ว · documents: [(key, ชื่อเอกสาร, ตัวเลขที่จะพิมพ์หรือ None)] #}
-{% macro ClaimActions(reservation, organization, csrf_token, saved, documents) %}
+   saved: มีใบเบิกที่บันทึกแล้ว · saved_total: ยอดรวมของใบเบิกนั้น #}
+{% macro ClaimActions(reservation, organization, csrf_token, saved, saved_total) %}
 <section class="card bg-base-100 border border-base-300 shadow-sm" data-role="claim-actions">
   <div class="card-body gap-3 sm:flex-row sm:items-center sm:justify-between">
     {% if reservation.reimbursed_at %}
@@ -39,10 +39,7 @@
 {% call ConfirmModal('complete-claim', 'ยืนยันเบิกแล้ว',
                      url_for('car_reservation.reimbursements.complete', request_id=reservation.id, organization_id=organization.id),
                      confirm_label='ยืนยันเบิกแล้ว', tone='success', hidden=csrf_token) %}
-  <p>ยอดที่บันทึกไว้</p>
-  <ul class="list-inside list-disc">
-    {% for key, label, data in documents if data %}<li data-role="saved-document">{{ label }}: {{ data.total | format_amount }} บาท</li>{% endfor %}
-  </ul>
+  <p data-role="saved-total">ยอดเบิกที่บันทึกไว้ <strong>{{ saved_total | format_amount }} บาท</strong></p>
   <div role="alert" class="alert alert-warning alert-soft mt-3 text-sm"><i class="ph ph-warning text-lg" aria-hidden="true"></i>
     <span>
       {% if sender and sender.email %}ระบบจะส่งอีเมลแจ้ง {{ sender.get_name() }} (ผู้ส่งเบิก)

@@ -325,14 +325,19 @@ def _log(
     )
 
 
-def log_document_issued(app, user, comment):
-    """บันทึกลงประวัติว่าใครออกเอกสารอะไร แบบ atomic ($push) ไม่ save ทั้งเอกสาร
+def push_log(app, action, user, comment="", changes=()):
+    """เพิ่มประวัติหนึ่งรายการแบบ atomic ($push) ไม่ save ทั้งเอกสาร
 
-    ใช้จากเส้นทางดาวน์โหลด (GET/POST) ที่ไม่ควรเขียนทับการแก้ไขของคนอื่นที่เกิดพร้อมกัน
+    ใช้จากเส้นทางที่ไม่ควรเขียนทับการแก้ไขคำขอของคนอื่นที่เกิดพร้อมกัน (ดาวน์โหลดเอกสาร บันทึกใบเบิก)
     """
     models.CarReservation.objects(id=app.id).update_one(
-        push__audit_logs=_new_log("document_issued", user, comment=comment)
+        push__audit_logs=_new_log(action, user, comment=comment, changes=changes)
     )
+
+
+def log_document_issued(app, user, comment):
+    """บันทึกลงประวัติว่าใครออกเอกสารอะไร"""
+    push_log(app, "document_issued", user, comment=comment)
 
 
 def signature_snapshot(user):

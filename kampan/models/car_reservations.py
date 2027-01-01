@@ -97,6 +97,7 @@ AUDIT_ACTIONS = [
     ("document_issued", "ออกเอกสาร"),
     ("reimbursement_sent", "ส่งเบิก"),
     ("reimbursement_cancelled", "ยกเลิกการส่งเบิก"),
+    ("reimbursement_saved", "บันทึกใบเบิก"),
     ("reimbursement_completed", "เบิกแล้ว"),
     ("reimbursement_reopened", "แก้กลับเป็นรอเบิก"),
 ]

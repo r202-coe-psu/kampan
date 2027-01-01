@@ -20,8 +20,6 @@ from kampan.utils.car_reservation_finance_forms import (
     BOX_SELF_X,
     FONT_NAME,
     LINE_STEP,
-    PAGE1_SHIFT,
-    PAGE2_SHIFT,
     PAGE_HEIGHT,
     PAGE_WIDTH,
     PAGES,
@@ -89,14 +87,10 @@ def thai_baht_text(amount):
 # ผู้ออกเอกสารเบิก: การเงินและ admin ของ org (admin ของระบบผ่านอยู่แล้ว)
 FINANCE_ROLES = ("admin", "finance")
 
-# เอกสารที่ออกได้ของใบขอแต่ละประเภท: ทุกประเภทใช้แบบฟอร์มเดียวกันทั้งสองใบ การเงินเลือกเองว่าต้องกรอกใบไหน
-DOCUMENTS_BY_REQUEST_TYPE = {
-    "domestic": ("travel", "allowance"),
-    "welfare": ("travel", "allowance"),
-    "abroad": ("travel", "allowance"),
-    "airport": ("travel", "allowance"),
-}
+# ทุกประเภทใบขอออกเอกสารชุดเดียวกัน และพิมพ์ยอดเดียวกันจากใบเบิกใบเดียว
 DOCUMENT_LABELS = dict(models.car_reservation_finance.FINANCE_DOCUMENT_TYPES)
+# เคยแยกเบี้ยเลี้ยงเป็นอีกใบ: ลิงก์และประวัติการออกเอกสารเดิมยังอ้างถึง
+RETIRED_DOCUMENTS = {"allowance": "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง"}
 
 THAI_MONTHS = [
     "มกราคม",
@@ -112,10 +106,6 @@ THAI_MONTHS = [
     "พฤศจิกายน",
     "ธันวาคม",
 ]
-
-
-def documents_for(request_type):
-    return DOCUMENTS_BY_REQUEST_TYPE.get(request_type, ())
 
 
 def can_issue(organization, user):
@@ -144,7 +134,7 @@ def documents_for_reservation(reservation):
     """เอกสารที่ออกได้ของใบขอนี้: เฉพาะที่ส่งเบิกแล้ว (is_open) คืน [(key, ชื่อเอกสาร)]"""
     if not is_open(reservation):
         return []
-    return [(doc, DOCUMENT_LABELS[doc]) for doc in documents_for(reservation.request_type)]
+    return list(DOCUMENT_LABELS.items())
 
 
 # ช่องของฟอร์มที่บันทึกลง CarReservationFinanceDocument (ชื่อเดียวกันทั้งสองฝั่ง)
@@ -218,6 +208,46 @@ def _fill(record, form, user, now):
     return record
 
 
+HISTORY_LABELS = {
+    "memo_number": "ตามบันทึก ที่",
+    "memo_date": "ลงวันที่",
+    "allowance_type": "ประเภทค่าเบี้ยเลี้ยง",
+    "allowance_days": "ค่าเบี้ยเลี้ยง จำนวน (วัน)",
+    "allowance_amount": "ค่าเบี้ยเลี้ยง รวม (บาท)",
+    "lodging_days": "ค่าเช่าที่พัก จำนวน (วัน)",
+    "lodging_amount": "ค่าเช่าที่พัก รวม (บาท)",
+    "vehicle_cost": "ค่าพาหนะ (บาท)",
+    "other_heading": "หัวข้อค่าใช้จ่ายอื่นๆ",
+    "other_items": "รายการค่าใช้จ่ายอื่นๆ",
+    "evidence_count": "จำนวนเอกสารหลักฐาน (ฉบับ)",
+    "total": "ยอดรวม (บาท)",
+}
+
+
+def history_snapshot(record):
+    """ค่าของใบเบิกเป็นข้อความตาม HISTORY_LABELS ไว้เทียบก่อนและหลังบันทึก (None = ยังไม่มีใบเบิก ทุกช่องเป็น "-")"""
+    if record is None:
+        return dict.fromkeys(HISTORY_LABELS, "-")
+    data = FinanceData.from_record(record)
+    texts = {
+        "memo_number": data.memo_number,
+        "memo_date": data.memo_date.strftime("%d/%m/%Y") if data.memo_date else "",
+        "allowance_type": data.allowance_type,
+        "allowance_days": _count(data.allowance_days),
+        "allowance_amount": money(data.allowance_amount) if data.allowance_amount else "",
+        "lodging_days": _count(data.lodging_days),
+        "lodging_amount": money(data.lodging_amount) if data.lodging_amount else "",
+        "vehicle_cost": money(data.vehicle_cost) if data.vehicle_cost else "",
+        "other_heading": data.other_heading,
+        "other_items": ", ".join(
+            f"{name} ({money(rate)} บาท x {_count(days) or 0} วัน)" for name, rate, days in data.other_items
+        ),
+        "evidence_count": str(data.evidence_count or ""),
+        "total": money(data.total),
+    }
+    return {name: text or "-" for name, text in texts.items()}
+
+
 def thai_date(date):
     """20 พฤศจิกายน 2569"""
     return f"{date.day} {THAI_MONTHS[date.month - 1]} {date.year + 543}"
@@ -273,21 +303,6 @@ class FinanceData:
                 (item.name, cents(item.rate), _decimal(item.days)) for item in (other.items if other else ())
             ),
             evidence_count=record.evidence_count or 0,
-        )
-
-    def only(self, doc):
-        """เฉพาะยอดที่ลงเอกสาร doc: แต่ละยอดลงเอกสารเดียว (เบี้ยเลี้ยงลงใบเบี้ยเลี้ยง ที่เหลือลงใบค่าเดินทาง) ไม่ให้เบิกซ้ำ"""
-        if doc == "allowance":
-            return dataclasses.replace(
-                self,
-                lodging_days=Decimal(0),
-                lodging_amount=Decimal(0),
-                vehicle_cost=Decimal(0),
-                other_heading="",
-                other_items=(),
-            )
-        return dataclasses.replace(
-            self, allowance_type="", allowance_days=Decimal(0), allowance_amount=Decimal(0)
         )
 
     @property
@@ -406,7 +421,7 @@ SIGNER_CELL = (279, 434)
 BOX_HALF = 6
 BOX_RISE = 12.8
 
-# y (จากบน) ของแต่ละบรรทัดหน้า 1 ฟอร์มเบี้ยเลี้ยงมีบรรทัดเส้นประเพิ่ม 1 บรรทัดก่อนถึงส่วนวันเดินทาง
+# y (จากบน) ของแต่ละบรรทัดหน้า 1
 PAGE1_ROWS = {
     "memo": 252.1,
     "name": 273.9,
@@ -435,7 +450,7 @@ PAGE2_PAYEE_CELL = (121, 267)
 
 OTHER_HEADING = (142, 414)  # หน้า 1 ช่อง "ค่าใช้จ่ายอื่น"
 
-# หน้า 3: ใบสำคัญรับเงิน (เฉพาะฟอร์ม travel)
+# หน้า 3: ใบสำคัญรับเงิน
 RECEIPT_NAME = (177, 334)
 RECEIPT_NAME_LINE = 139.0  # บรรทัดจุดไข่ปลาที่เป็นตัวอักษร: ยกตัวหนังสือให้อยู่เหนือจุดเล็กน้อย
 RECEIPT_ITEM = (95, 417)
@@ -524,12 +539,8 @@ def _count(value):
     return f"{value.normalize():f}" if value else ""
 
 
-def _reservation_page1(pdf, doc, reservation, data):
-    shift = PAGE1_SHIFT[doc]
-    rows = {
-        key: line if key in ("memo", "name", "with") else line + shift
-        for key, line in PAGE1_ROWS.items()
-    }
+def _reservation_page1(pdf, reservation, data):
+    rows = PAGE1_ROWS
     put(pdf, data.memo_number, MEMO_NUMBER, rows["memo"], "left")
     if data.memo_date:
         put(pdf, thai_date(data.memo_date), MEMO_DATE, rows["memo"])
@@ -575,14 +586,14 @@ def _reservation_page1(pdf, doc, reservation, data):
     put(pdf, payee_name(reservation), SIGNER_CELL, rows["signer"])
 
 
-def _reservation_page2(pdf, doc, reservation, data):
-    rows = {key: line + PAGE2_SHIFT[doc] for key, line in PAGE2_ROWS.items()}
+def _reservation_page2(pdf, reservation, data):
+    rows = PAGE2_ROWS
     put(pdf, money(data.total), PAGE2_RECEIVED_CELL, rows["received"], "right")
     put(pdf, f"({thai_baht_text(data.total)})", PAGE2_WORDS_CELL, rows["words"])
     put(pdf, payee_name(reservation), PAGE2_PAYEE_CELL, rows["payee"])
 
 
-def _receipt_page(pdf, doc, reservation, data):
+def _receipt_page(pdf, reservation, data):
     put(pdf, payee_name(reservation), RECEIPT_NAME, RECEIPT_NAME_LINE)
     for index, (description, amount) in enumerate(data.receipt_lines):
         line = RECEIPT_FIRST_ROW + LINE_STEP * index
@@ -604,14 +615,17 @@ def _amount_with_satang(pdf, amount, line):
     pdf.drawCentredString(RECEIPT_SATANG_CENTER, y, f"{satang:02d}" if satang else "-")
 
 
+FILL_PAGES = {"page1": _reservation_page1, "page2": _reservation_page2, "receipt": _receipt_page}
+
+
 def render(doc, reservation, data):
-    """PDF (bytes) ของเอกสาร doc ("travel" | "allowance") ของใบขอที่เสร็จสิ้นแล้ว"""
+    """PDF (bytes) ของเอกสาร doc (key ของ DOCUMENT_LABELS) ของใบขอที่เสร็จสิ้นแล้ว"""
     register_fonts()
     buffer = io.BytesIO()
     pdf = canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
-    for index, fill in enumerate((_reservation_page1, _reservation_page2, _receipt_page)[: len(PAGES[doc])]):
-        draw_page(pdf, doc, index)
-        fill(pdf, doc, reservation, data)
+    for page in PAGES[doc]:
+        draw_page(pdf, page)
+        FILL_PAGES[page](pdf, reservation, data)
         pdf.showPage()
     pdf.save()
     return buffer.getvalue()

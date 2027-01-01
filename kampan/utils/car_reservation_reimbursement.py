@@ -129,13 +129,20 @@ def _tells_reimbursement(log):
     """log นี้บอกว่าใบถูกส่งเบิก: การกดเรื่องเบิก หรือการออกใบเบิก (ซึ่งออกได้หลังส่งเบิกเท่านั้น)"""
     return log.action.startswith("reimbursement_") or (
         log.action == "document_issued"
-        and log.comment.startswith(tuple(finance.DOCUMENT_LABELS.values()))
+        and log.comment.startswith(
+            (*finance.DOCUMENT_LABELS.values(), *finance.RETIRED_DOCUMENTS.values())
+        )
     )
 
 
 def without_reimbursement_logs(logs):
     """ประวัติสำหรับผู้ที่ไม่มีสิทธิ์เห็นเรื่องเบิก (การออกใบขอใช้รถยังเห็นเหมือนเดิม)"""
     return [log for log in logs if not _tells_reimbursement(log)]
+
+
+def reimbursement_logs(logs):
+    """ประวัติที่แสดงในหน้าเบิก: เฉพาะเรื่องเบิก ไม่รวมขั้นตอนขอและจัดรถ"""
+    return [log for log in logs if _tells_reimbursement(log)]
 
 
 def _change(app, user, action, *, expected, values, comment=""):
@@ -193,8 +200,10 @@ def complete(app, user):
     )
 
 
-def save_document(app, form, user):
-    """บันทึกใบเบิกของคำขอที่ยังไม่ "เบิกแล้ว" คืนเอกสารตามที่ฐานข้อมูลเก็บ
+def save_document(app, form, user, log_unchanged=True):
+    """บันทึกใบเบิกของคำขอที่ยังไม่ "เบิกแล้ว" พร้อมลงประวัติ คืนเอกสารตามที่ฐานข้อมูลเก็บ
+
+    log_unchanged=False: ไม่ลงประวัติเมื่อไม่มีค่าใดเปลี่ยน (ดาวน์โหลดซ้ำ มีประวัติการออกเอกสารอยู่แล้ว)
 
     ยอดอยู่คนละ collection กับสถานะ จึงเขียนแบบมีเงื่อนไขใน update เดียวไม่ได้: เขียนแล้วตรวจสถานะซ้ำ
     ถ้ามีคนกดเบิกแล้วคั่นกลาง คืนค่าเดิมที่เขาเห็นตอนยืนยัน แล้วแจ้งว่าไม่ได้บันทึก
@@ -204,6 +213,7 @@ def save_document(app, form, user):
     documents = models.CarReservationFinanceDocument._get_collection()
     record = finance.saved_claim(app)
     previous = documents.find_one({"_id": record.id}) if record else None
+    before = finance.history_snapshot(record)
     record = finance.save_document(app, form, user)
     app.reload()
     if app.reimbursed_at is not None:
@@ -213,7 +223,17 @@ def save_document(app, form, user):
             documents.replace_one(mine, previous)
             raise flow.FlowError(LOCKED)
         # ใบเบิกใบแรกของคำขอ: complete() ผ่านได้เพราะเห็นใบนี้แล้ว การบันทึกนี้จึงมาก่อน เก็บไว้
-    return record.reload()
+    record.reload()
+    changes = flow.diff_fields(before, finance.history_snapshot(record), finance.HISTORY_LABELS)
+    if changes or log_unchanged:
+        flow.push_log(
+            app,
+            "reimbursement_saved",
+            user,
+            comment="" if changes else flow.NO_CHANGES_COMMENT,
+            changes=changes,
+        )
+    return record
 
 
 def reopen(app, user):

@@ -4,7 +4,7 @@
 แล้วเติมค่าลงช่องตารางโดยตรง ช่องตารางมีเส้นประเป็นขอบล่าง ตำแหน่งจึงตรงกับฟอร์มจริง
 ส่วน PDF วาดเองทั้งหน้าใน car_reservation_finance_forms ไม่ได้ใช้ไฟล์นี้
 
-หาช่องด้วยข้อความของแถว ไม่ใช้ลำดับ ฟอร์มเบี้ยเลี้ยงมีแถวมากกว่าฟอร์มค่าเดินทางหนึ่งแถว
+หาช่องด้วยข้อความของแถว ไม่ใช้ลำดับ ต้นฉบับมีทุกใบในไฟล์เดียว จึงเติมครบแล้วตัดใบอื่นออก
 """
 
 import copy
@@ -23,10 +23,10 @@ W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 FINANCE_DIR = (
     pathlib.Path(__file__).resolve().parent.parent / "web/static/data/car_reservation_finance"
 )
-SOURCES = {"travel": "source/travel_expense.docx", "allowance": "source/allowance.docx"}
+SOURCE = FINANCE_DIR / "source/travel_expense.docx"
 
 # ---------------------------------------------------------------------------
-# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ 
+# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ
 # ---------------------------------------------------------------------------
 
 # ข้อความของ paragraph (รวมทุก run) ที่เป็นค่าตัวอย่างและต้องลบทิ้งให้เหลือช่องว่าง
@@ -34,8 +34,6 @@ SAMPLE_PARAGRAPHS = {
     "ชื่อ-สกุล พนักงานขับรถ",
     "นายจิรชัย  ชวดชุม",
     "(บาทถ้วน)",
-    "หนึ่งร้อยห้าสิบบาทถ้วน",
-    "(หนึ่งร้อยห้าสิบบาทถ้วน)",
     "0.0",
     "0.5",
     "150",
@@ -121,6 +119,11 @@ def _shift_tabs(paragraph, distance):
         tab.set(W + "pos", str(int(tab.get(W + "pos")) + distance))
 
 
+def _receipt_start(blocks):
+    """ลำดับของย่อหน้าชื่อ "ใบสำคัญรับเงิน" ใน body ทุกอย่างก่อนหน้านี้คือใบเบิก"""
+    return next(i for i, b in enumerate(blocks) if b.tag == W + "p" and _text(b) == "ใบสำคัญรับเงิน")
+
+
 def center_receipt(root):
     """จัดหน้าใบสำคัญรับเงินให้อยู่กลางกระดาษ (ต้นฉบับเยื้องขวา และใช้ช่องว่างนำหน้าจัดชื่อเอกสาร)
 
@@ -128,9 +131,7 @@ def center_receipt(root):
     """
     body = root.find(W + "body")
     blocks = list(body)
-    start = next((i for i, b in enumerate(blocks) if b.tag == W + "p" and _text(b) == "ใบสำคัญรับเงิน"), None)
-    if start is None:
-        return  # ฟอร์มเบี้ยเลี้ยงไม่มีหน้านี้
+    start = _receipt_start(blocks)
     margin = next(root.iter(W + "pgMar"))
     left, right = int(margin.get(W + "left")), int(margin.get(W + "right"))
     available = int(next(root.iter(W + "pgSz")).get(W + "w")) - left - right
@@ -405,11 +406,9 @@ def _single_spaced(tc):
 
 
 def _receipt(form, root, reservation, data):
-    """หน้า 3 ใบสำคัญรับเงิน (มีเฉพาะฟอร์มค่าเดินทาง)"""
-    paragraphs = [p for p in root.iter(W + "p") if "อยู่บ้านเลขที่" in paragraph_text(p)]
-    if not paragraphs:
-        return
-    write_on_dots(paragraphs[0], "ข้าพเจ้า", finance.payee_name(reservation))
+    """หน้า 3 ใบสำคัญรับเงิน"""
+    payee_line = next(p for p in root.iter(W + "p") if "อยู่บ้านเลขที่" in paragraph_text(p))
+    write_on_dots(payee_line, "ข้าพเจ้า", finance.payee_name(reservation))
 
     # ทุกช่องของตารางรายการขึ้นต้นด้วยย่อหน้าว่างหนึ่งย่อหน้า ค่าจึงอยู่ตั้งแต่ย่อหน้าที่ 2 (ตำแหน่งเดียวกับตัวอย่างในต้นฉบับ)
     items = form.row("รายการ", after=1).findall(W + "tc")
@@ -432,8 +431,32 @@ def _receipt(form, root, reservation, data):
             break
 
 
+def _keep_only(doc, root):
+    """ตัดใบที่ไม่ได้ขอออกจากไฟล์ที่เติมครบแล้ว"""
+    body = root.find(W + "body")
+    blocks = [block for block in body if block.tag != W + "sectPr"]
+    start = _receipt_start(blocks)
+    if doc == "receipt":
+        for block in blocks[:start]:
+            body.remove(block)
+        # เป็นหน้าแรกของไฟล์แล้ว ไม่ต้องบังคับขึ้นหน้าใหม่
+        page_break = blocks[start].find(f"{W}pPr/{W}pageBreakBefore")
+        page_break.getparent().remove(page_break)
+    else:
+        for block in blocks[start:]:
+            body.remove(block)
+        # ไฟล์ Word ต้องจบด้วยย่อหน้า: ใส่ย่อหน้าเตี้ยสุดไม่ให้ล้นไปหน้าใหม่ (หน้า 2 เต็มพอดี)
+        last = etree.Element(W + "p")
+        properties = etree.SubElement(last, W + "pPr")
+        spacing = etree.SubElement(properties, W + "spacing")
+        for name, value in (("before", "0"), ("after", "0"), ("line", "20"), ("lineRule", "exact")):
+            spacing.set(W + name, value)
+        _set_size(etree.SubElement(properties, W + "rPr"), 1)
+        blocks[start - 1].addnext(last)
+
+
 def render(doc, reservation, data):
-    """.docx (bytes) ของเอกสาร doc ("travel" | "allowance") เติมข้อมูลเดียวกับ PDF"""
+    """.docx (bytes) ของเอกสาร doc (key ของ finance.DOCUMENT_LABELS) เติมข้อมูลเดียวกับ PDF"""
 
     def edit(root):
         blank_samples(root)
@@ -441,5 +464,6 @@ def render(doc, reservation, data):
         _page1(form, reservation, data)
         _page2(form, reservation, data)
         _receipt(form, root, reservation, data)
+        _keep_only(doc, root)
 
-    return rewrite_document(FINANCE_DIR / SOURCES[doc], edit)
+    return rewrite_document(SOURCE, edit)

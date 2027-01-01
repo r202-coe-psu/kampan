@@ -4,8 +4,8 @@ import decimal
 import mongoengine as me
 
 FINANCE_DOCUMENT_TYPES = [
-    ("travel", "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน"),
-    ("allowance", "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง"),
+    ("travel", "ใบเบิกค่าใช้จ่ายในการเดินทาง"),
+    ("receipt", "ใบสำคัญรับเงิน"),
 ]
 
 

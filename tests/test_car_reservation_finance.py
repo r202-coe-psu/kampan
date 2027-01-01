@@ -197,27 +197,33 @@ def test_finance_downloads_a_travel_expense_pdf_filled_with_the_trip_and_the_mon
         assert expected in text
 
 
-def test_domestic_trip_offers_both_the_travel_and_the_allowance_documents(world):
-    reservation = world.reservation("domestic")
+def pdf_pages(response):
+    return [page_text(page) for page in PdfReader(io.BytesIO(response.data)).pages]
 
-    response = world.client_for(world.finance).post(
-        finance_url(world, reservation, "allowance"),
-        data=finance_data(allowance_days="0.5", allowance_amount="150", has_other=None),
-    )
 
-    assert response.status_code == 200
-    assert response.mimetype == "application/pdf"
-    text = pdf_text(response)
-    assert "150" in text
-    assert "หนึ่งร้อยห้าสิบบาทถ้วน" in text
+@pytest.mark.parametrize(
+    "doc, pages", [("travel", ["ส่วนที่ 1", "-2-"]), ("receipt", ["ใบสำคัญรับเงิน"])]
+)
+def test_the_claim_and_the_receipt_download_separately(world, doc, pages):
+    """ทุกเอกสารพิมพ์ยอดรวมเดียวกัน ซึ่งรวมเบี้ยเลี้ยงด้วย"""
+    reservation = world.reservation()
+    pdf = pdf_pages(post_finance(world, reservation, doc, "download", **ALL_CLAIM_ITEMS))
+    assert len(pdf) == len(pages)
+    for text, title in zip(pdf, pages):
+        assert title in text and "5,030.50" in text.replace("5,030 50", "5,030.50").replace("5,030\n50", "5,030.50")
+
+    word = text_of(docx_root(post_finance(world, reservation, doc, "download_docx", **ALL_CLAIM_ITEMS).data))
+    assert ("ผู้ขอรับเงิน" in word) == (doc != "receipt")
+    assert ("อยู่บ้านเลขที่" in word) == (doc != "travel")
+    assert "ห้าพันสามสิบบาทห้าสิบสตางค์" in word
 
 
 ALL_TYPES = ["domestic", "welfare", "abroad", "airport"]
 
 
-@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("doc", ["travel", "receipt"])
 @pytest.mark.parametrize("request_type", ALL_TYPES)
-def test_every_request_type_opens_saves_and_downloads_both_documents(world, request_type, doc):
+def test_every_request_type_opens_saves_and_downloads_every_document(world, request_type, doc):
     reservation = world.reservation(request_type)
     client = world.client_for(world.finance)
     url = finance_url(world, reservation, doc)
@@ -422,10 +428,10 @@ def test_travel_times_printed_are_the_actual_start_and_end_the_duration_is_count
     assert "08.30" not in text
 
 
-def printed(reservation, doc):
-    """ตัวเลขที่เอกสาร doc จะพิมพ์จากใบเบิกที่บันทึกไว้"""
+def printed(reservation):
+    """ตัวเลขที่ทุกเอกสารจะพิมพ์จากใบเบิกที่บันทึกไว้"""
     finance = utils.car_reservation_finance
-    return finance.FinanceData.from_record(finance.saved_claim(reservation)).only(doc)
+    return finance.FinanceData.from_record(finance.saved_claim(reservation))
 
 
 def saved_records(world, reservation):
@@ -477,19 +483,15 @@ def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, m
     assert record.memo_number == "ศธ 999"
 
 
-def test_one_claim_is_updated_in_place_and_splits_its_amounts_between_the_documents(world):
-    """เบี้ยเลี้ยงลงใบเบี้ยเลี้ยง ที่เหลือลงใบค่าเดินทาง: ยอดเดียวกันต้องไม่ถูกเบิกสองใบ"""
+def test_one_claim_is_updated_in_place_and_holds_every_amount(world):
     reservation = world.reservation()
     save(world, reservation, **ALL_CLAIM_ITEMS)
     save(world, reservation, memo_number="ศธ 999", **ALL_CLAIM_ITEMS)
 
     (record,) = saved_records(world, reservation)
     assert record.memo_number == "ศธ 999"
-    travel, allowance = (printed(reservation, doc) for doc in ("travel", "allowance"))
-    assert allowance.total == Decimal("2000") and allowance.allowance_type == "ประเภท ก"
-    assert travel.total == Decimal("3030.50") and travel.allowance_type == ""
-    assert travel.memo_number == allowance.memo_number == "ศธ 999"
-    assert travel.evidence_count == allowance.evidence_count == 2
+    data = printed(reservation)
+    assert data.total == Decimal("5030.50") and data.allowance_type == "ประเภท ก"
 
 
 def test_downloading_also_saves_the_numbers(world):
@@ -604,8 +606,7 @@ def test_word_travel_document_ticks_office_and_self(world):
 
 
 def test_word_travel_document_fills_the_receipt_parts(world):
-    root = docx_root(download_docx(world, world.reservation(), "travel").data)
-    rows = docx_rows(root)
+    rows = docx_rows(docx_root(download_docx(world, world.reservation(), "travel").data))
     money = utils.car_reservation_finance.money
 
     # หน้า 2 ส่วนรับเงิน
@@ -613,7 +614,9 @@ def test_word_travel_document_fills_the_receipt_parts(world):
     assert cell_after(rows, "ไว้เป็นการถูกต้องแล้ว", "ไว้เป็นการถูกต้องแล้ว", -1) == "(แปดร้อยสามสิบบาทถ้วน)"
     payee = rows[rows.index(row_with(rows, "ผู้รับเงิน")) + 1]
     assert payee[:3] == ["(", "สมชาย ใจดี", ")"]
-    # หน้า 3 ใบสำคัญรับเงิน
+    # ใบสำคัญรับเงิน
+    root = docx_root(download_docx(world, world.reservation(), "receipt").data)
+    rows = docx_rows(root)
     items = [row for row in rows if row and row[0].startswith("เงินช่วยเหลือ")][0]
     assert items[0] == "เงินช่วยเหลือค่าอาหาร พขร. (380 บาท x 1 วัน)เงินช่วยเหลือค่าอาหาร พขร. (450 บาท x 1 วัน)"
     assert items[1] == "380450" and items[2] == "--"
@@ -636,31 +639,32 @@ ALL_CLAIM_ITEMS = dict(
 
 def test_the_receipt_lists_every_claimed_item_so_its_rows_add_up_to_its_total(world):
     """ยอดรวมในใบสำคัญรับเงินต้องเท่าผลรวมของรายการที่แสดง ไม่ใช่รวมรายการที่ไม่ได้พิมพ์"""
-    root = docx_root(download_docx(world, world.reservation(), "travel", **ALL_CLAIM_ITEMS).data)
+    root = docx_root(download_docx(world, world.reservation(), "receipt", **ALL_CLAIM_ITEMS).data)
     (header,) = [row for row in root.iter(W + "tr") if text_of(row).startswith("รายการ")]
     items = header.getnext()
     lines = [[text_of(p) for p in cell.findall(W + "p") if text_of(p).strip()] for cell in items.findall(W + "tc")]
 
     assert lines == [
         [
+            "ค่าเบี้ยเลี้ยงเดินทาง ประเภท ก (2 วัน)",
             "ค่าเช่าที่พัก (1.5 วัน)",
             "ค่าพาหนะ",
             "เงินช่วยเหลือค่าอาหาร พขร. (380 บาท x 1 วัน)",
             "เงินช่วยเหลือค่าอาหาร พขร. (450 บาท x 1 วัน)",
         ],
-        ["1,500", "700", "380", "450"],
-        ["50", "-", "-", "-"],
+        ["2,000", "1,500", "700", "380", "450"],
+        ["-", "50", "-", "-", "-"],
     ]
-    assert [text_of(cell).strip() for cell in items.getnext().findall(W + "tc")][1:] == ["3,030", "50"]
+    assert [text_of(cell).strip() for cell in items.getnext().findall(W + "tc")][1:] == ["5,030", "50"]
 
 
 def test_the_receipt_page_of_the_pdf_lists_the_same_items_as_the_word_file(world):
     response = world.client_for(world.finance).post(
-        finance_url(world, world.reservation(), "travel"), data=finance_data(**ALL_CLAIM_ITEMS)
+        finance_url(world, world.reservation(), "receipt"), data=finance_data(**ALL_CLAIM_ITEMS)
     )
-    receipt = page_text(PdfReader(io.BytesIO(response.data)).pages[2])
+    receipt = page_text(PdfReader(io.BytesIO(response.data)).pages[0])
 
-    for expected in ("1,500", "700", "380", "450", "3,030"):
+    for expected in ("1,500", "700", "380", "450", "5,030"):
         assert expected in receipt
 
 
@@ -676,7 +680,7 @@ def test_receipt_items_add_up_to_the_total_and_skip_blank_amounts():
 
 def test_the_receipt_page_is_centred_on_the_paper(world):
     """ต้นฉบับเยื้องขวา: ชื่อเอกสาร ย่อหน้า และตารางต้องมีระยะห่างขอบกระดาษซ้าย-ขวาเท่ากัน"""
-    root = docx_root(download_docx(world, world.reservation(), "travel").data)
+    root = docx_root(download_docx(world, world.reservation(), "receipt").data)
     paper = int(next(root.iter(W + "pgSz")).get(W + "w"))
     margin = next(root.iter(W + "pgMar"))
     left, right = int(margin.get(W + "left")), int(margin.get(W + "right"))
@@ -714,24 +718,26 @@ def receipt_lines(root):
 def test_six_named_items_are_saved_shown_again_and_all_printed_under_their_heading(world):
     reservation = world.reservation()
     data = {**ALL_CLAIM_ITEMS, **SIX_ITEMS, "other_heading": "ค่าผ่านทาง"}
-    root = docx_root(download_docx(world, reservation, "travel", **data).data)
+    root = docx_root(download_docx(world, reservation, "receipt", **data).data)
 
     # บรรทัดแรกว่างตามต้นฉบับ หัวข้อไม่มียอดของตัวเอง
     descriptions, baht, satang = receipt_lines(root)
-    assert descriptions[1:10] == [
+    assert descriptions[1:11] == [
+        "ค่าเบี้ยเลี้ยงเดินทาง ประเภท ก (2 วัน)",
         "ค่าเช่าที่พัก (1.5 วัน)",
         "ค่าพาหนะ",
         "ค่าผ่านทาง",
         *(f"- รายการ{n} ({n}00 บาท x 1 วัน)" for n in range(1, 7)),
     ]
-    assert baht[1:10] == ["1,500", "700", "", "100", "200", "300", "400", "500", "600"]
-    assert satang[1:10] == ["50", "-", "", "-", "-", "-", "-", "-", "-"]
-    assert not any(descriptions[10:] + baht[10:])
-    assert cell_after(docx_rows(root), "ค่าใช้จ่ายอื่น", "ค่าใช้จ่ายอื่น") == "ค่าผ่านทาง"
+    assert baht[1:11] == ["2,000", "1,500", "700", "", "100", "200", "300", "400", "500", "600"]
+    assert satang[1:11] == ["-", "50", "-", "", "-", "-", "-", "-", "-", "-"]
+    assert not any(descriptions[11:] + baht[11:])
+    claim = docx_root(download_docx(world, reservation, "travel", **data).data)
+    assert cell_after(docx_rows(claim), "ค่าใช้จ่ายอื่น", "ค่าใช้จ่ายอื่น") == "ค่าผ่านทาง"
 
-    pdf = post_finance(world, reservation, "travel", "download", **data)
-    receipt = page_text(PdfReader(io.BytesIO(pdf.data)).pages[2])
-    assert "รายการ6" in receipt and "4,300" in receipt
+    pdf = post_finance(world, reservation, "receipt", "download", **data)
+    receipt = page_text(PdfReader(io.BytesIO(pdf.data)).pages[0])
+    assert "รายการ6" in receipt and "6,300" in receipt
     page = claim_page(world, reservation)
     assert [f.get("value") for f in page.xpath("//*[@data-role='other-items']//input[contains(@name, '-name')]")] == [
         f"รายการ{n}" for n in range(1, 7)
@@ -777,7 +783,7 @@ def test_items_removed_in_the_middle_leave_gaps_in_the_field_names(world):
     save(world, reservation, **data)
     (record,) = saved_records(world, reservation)
     assert [item.name for item in record.other_expenses.items] == [MEALS, "ค่าทางด่วน"]
-    assert printed(reservation, "travel").total == Decimal("510")
+    assert printed(reservation).total == Decimal("510")
 
 
 def test_unticking_other_expenses_drops_them_even_when_they_are_still_posted(world):
@@ -787,23 +793,23 @@ def test_unticking_other_expenses_drops_them_even_when_they_are_still_posted(wor
 
     (record,) = saved_records(world, reservation)
     assert record.other_expenses is None
-    assert printed(reservation, "travel").total == Decimal("700")
+    assert printed(reservation).total == Decimal("700")
 
 
 def test_word_document_has_none_of_the_sample_values_of_the_original(world):
-    for doc in ("travel", "allowance"):
+    for doc in ("travel", "receipt"):
         text = text_of(docx_root(download_docx(world, world.reservation(), doc).data))
         for sample in ("นายจิรชัย", "ชื่อ-สกุล พนักงานขับรถ", "หนึ่งร้อยห้าสิบบาทถ้วน", "(บาทถ้วน)"):
             assert sample not in text, (doc, sample)
 
 
-def test_word_allowance_document_fills_the_allowance_row(world):
+def test_word_travel_document_fills_the_allowance_row(world):
     rows = docx_rows(
         docx_root(
             download_docx(
                 world,
                 world.reservation(),
-                "allowance",
+                "travel",
                 allowance_type="ประเภท ก",
                 allowance_days="0.5",
                 allowance_amount="150",
@@ -850,27 +856,27 @@ def test_downloading_a_finance_pdf_records_who_issued_it_in_the_history(world):
     assert response.status_code == 200
     (log,) = issued_logs(reservation)
     assert log.actor == world.finance
-    assert log.comment == "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน (PDF)"
+    assert log.comment == "ใบเบิกค่าใช้จ่ายในการเดินทาง (PDF)"
     assert log.get_action_display() == "ออกเอกสาร"
 
 
 def test_downloading_a_finance_word_file_records_it_in_the_history(world):
     reservation = world.reservation()
 
-    post_finance(world, reservation, "allowance", "download_docx")
+    post_finance(world, reservation, "receipt", "download_docx")
 
     (log,) = issued_logs(reservation)
     assert log.actor == world.finance
-    assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (Word)"
+    assert log.comment == "ใบสำคัญรับเงิน (Word)"
 
 
 def test_downloading_without_an_action_counts_as_a_pdf_download(world):
     reservation = world.reservation()
 
-    world.client_for(world.finance).post(finance_url(world, reservation, "allowance"), data=finance_data())
+    world.client_for(world.finance).post(finance_url(world, reservation, "receipt"), data=finance_data())
 
     (log,) = issued_logs(reservation)
-    assert log.comment == "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง (PDF)"
+    assert log.comment == "ใบสำคัญรับเงิน (PDF)"
 
 
 def test_saving_the_numbers_does_not_record_an_issue(world):
@@ -1052,8 +1058,9 @@ def test_the_claim_page_is_one_form_that_offers_every_document_with_its_saved_to
 
     assert len(by_role(page, "finance-form")) == 1 and by_role(page, "finance-tabs") == []
     documents = by_role(page, "finance-document")
-    assert [document.get("data-doc") for document in documents] == ["travel", "allowance"]
-    assert ["830 บาท" in documents[0].text_content(), "150 บาท" in documents[1].text_content()] == [True, True]
+    assert [document.get("data-doc") for document in documents] == ["travel", "receipt"]
+    (hint,) = by_role(page, "download-hint")
+    assert "980 บาท" in hint.text_content() and "บันทึกทุกช่อง" in hint.text_content()
     for document in documents:
         targets = document.xpath(".//button[@name='action']/@formaction")
         assert len(targets) == 2
@@ -1064,10 +1071,11 @@ def test_the_old_address_of_each_document_leads_to_the_claim_page(world):
     reservation = world.reservation()
     client = world.client_for(world.finance)
 
-    for doc in ("travel", "allowance"):
+    for doc in ("travel", "receipt", "allowance"):
         response = client.get(finance_url(world, reservation, doc))
         assert response.status_code == 302
         assert f"/{reservation.id}/finance?" in response.headers["Location"]
+    assert client.post(finance_url(world, reservation, "allowance"), data=finance_data()).status_code == 404
     refused = world.client_for(world.dispatcher).get(finance_url(world, reservation))
     assert refused.headers["Location"].startswith("/login")
 
@@ -1103,7 +1111,7 @@ def locked(world):
     return reservation
 
 
-@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("doc", ["travel", "receipt"])
 @pytest.mark.parametrize("action", ["save", "download", "download_docx", None])
 def test_a_reimbursed_claim_ignores_every_posted_number(world, locked, action, doc):
     before = stored(world, locked)
@@ -1179,7 +1187,7 @@ def complete_during_save(world, monkeypatch, reservation):
     monkeypatch.setattr(finance, "save_document", completed_first)
 
 
-@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("doc", ["travel", "receipt"])
 @pytest.mark.parametrize("action", ["save", "download"])
 def test_a_save_that_loses_the_race_with_complete_leaves_the_claim_as_it_was(
     world, monkeypatch, doc, action
@@ -1232,3 +1240,47 @@ def test_a_download_prints_exactly_what_was_saved(world):
         finance_url(world, reservation, "travel"), data={"action": "download"}
     )
     assert pdf_text(first) == pdf_text(again)
+
+
+def claim_history(reservation):
+    reservation.reload()
+    return [(log.action, log.comment) for log in reservation.audit_logs if log.action != "reimbursement_sent"]
+
+
+def test_every_save_and_download_is_listed_below_the_claim_with_what_changed(world):
+    reservation = world.reservation()
+    save(world, reservation)
+    post_finance(world, reservation, "travel", "download", vehicle_cost="700")
+    post_finance(world, reservation, "receipt", "download_docx", vehicle_cost="700")
+    save(world, reservation, vehicle_cost="700")
+
+    # ดาวน์โหลดที่ไม่ได้แก้ค่า ลงแค่การออกเอกสาร
+    assert claim_history(reservation) == [
+        ("reimbursement_saved", ""),
+        ("reimbursement_saved", ""),
+        ("document_issued", "ใบเบิกค่าใช้จ่ายในการเดินทาง (PDF)"),
+        ("document_issued", "ใบสำคัญรับเงิน (Word)"),
+        ("reimbursement_saved", "ไม่มีการเปลี่ยนแปลง"),
+    ]
+    second = [log for log in reservation.audit_logs if log.action == "reimbursement_saved"][1]
+    assert second.actor == world.finance
+    assert [(c.label, c.old, c.new) for c in second.changes] == [
+        ("ค่าพาหนะ (บาท)", "-", "700"),
+        ("ยอดรวม (บาท)", "830", "1,530"),
+    ]
+    (history,) = by_role(claim_page(world, reservation), "audit-log")
+    text = history.text_content()
+    assert text.count("บันทึกใบเบิก") >= 3 and "ใบสำคัญรับเงิน (Word)" in text
+    assert world.finance.get_name() in text
+
+
+def test_a_save_refused_by_the_lock_leaves_no_history(world, locked, monkeypatch):
+    before = claim_history(locked)
+    post_finance(world, locked, "travel", "save", vehicle_cost="1")
+    assert claim_history(locked) == before
+
+    pending = world.reservation()
+    save(world, pending)
+    complete_during_save(world, monkeypatch, pending)
+    post_finance(world, pending, "travel", "save", vehicle_cost="1")
+    assert [action for action, _ in claim_history(pending)].count("reimbursement_saved") == 1
