@@ -4,7 +4,7 @@
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
 {% from '/car_reservation/components/approval_steps.html' import ApprovalSteps %}
-{% from '/car_reservation/components/reimbursement.html' import ReimbursementStatus, ManagerAction, ManagerModals, FinanceAction %}
+{% from '/car_reservation/components/reimbursement.html' import ReimbursementStatus, ManagerAction, ManagerModals %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot, SlotTab, SlotSummary %}
 
 {% block title %}คำขอใช้รถ{% endblock %}
@@ -49,7 +49,8 @@
   </button>
   {% endif %}
   {% if reimbursement_access.can_manage %}{{ ManagerAction(reservation, tooltip='tooltip-bottom') }}{% endif %}
-  {% if reimbursement_access.can_view_queue %}{{ FinanceAction(reservation, organization, post_form.csrf_token) }}{% endif %}
+  {% if can_open_claim %}<a class="btn btn-sm btn-primary" data-role="open-claim"
+     href="{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}"><i class="ph ph-receipt" aria-hidden="true"></i> ไปหน้าเบิก</a>{% endif %}
 </div>
 {% endblock %}
 
@@ -144,8 +145,6 @@
   {% include '/car_reservation/requests/details_' ~ reservation.request_type ~ '.html' %}
 {% endcall %}
 {% endif %}
-
-{% include '/car_reservation/requests/_finance_documents.html' %}
 
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div class="card-body gap-4">

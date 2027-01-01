@@ -32,7 +32,6 @@ RETURN_PAGES = {
     "car_reservation.reimbursements.all_jobs": (
         "q", "request_type", "reimbursement", "date_from", "date_to", "sort", "page",
     ),
-    "car_reservation.reimbursements.index": ("tab", "page"),
 }
 
 
@@ -53,6 +52,14 @@ def back(reservation):
             organization_id=g.organization.id,
         )
     )
+
+
+def back_to_claim(reservation):
+    """กลับหน้าเบิก แท็บเอกสารที่เปิดอยู่ตอนกด (ใบที่ยังไม่ส่งเบิกไม่มีหน้าเบิก กลับหน้ารายละเอียด)"""
+    reservation.reload()  # ผู้จัดรถอาจเพิ่งยกเลิกการส่ง
+    if not utils.car_reservation_finance.is_open(reservation):
+        return back(reservation)
+    return redirect(request_views.claim_url(reservation, request.form.get("doc")))
 
 
 def paginate(reservations):
@@ -176,7 +183,7 @@ def complete(request_id):
     if change(lambda: reimbursement.complete(reservation, user)):
         email.notify_in_app(reservation, "reimbursement_completed")
         flash("บันทึกว่าเบิกแล้ว", "success")
-    return back(reservation)
+    return back_to_claim(reservation)
 
 
 @module.route("/<request_id>/reimbursement/reopen", methods=["POST"])
@@ -190,4 +197,4 @@ def reopen(request_id):
         abort(400)
     if change(lambda: reimbursement.reopen(reservation, user)):
         flash("แก้กลับเป็นรอเบิกแล้ว", "success")
-    return back(reservation)
+    return back_to_claim(reservation)

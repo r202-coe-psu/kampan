@@ -14,6 +14,7 @@ from kampan.utils import car_reservation_flow as flow
 NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
+DOCUMENT_REQUIRED = "ต้องบันทึกเอกสารอย่างน้อย 1 ใบก่อนกดเบิกแล้ว"
 
 CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
 CLOSE_DISPUTED_WARNING = "ผู้ขอแจ้งว่าเวลาปิดงานไม่ถูกต้อง"
@@ -25,6 +26,11 @@ MANAGER_ROLES = frozenset({"dispatcher", "admin"})
 FINANCE_ROLES = frozenset(finance.FINANCE_ROLES)
 # เงื่อนไขใน DB ของใบที่ส่งแล้วและการเงินยังไม่ปิด
 WAITING = {"reimbursement_sent_at": {"$ne": None}, "reimbursed_at": None}
+
+
+def is_waiting(app):
+    """ส่งเบิกแล้วและการเงินยังไม่ปิด (เงื่อนไขเดียวกับ WAITING)"""
+    return app.reimbursement_sent_at is not None and app.reimbursed_at is None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -172,9 +178,11 @@ def cancel_send(app, user, reason):
 
 
 def complete(app, user):
-    """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้"""
+    """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้ และเอกสารเบิกล็อกจนกว่าจะแก้กลับ"""
     if not can_view_queue(app.organization, user):
         raise flow.FlowError(NOT_ALLOWED)
+    if is_waiting(app) and not finance.saved_docs(app):
+        raise flow.FlowError(DOCUMENT_REQUIRED)
     _change(
         app,
         user,

@@ -855,9 +855,7 @@ def render_detail(reservation, approve_error=None):
         **({"car_picker": car_picker} if car_picker else {}),
         deny_form=forms.car_reservation.DenyDecisionForm(),
         close_confirmation_days=models.car_reservations.CLOSE_CONFIRMATION_DAYS,
-        shows_finance_documents=reimbursement_access.can_view_queue and finance.is_open(reservation),
-        finance_documents=finance.documents_for_reservation(reservation),
-        finance_saved=finance.saved_docs(reservation),
+        can_open_claim=reimbursement_access.can_view_queue and finance.is_open(reservation),
         reimbursement_access=reimbursement_access,
         **(reimbursement_modals.modal_context() if reimbursement_access.can_manage else {}),
     )
@@ -1372,15 +1370,19 @@ def finance_document(request_id, doc):
             )
         flash(f"บันทึก{finance.DOCUMENT_LABELS[doc]}แล้ว", "success")
         return redirect(claim_url(reservation, doc))
+    documents = finance.documents_for_reservation(reservation)
+    saved_docs = finance.saved_docs(reservation)
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,
         reservation=reservation,
         doc=doc,
         doc_label=finance.DOCUMENT_LABELS[doc],
-        documents=finance.documents_for_reservation(reservation),
+        documents=documents,
         tab_labels=finance.DOCUMENT_TABS,
-        saved_docs=finance.saved_docs(reservation),
+        saved_docs=saved_docs,
+        saved_labels=[label for key, label in documents if key in saved_docs],
+        post_form=forms.post_action.PostActionForm(),
         trip_period=finance.trip_period(reservation),
         trip_duration=finance.trip_duration(reservation),
         has_actual_times=finance.has_actual_times(reservation),

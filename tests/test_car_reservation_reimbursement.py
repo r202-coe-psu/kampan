@@ -76,13 +76,28 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
 
     w.post = post
 
-    def sent(**values):
+    def sent(filled=True, **values):
         app_ = reservation(**values)
         reimbursement.send(app_, w.dispatcher)
+        if filled:
+            fill(app_)
         return app_
 
     w.sent = sent
     return w
+
+
+def fill(app_, doc="travel"):
+    """เอกสารเบิกที่การเงินบันทึกไว้แล้ว (เบิกแล้วต้องมีอย่างน้อยหนึ่งใบ)"""
+    if utils.car_reservation_finance.saved_document(app_, doc) is None:
+        models.CarReservationFinanceDocument(
+            organization=app_.organization, reservation=app_, doc=doc
+        ).save()
+
+
+def complete(app_, user):
+    fill(app_)
+    reimbursement.complete(app_, user)
 
 
 def history(app_):
@@ -458,6 +473,75 @@ def test_marking_twice_or_marking_an_unsent_request_is_already_handled(world):
     assert len(notices(world, world.dispatcher)) == 1
 
 
+def claim_page(world, app_, doc="travel", user=None):
+    return open_page(world, user or world.finance, f"{app_.id}/finance/{doc}")
+
+
+@pytest.mark.parametrize("request_type", ["domestic", "airport", "welfare", "abroad"])
+def test_a_request_needs_a_saved_document_before_it_is_reimbursed(world, mail_queue, request_type):
+    app_ = world.sent(filled=False, request_type=request_type)
+    (button,) = by_role(claim_page(world, app_), "open-complete")
+    assert button.get("disabled") is not None
+    assert "บันทึกเอกสารอย่างน้อย 1 ใบ" in by_role(claim_page(world, app_), "complete-reason")[0].text_content()
+
+    response = world.post(world.finance, app_, "complete", follow=True)
+
+    assert reimbursement.DOCUMENT_REQUIRED in response.get_data(as_text=True)
+    assert history(app_) == ["reimbursement_sent"]
+    assert app_.reimbursed_at is None
+    assert notices(world, world.dispatcher) == [] and emails(mail_queue) == []
+
+    save_claim(world, app_, "allowance")  # ใบไหนก็ได้
+    assert by_role(claim_page(world, app_), "open-complete")[0].get("disabled") is None
+    world.post(world.finance, app_, "complete")
+    assert history(app_)[-1] == "reimbursement_completed"
+
+
+def test_a_document_of_another_request_does_not_count(world):
+    world.sent()
+    app_ = world.sent(filled=False)
+
+    with pytest.raises(flow.FlowError, match=reimbursement.DOCUMENT_REQUIRED):
+        reimbursement.complete(app_, world.finance)
+
+
+def test_the_complete_modal_says_who_is_emailed_what_is_saved_and_that_it_locks(world):
+    app_ = world.sent(filled=False)
+    save_claim(world, app_, "allowance")
+
+    (dialog,) = claim_page(world, app_).xpath("//dialog[@id='complete-claim']")
+
+    text = dialog.text_content()
+    assert "ส่งอีเมล" in text and world.dispatcher.get_name() in text
+    assert "แก้ไขไม่ได้" in text
+    assert [node.text_content().strip() for node in by_role(dialog, "saved-document")] == ["ใบเบิกค่าเบี้ยเลี้ยงเดินทาง"]
+
+
+def test_the_complete_modal_does_not_promise_an_email_to_a_sender_without_one(world):
+    app_ = world.sent()
+    models.User.objects(id=world.dispatcher.id).update(unset__email=1)
+
+    (dialog,) = claim_page(world, app_).xpath("//dialog[@id='complete-claim']")
+
+    assert "ในระบบอย่างเดียว" in dialog.text_content()
+    assert "ส่งอีเมล" not in dialog.text_content()
+
+
+def test_marking_and_reopening_return_to_the_same_tab_of_the_claim_page(world):
+    app_ = world.sent()
+    client = world.client(world.finance)
+
+    response = submit_modal(client, claim_page(world, app_, "allowance"), "complete-claim")
+    assert f"{BASE}/{app_.id}/finance/allowance?" in response.headers["Location"]
+
+    page = claim_page(world, app_, "allowance")
+    assert page.xpath("//dialog[@id='complete-claim']") == []
+    (form,) = page.xpath("//form[.//*[@data-role='reopen']]")
+    response = client.post(form.get("action"), data=dict(form.form_values()))
+    assert f"{BASE}/{app_.id}/finance/allowance?" in response.headers["Location"]
+    assert history(app_)[1:] == ["reimbursement_completed", "reimbursement_reopened"]
+
+
 # --- ผู้ขอโต้แย้งเวลาปิดงานหลังส่งเบิก ----------------------------------------------
 
 
@@ -479,7 +563,7 @@ def test_finance_is_told_in_app_when_the_closing_time_of_a_sent_request_is_dispu
 ):
     app_ = world.reservation() if state == "unsent" else world.sent()
     if state == "done":
-        reimbursement.complete(app_, world.finance)
+        complete(app_, world.finance)
 
     dispute(world, app_)
 
@@ -531,7 +615,7 @@ def test_the_finance_queue_lists_waiting_requests_newest_sent_first(world, creat
     sent_on(world, 1, "เก่า")
     sent_on(world, 3, "ใหม่")
     done = sent_on(world, 2, "เบิกไปแล้ว")
-    reimbursement.complete(done, world.finance)
+    complete(done, world.finance)
     world.reservation(request_reason="ยังไม่ส่ง")
     sent_on(world, 4, "ต่างหน่วยงาน", org=create_org("Other Org"))
 
@@ -562,7 +646,7 @@ def test_each_queue_row_only_leads_to_the_claim_page(world, tab, request_type):
     app_ = sent_on(world, 1, "งาน", request_type=request_type)
     save_claim(world, app_)
     if tab:
-        reimbursement.complete(app_, world.finance)
+        complete(app_, world.finance)
     doc = open_page(world, world.finance, "reimbursements", tab=tab)
 
     for where in (row_of(doc, app_), by_role(doc, "request-card")[0]):
@@ -621,7 +705,7 @@ def test_the_queue_has_pages_and_an_emptied_last_page_falls_back(world):
     assert (len(first), first[0]) == (30, "งาน 31")
     assert listed(open_page(world, world.finance, "reimbursements", page=2)) == ["งาน 1"]
     # ใบสุดท้ายของหน้า 2 ถูกกดเบิกแล้ว: กลับมาหน้าเดิมต้องไม่เป็น 404
-    reimbursement.complete(
+    complete(
         models.CarReservation.objects.get(request_reason="งาน 1"), world.finance
     )
     assert len(listed(open_page(world, world.finance, "reimbursements", page=2))) == 30
@@ -630,7 +714,7 @@ def test_the_queue_has_pages_and_an_emptied_last_page_falls_back(world):
 def test_the_menu_badge_counts_what_is_waiting(world):
     sent_on(world, 1, "ก")
     sent_on(world, 2, "ข")
-    reimbursement.complete(sent_on(world, 3, "ค"), world.finance)
+    complete(sent_on(world, 3, "ค"), world.finance)
 
     doc = open_page(world, world.finance, "reimbursements")
 
@@ -699,7 +783,7 @@ def test_all_jobs_filters(world):
     world.reservation(request_reason="ยังไม่ส่ง", location="ภูเก็ต", request_type="airport")
     world.sent(request_reason="รอเบิก", departure_datetime=datetime.datetime(2026, 11, 1, 8, 0))
     done = world.sent(request_reason="เบิกแล้ว")
-    reimbursement.complete(done, world.finance)
+    complete(done, world.finance)
 
     def found(**params):
         return sorted(listed(open_page(world, world.dispatcher, "all", **params)))
@@ -720,7 +804,7 @@ def test_each_job_shows_what_can_be_done_about_its_reimbursement(world):
     unsent = world.reservation()
     waiting = world.sent()
     done = world.sent()
-    reimbursement.complete(done, world.finance)
+    complete(done, world.finance)
     doc = open_page(world, world.dispatcher, "all")
 
     def controls(app_):
@@ -835,7 +919,7 @@ def test_the_lists_load_permissions_once_however_many_rows_they_have(world, monk
 
 
 MANAGER_CONTROLS = {"send-disabled", "open-send", "open-cancel-send"}
-FINANCE_CONTROLS = {"complete", "reopen"}
+FINANCE_CONTROLS = {"open-claim", "open-complete", "reopen"}
 
 
 def detail(world, user, app_):
@@ -850,11 +934,11 @@ def test_detail_page_offers_each_role_its_own_reimbursement_buttons(world):
     active, unsent, waiting, done = (
         world.reservation(status="active"), world.reservation(), world.sent(), world.sent(),
     )
-    reimbursement.complete(done, world.finance)
+    complete(done, world.finance)
     expected = {
         "dispatcher": [{"send-disabled"}, {"open-send"}, {"open-cancel-send"}, set()],
-        "finance": [set(), set(), {"complete"}, {"reopen"}],
-        "admin": [{"send-disabled"}, {"open-send"}, {"open-cancel-send", "complete"}, {"reopen"}],
+        "finance": [set(), set(), {"open-claim"}, {"open-claim"}],
+        "admin": [{"send-disabled"}, {"open-send"}, {"open-cancel-send", "open-claim"}, {"open-claim"}],
         "requester": [set()] * 4,
         "driver": [set()] * 4,
     }
@@ -888,7 +972,7 @@ def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_his
     app_ = world.sent()
     reimbursement.cancel_send(app_, world.dispatcher, "เหตุผลภายใน")
     reimbursement.send(app_, world.dispatcher)
-    reimbursement.complete(app_, world.finance)
+    complete(app_, world.finance)
     flow.log_document_issued(app_, world.finance, "ใบขอใช้รถ (PDF)")
     for label in utils.car_reservation_finance.DOCUMENT_LABELS.values():
         flow.log_document_issued(app_, world.finance, f"{label} (PDF)")

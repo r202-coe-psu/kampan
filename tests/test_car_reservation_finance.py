@@ -241,7 +241,7 @@ def test_the_documents_open_only_after_the_request_is_sent_and_keep_the_old_numb
         refused = world.client_for(user).get(finance_url(world, reservation, "travel"))
         assert refused.status_code in (302, 403)
         page = world.client_for(user).get(f"{BASE}/{reservation.id}?organization_id={world.org.id}")
-        assert "/finance/" not in page.get_data(as_text=True)
+        assert "/finance" not in page.get_data(as_text=True)
 
     utils.car_reservation_reimbursement.send(reservation.reload(), world.dispatcher)
     page = client.get(finance_url(world, reservation, "travel")).get_data(as_text=True)
@@ -288,19 +288,21 @@ def test_finance_form_asks_for_the_money_before_downloading(world):
         assert f'name="{field}"' in html
 
 
-def test_detail_page_offers_the_allowed_documents_to_finance_roles_once_completed(world):
-    reservation = world.reservation("domestic")
+def test_detail_page_offers_finance_roles_one_button_to_the_claim_page(world):
+    reservation = world.reservation("airport")
     url = f"{BASE}/{reservation.id}?organization_id={world.org.id}"
 
-    finance_html = world.client_for(world.finance).get(url).get_data(as_text=True)
+    page = lxml_html.fromstring(world.client_for(world.finance).get(url).get_data(as_text=True))
     others = [
         world.client_for(user).get(url).get_data(as_text=True)
         for user in (world.requester, world.head, world.dispatcher)
     ]
 
-    assert f"/requests/{reservation.id}/finance/travel" in finance_html
-    assert f"/requests/{reservation.id}/finance/allowance" in finance_html
-    assert all("/finance/" not in html for html in others)
+    (link,) = page.xpath("//a[contains(@href, '/finance')]")
+    assert f"/requests/{reservation.id}/finance?" in link.get("href")
+    assert link.text_content().strip() == "ไปหน้าเบิก"
+    assert by_role(page, "finance-documents") == []
+    assert all("/finance" not in html for html in others)
 
 
 def test_detail_page_hides_the_documents_of_an_unfinished_trip(world):
@@ -310,7 +312,7 @@ def test_detail_page_hides_the_documents_of_an_unfinished_trip(world):
         f"{BASE}/{pending.id}?organization_id={world.org.id}"
     ).get_data(as_text=True)
 
-    assert "/finance/" not in html
+    assert "/finance" not in html
 
 
 def test_trip_hours_come_from_the_actual_start_and_close_times(world):
@@ -468,19 +470,6 @@ def test_downloading_also_saves_the_numbers(world):
 
     assert response.mimetype == "application/pdf"
     assert saved_records(world, reservation).count() == 1
-
-
-def test_detail_page_marks_which_documents_have_been_saved(world):
-    reservation = world.reservation()
-    client = world.client_for(world.finance)
-    client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
-
-    html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
-
-    travel = html.split('data-doc="travel"')[1].split("</a>")[0]
-    allowance = html.split('data-doc="allowance"')[1].split("</a>")[0]
-    assert 'data-role="finance-saved"' in travel
-    assert 'data-role="finance-saved"' not in allowance
 
 
 # ---------------------------------------------------------------------------

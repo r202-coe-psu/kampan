@@ -1,5 +1,7 @@
 {% extends "/car_reservation/base/default-page.html" %}
 
+{% from '/car_reservation/components/reimbursement.html' import ClaimActions %}
+
 {% block title %}เบิกค่าใช้จ่ายการเดินทาง{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 
@@ -91,5 +93,7 @@
     </div>
   </form>
 </div>
+
+{{ ClaimActions(reservation, organization, post_form.csrf_token, doc, saved_labels) }}
 </div>
 {% endblock %}
