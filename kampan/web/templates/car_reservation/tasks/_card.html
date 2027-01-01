@@ -23,6 +23,17 @@
       <div><dt class="font-semibold">ผู้ขอใช้รถ</dt><dd>{{ task.creator.get_name() if task.creator else '-' }} <a class="link" href="tel:{{ task.phone }}">{{ task.phone }}</a></dd></div>
       <div><dt class="font-semibold">รถ</dt><dd>{{ task.assignment.car.license_plate if task.assignment.car else '-' }}</dd></div>
     </dl>
+    {% set inserted_jobs = task.reservation.inserted_jobs_of(task.assignment) %}
+    {% if inserted_jobs %}
+    <div class="rounded-box border border-base-300 p-3" data-role="inserted-jobs">
+      <p class="font-semibold">งานแทรก</p>
+      <ul class="list-disc pl-5">
+        {% for job in inserted_jobs %}
+        <li class="break-words">{{ job.location }} <span class="text-base-content/70">เหตุผล: {{ job.reason }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
     {% if task.status == 'active' and not task.assignment.is_closed %}
     <div class="card-actions justify-end">
       {% if not task.assignment.started_at %}

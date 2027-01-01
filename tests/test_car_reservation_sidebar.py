@@ -12,7 +12,6 @@ from kampan.web import redis_rq
 HOME = "/car_reservation/requests/"
 
 MY_REQUESTS = "คำขอของฉัน"
-INSERT = "เพิ่มคำขอแทรก"
 CALENDAR = "ปฏิทินการจองรถ"
 TIMELINE = "ตารางรถ"
 INBOX = "คำขอรออนุมัติ"
@@ -31,7 +30,7 @@ NOTIFICATIONS = "การแจ้งเตือน"
 # ยื่นคำขอเป็นปุ่มในหน้าคำขอของฉัน ไม่มีเมนูแยก
 EVERYONE = {MY_REQUESTS, CALENDAR, DIRECTORY}
 # ขอใช้รถเร่งด่วนย้ายไปอยู่ใน modal เลือกประเภทคำขอแล้ว (test_car_reservation_new_request_picker.py)
-DISPATCH = EVERYONE | {INSERT, INBOX, STATS, TIMELINE, ALL_JOBS}
+DISPATCH = EVERYONE | {INBOX, STATS, TIMELINE, ALL_JOBS}
 EXECUTIVE = EVERYONE | {INBOX, STATS}
 ADMIN = EVERYONE | {STATS, TIMELINE, MANAGE_CARS, FEEDBACK, SETTINGS, REIMBURSEMENTS, ALL_JOBS}
 

@@ -1,0 +1,24 @@
+{# งานหลักที่เลือก: รายละเอียด และส่วนแก้ไขเวลา (อยู่ในฟอร์มแทรกงาน) #}
+{% from '/car_reservation/components/form_section.html' import FormSection %}
+{% from '/car_reservation/components/info_card.html' import Item %}
+{% import '/base/html-renderer.html' as renderer %}
+{% import '/car_reservation/components/status_badge.html' as status_badge %}
+{% set reservation = main.reservation %}
+<div class="flex flex-col gap-8" data-role="main-job" data-key="{{ main.key }}">
+  <input type="hidden" name="main_job" value="{{ main.key }}">
+  {% call FormSection('2. งานหลัก') %}
+  <dl class="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+    {% call Item('ประเภท') %}{{ status_badge.request_type(reservation) }}{% endcall %}
+    {% call Item('วัตถุประสงค์') %}{{ reservation.request_reason or '-' }}{% endcall %}
+    {% call Item('สถานที่') %}{{ reservation.location }}{% endcall %}
+    {% call Item('ผู้ขอ') %}{{ reservation.creator.get_name() if reservation.creator else '-' }}{% endcall %}
+    {% call Item('รถ', role='main-job-car') %}{{ main.assignment.car.license_plate }}{% endcall %}
+    {% call Item('พนักงานขับรถ', role='main-job-driver') %}{{ main.assignment.driver.get_name() }}{% endcall %}
+  </dl>
+  <a class="link link-primary w-fit text-sm" target="_blank" rel="noopener"
+     href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">เปิดใบขอ <i class="ph ph-arrow-square-out" aria-hidden="true"></i></a>
+  {% endcall %}
+  {% call FormSection('3. แก้ไขเวลา', description='แก้เฉพาะเมื่อเวลาของงานหลักเปลี่ยน ไม่แก้ก็บันทึกได้') %}
+  {% include "/car_reservation/requests/_time_change.html" %}
+  {% endcall %}
+</div>

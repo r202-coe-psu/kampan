@@ -281,12 +281,12 @@ def test_a_clash_found_after_saving_undoes_every_assignment_and_the_audit_entrie
     real = flow._car_is_taken
     calls = []
 
-    def racing(app_, car, except_driver=None):
+    def racing(app_, car):
         calls.append(car)
         # สองครั้งแรกคือการตรวจก่อน save (ว่าง) ครั้งหลังคือการตรวจซ้ำหลัง save: คันที่สองถูกจองไปพอดี
         if len(calls) > 2 and car == world.cars[1]:
             return other
-        return real(app_, car, except_driver)
+        return real(app_, car)
 
     monkeypatch.setattr(flow, "_car_is_taken", racing)
 
@@ -314,9 +314,9 @@ def test_a_clash_after_saving_a_reduced_dispatch_restores_the_vehicle_count_and_
     real = flow._car_is_taken
     calls = []
 
-    def racing(app_, car, except_driver=None):
+    def racing(app_, car):
         calls.append(car)
-        return other if len(calls) > 1 else real(app_, car, except_driver)
+        return other if len(calls) > 1 else real(app_, car)
 
     monkeypatch.setattr(flow, "_car_is_taken", racing)
 
@@ -382,117 +382,6 @@ def test_requests_without_a_vehicle_count_need_exactly_one_car(world):
             world.dispatcher,
             assignments=[pair(world.cars[0], world.a), pair(world.cars[1], world.b)],
         )
-
-
-# --- งานด่วน / งานแทรก ---
-
-
-def test_an_urgent_request_can_dispatch_two_cars_at_once(world):
-    app = models.CarReservation(
-        organization=world.org,
-        creator=world.dispatcher,
-        request_type="domestic",
-        province_scope="in_province",
-        location="กรุงเทพฯ",
-        request_reason="ด่วน",
-        departure_datetime=DAY,
-        return_datetime=DAY + datetime.timedelta(hours=9),
-        details=cr.DomesticDetails(
-            vehicle_kind="ตู้", vehicle_count=2, district="a", province="b"
-        ),
-    )
-
-    flow.submit_urgent(
-        app,
-        world.dispatcher,
-        assignments=[pair(world.cars[0], world.a), pair(world.cars[1], world.b, is_overtime=True)],
-    )
-
-    saved = fresh(app)
-    assert saved.is_urgent and saved.status == "pending" and saved.current_step == 1
-    assert saved.cars == world.cars[:2]
-    assert [a.is_overtime for a in saved.assignments] == [False, True]
-
-
-def test_an_urgent_request_with_a_clashing_second_car_saves_nothing(world):
-    world.active_request([(world.cars[1], world.c)])
-    app = models.CarReservation(
-        organization=world.org,
-        creator=world.dispatcher,
-        request_type="domestic",
-        province_scope="in_province",
-        location="x",
-        request_reason="ด่วน",
-        departure_datetime=DAY,
-        return_datetime=DAY + datetime.timedelta(hours=9),
-        details=cr.DomesticDetails(
-            vehicle_kind="ตู้", vehicle_count=2, district="a", province="b"
-        ),
-    )
-
-    with pytest.raises(flow.CarConflictError):
-        flow.submit_urgent(
-            app,
-            world.dispatcher,
-            assignments=[pair(world.cars[0], world.a), pair(world.cars[1], world.b)],
-        )
-
-    assert models.CarReservation.objects(is_urgent=True).count() == 0
-
-
-def test_an_urgent_request_still_accepts_the_single_car_keywords(world):
-    app = models.CarReservation(
-        organization=world.org,
-        creator=world.dispatcher,
-        request_type="domestic",
-        province_scope="in_province",
-        location="x",
-        request_reason="ด่วน",
-        departure_datetime=DAY,
-        return_datetime=DAY + datetime.timedelta(hours=9),
-        details=cr.DomesticDetails(
-            vehicle_kind="ตู้", vehicle_count=1, district="a", province="b"
-        ),
-    )
-
-    flow.submit_urgent(app, world.dispatcher, world.cars[0], world.a, True)
-
-    saved = fresh(app)
-    assert saved.cars == [world.cars[0]] and saved.assignments[0].is_overtime is True
-
-
-def make_insert(world, **fields):
-    values = dict(
-        organization=world.org,
-        creator=world.dispatcher,
-        request_type="domestic",
-        province_scope="in_province",
-        location="ในมหาวิทยาลัย",
-        request_reason="งานแทรก",
-        departure_datetime=DAY + datetime.timedelta(hours=1),
-        return_datetime=DAY + datetime.timedelta(hours=2),
-    )
-    values.update(fields)
-    return models.CarReservation(**values)
-
-
-def test_an_insert_job_may_reuse_the_car_of_the_same_drivers_assignment(world):
-    world.active_request(departure_datetime=DAY)  # (car1, A) และ (car2, B)
-    insert = make_insert(world)
-
-    flow.submit_insert(insert, world.dispatcher, world.cars[1], world.b)
-
-    saved = fresh(insert)
-    assert saved.status == "active" and saved.is_insert
-    assert saved.cars == [world.cars[1]] and saved.drivers == [world.b]
-
-
-def test_an_insert_job_cannot_take_the_car_of_another_drivers_assignment(world):
-    world.active_request(departure_datetime=DAY)
-    insert = make_insert(world)
-
-    with pytest.raises(flow.CarConflictError):
-        flow.submit_insert(insert, world.dispatcher, world.cars[1], world.a)
 
 
 # --- ภาระงานรายชุด ---
@@ -1002,8 +891,6 @@ def test_overlapping_bookings_match_a_car_or_driver_of_any_assignment(world):
     assert flow._overlapping_bookings(app, driver=world.c).first() is None
     # รถของชุดหนึ่งกับ พขร. ของอีกชุดหนึ่งไม่ใช่ชุดเดียวกัน
     assert flow._overlapping_bookings(app, car=world.cars[0], driver=world.b).first() is None
-    assert flow._overlapping_bookings(app, car=world.cars[0], except_driver=world.a).first() is None
-    assert flow._overlapping_bookings(app, car=world.cars[0], except_driver=world.b).first() == other
 
 
 def test_a_driver_double_booked_in_time_is_not_blocked_but_a_car_is(world):

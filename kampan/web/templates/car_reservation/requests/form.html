@@ -1,15 +1,13 @@
 {% extends '/car_reservation/base/default-page.html' %}
-{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
-{% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
 
 {% block title %}{{ request_type_label }}{% endblock %}
 {% block page_icon %}ph-note-pencil{% endblock %}
 
 {% block dashboard_title %}{{ request_type_label }}{% endblock %}
 
-{% block page_subtitle %}{% if urgent_by_dispatcher is defined %}ชื่อและอีเมลผู้ติดต่อคือผู้ใช้รถจริง จะได้รับแจ้งสถานะทางอีเมล · {% endif %}กรอกข้อมูลให้ครบถ้วน ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
+{% block page_subtitle %}กรอกข้อมูลให้ครบถ้วน ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
 
 {% block breadcrumbs %}
 {% if reservation is defined %}
@@ -49,62 +47,6 @@
     {% endcall %}
 
     {% include '/car_reservation/requests/form_' ~ request_type ~ '.html' %}
-
-    {% if urgent_by_dispatcher is defined %}
-    {% call FormSection('จัดรถและพนักงานขับรถ', icon='ph-user') %}
-    <p class="text-sm text-base-content/70" data-role="urgent-assignment-hint">
-      จัดให้ครบตามจำนวนรถที่ขอ (ช่อง "จำนวนรถ") ได้สูงสุด {{ form.assignments | length }} คัน คันแรกบังคับ คันถัดไปกดเพิ่มได้ ทุกคันต้องเลือกทั้งรถและพนักงานขับรถ
-    </p>
-    {# ตัวเลือกรถแบบตาราง: โหลดใหม่ด้วย htmx เมื่อแก้เวลาออก-กลับ/ประเภทรถ <select> รถของแต่ละคันยังอยู่เป็นช่องที่ฟอร์มส่งจริง #}
-    {% if car_picker is defined %}
-    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, kind=form.vehicle_kind.data or '',
-                 requested_input='vehicle_count', reload=true, kind_input='vehicle_kind',
-                 window_inputs=['departure_date', 'departure_time', 'return_date', 'return_time']) }}
-    {% endif %}
-    {% for slot in form.assignments %}
-    {% set filled = slot.form.car.data or slot.form.driver.data %}
-    {% if loop.first %}
-    <div class="flex flex-col gap-2 rounded-box border border-base-300 p-3" data-role="assignment-slot">
-      <p class="font-semibold">รถคันที่ 1 <span class="text-error">*</span></p>
-      <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-        <div class="relative">
-          {{ renderer.render_select_field(slot.form.car, required=True, optionals={'required': True}) }}
-          {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
-        </div>
-        {{ SearchSelect(slot.form.driver) }}
-      </div>
-      {{ renderer.render_checkbox(slot.form.is_overtime) }}
-    </div>
-    {% else %}
-    {# ช่องที่ 2 เป็นต้นไปพับไว้ เปิดเองเมื่อมีข้อมูล (เช่นส่งกลับมาแก้หลังฟอร์มไม่ผ่าน) #}
-    <details class="collapse collapse-arrow rounded-box border border-base-300" data-role="assignment-slot" {% if filled %}open{% endif %}>
-      <summary class="collapse-title font-semibold">เพิ่มรถคันที่ {{ loop.index }}</summary>
-      <div class="collapse-content flex flex-col gap-2">
-        <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-          <div class="relative">
-            {{ renderer.render_select_field(slot.form.car) }}
-            {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
-          </div>
-          {{ SearchSelect(slot.form.driver, required=False) }}
-        </div>
-        {{ renderer.render_checkbox(slot.form.is_overtime) }}
-      </div>
-    </details>
-    {% endif %}
-    {% endfor %}
-    {% endcall %}
-    {% call FormSection('ผู้อนุมัติ', icon='ph-user-check') %}
-    {% if no_approver %}
-    <div role="alert" class="alert alert-warning alert-soft text-sm" data-role="no-approver">
-      <i class="ph ph-warning text-lg" aria-hidden="true"></i><span>{{ no_approver }}</span>
-    </div>
-    {% else %}
-    <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ SearchSelect(form.next_approver) }}
-    </div>
-    {% endif %}
-    {% endcall %}
-    {% endif %}
 
     {% if request_type in ('domestic', 'airport') %}
     {% call FormSection('ค่าใช้จ่าย', icon='ph-coins') %}
@@ -189,15 +131,11 @@
       <button type="submit" class="btn btn-primary">บันทึกการแก้ไข</button>
       {% else %}
       <a class="btn btn-ghost" href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}">ยกเลิก</a>
-      <button type="submit" class="btn btn-primary"{% if no_approver %} disabled{% endif %}>{{ 'สร้างคำขอเร่งด่วน' if urgent_by_dispatcher is defined else 'ยื่นคำขอ' }}</button>
+      <button type="submit" class="btn btn-primary">ยื่นคำขอ</button>
       {% endif %}
     </div>
   </div>
 </form>
 {% include "/car_reservation/requests/_field_checks.html" %}
 {{ FormErrorToast(form) }}
-{% if car_picker is defined %}
-{% include "/car_reservation/timeline/_picker_styles.html" %}
-{% include "/car_reservation/timeline/_picker_scripts.html" %}
-{% endif %}
 {% endblock %}

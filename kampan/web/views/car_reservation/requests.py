@@ -17,7 +17,7 @@ from flask import (
 )
 from flask_login import current_user
 from flask_mongoengine import Pagination
-from markupsafe import Markup, escape
+from markupsafe import Markup
 
 from kampan import models, utils
 from kampan.web import acl, forms
@@ -52,6 +52,8 @@ def flow_error_message(error):
 
     Markup ไม่ถูก Jinja escape ซ้ำ จึงต้อง escape ค่าที่ผู้ใช้กรอก (ชื่อผู้ขอ ทะเบียน) เอง
     """
+    if isinstance(error, flow.ScheduleConflictError):
+        return Markup("<br>").join(conflict_message(conflict) for conflict in error.conflicts)
     if not isinstance(error, flow.CarConflictError):
         return str(error)
     link = url_for(
@@ -67,6 +69,24 @@ def flow_error_message(error):
         name=error.requester_name,
         window=error.window,
         link=link,
+    )
+
+
+def conflict_message(conflict):
+    """หนึ่งงานที่ชน พร้อมลิงก์เปิดใบขอ (ใบยืมรถ DIIS ไม่มีหน้าในระบบนี้)"""
+    message = Markup("{subject} ชนกับงาน {job} เวลา {window}").format(
+        subject=conflict.subject, job=conflict.job, window=conflict.window
+    )
+    if conflict.is_diis:
+        return message
+    return message + Markup(
+        ' <a href="{link}" class="link font-bold" target="_blank" rel="noopener">ดูคำขอที่ชน</a>'
+    ).format(
+        link=url_for(
+            "car_reservation.requests.detail",
+            request_id=conflict.booking.id,
+            organization_id=g.organization.id,
+        )
     )
 
 
@@ -298,19 +318,13 @@ def inbox():
 DEPARTURE_IN_THE_PAST = "วันออกเดินทางต้องไม่ย้อนหลัง"
 
 
-def validate_submission(form, request_type, urgent_by_dispatcher=False):
+def validate_submission(form, request_type):
     """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
-
-    urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎขอกะทันหัน (ที่เหลือยังตรวจ)
 
     คืน (ผ่านหรือไม่, จำนวนวันทำการขั้นต่ำที่ต้องยืนยันเร่งด่วน (None ถ้าไม่ต้อง), เป็นคำขอเร่งด่วนหรือไม่)
     """
     submitted = form.validate_on_submit()
-    if (
-        submitted
-        and not urgent_by_dispatcher
-        and form.departure_date.data < datetime.date.today()
-    ):
+    if submitted and form.departure_date.data < datetime.date.today():
         form.departure_date.errors.append(DEPARTURE_IN_THE_PAST)
         submitted = False
     if submitted and flow.is_too_far_ahead(form.departure_date.data):
@@ -318,11 +332,7 @@ def validate_submission(form, request_type, urgent_by_dispatcher=False):
         submitted = False
     short_notice_days = None
     is_urgent = False
-    if (
-        submitted
-        and not urgent_by_dispatcher
-        and flow.is_short_notice(request_type, form.departure_date.data)
-    ):
+    if submitted and flow.is_short_notice(request_type, form.departure_date.data):
         if form.confirm_urgent.data:
             is_urgent = True
         else:
@@ -420,13 +430,6 @@ def car_choices_for(organization):
     ]
 
 
-def driver_choices_for(organization):
-    return [
-        (str(driver.id), driver.get_name())
-        for driver in flow.assignable_drivers(organization)
-    ]
-
-
 def car_picker_context(timeline, picker_error):
     """ค่าที่ macro CarPicker ใช้: ตารางรถ ข้อความแทนตาราง และช่องค้นหา/กรอง"""
     return {
@@ -492,198 +495,253 @@ def warn_if_vehicle_type_differs(reservation):
         )
 
 
-def picker_window(form):
-    """(เวลาออก, เวลากลับ) จากช่องวัน/เวลาของฟอร์ม ช่องไหนยังว่างหรือผิดรูปแบบคืน None ทั้งคู่"""
-    parts = (
-        form.departure_date.data,
-        form.departure_time.data,
-        form.return_date.data,
-        form.return_time.data,
-    )
-    if any(part is None for part in parts):
-        return None, None
-    return (
-        datetime.datetime.combine(parts[0], parts[1]),
-        datetime.datetime.combine(parts[2], parts[3]),
-    )
-
-
-def picker_selection(values):
-    """(selected, active_slot) ของตัวเลือกรถจาก id รถของแต่ละช่อง: ช่องที่กำลังเลือกคือช่องว่างช่องแรก"""
-    selected = [value if ObjectId.is_valid(value or "") else "" for value in values]
-    active = next((n for n, value in enumerate(selected, start=1) if not value), 1)
-    return selected, active
-
-
-URGENT_ASSIGNMENT_MISMATCH = (
-    "กรุณาเลือกรถและพนักงานขับรถให้ครบ {count} คัน (ทุกคันต้องเลือกทั้งรถและพนักงานขับรถ)"
-)
-
-
-@module.route("/urgent", methods=["GET", "POST"])
-@acl.organization_roles_required("dispatcher")
-def create_urgent():
-    """ผู้จัดรถสร้างคำขอใช้รถในประเทศเร่งด่วนแทนผู้ใช้รถจริง พร้อมจัดรถ/พขร. ในฟอร์มเดียว"""
-    organization = g.organization
+def dispatcher_or_403():
+    """system admin ผ่านตัว decorator ได้ แต่ต้องถือ role ผู้จัดรถขององค์กรนี้ด้วย"""
     user = current_user._get_current_object()
-    if not flow.can_create_urgent(organization, user):
-        abort(403)  # system admin ผ่านตัว decorator แต่ไม่ได้ถือ role ผู้จัดรถ
+    if not flow.can_create_insert(g.organization, user):
+        abort(403)
+    return user
 
-    request_type = flow.URGENT_REQUEST_TYPE
-    if request.args.get("type", request_type) != request_type:
-        abort(404)  # คำขอเร่งด่วนมีเฉพาะใบขอในประเทศ
-    form = forms.car_reservation.UrgentDomesticReservationForm()
-    forms.car_reservation.set_assignment_slots(
-        form,
-        forms.car_reservation.MAX_URGENT_ASSIGNMENTS,
-        car_choices_for(organization),
-        driver_choices_for(organization),
+
+def main_job_results(form):
+    """ผลค้นหางานหลักตามตัวกรอง (ใช้ทั้งหน้าเต็มและ partial)"""
+    jobs, has_more = flow.find_main_jobs(
+        g.organization,
+        text=(form.q.data or "").strip()[:128],
+        request_type=form.request_type.data or "",
+        date=form.date.data,
     )
-    director_key = flow.URGENT_ROUTE[1]
-    directors = flow.eligible_approvers(organization, director_key)
-    forms.car_reservation.set_approver_choices(
-        form.next_approver, flow.step_label(director_key), directors
+    return {"main_jobs": jobs, "has_more_main_jobs": has_more, "main_job_limit": flow.MAIN_JOB_LIMIT}
+
+
+def main_job_filter():
+    form = forms.car_reservation.MainJobFilterForm(
+        formdata=None,
+        data={"q": request.args.get("q", ""), "date": parse_date(request.args.get("date"))},
+    )
+    form.request_type.choices = flow.JOB_TYPE_CHOICES
+    request_type = request.args.get("request_type", "")
+    form.request_type.data = request_type if request_type in dict(flow.JOB_TYPE_CHOICES) else ""
+    return form
+
+
+FORM_EXPIRED = "ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป กรุณาตรวจค่าแล้วกดบันทึกอีกครั้ง"
+PICKUP_TIME_REQUIRED = "กรุณากรอกเวลารับ"
+
+
+def new_times_of(form, reservation):
+    """เวลาใหม่จากฟอร์ม (TripTimeForm ที่ผ่าน validate แล้ว) คืน None ถ้าลบเวลารับที่ใบขอมีอยู่"""
+    if reservation.pickup_time and form.pickup_time.data is None:
+        form.pickup_time.errors = [PICKUP_TIME_REQUIRED]
+        return None
+    pickup = form.pickup_time.data
+    return flow.TripTimes(
+        datetime.datetime.combine(form.departure_date.data, form.departure_time.data),
+        datetime.datetime.combine(form.return_date.data, form.return_time.data),
+        pickup.strftime("%H:%M") if pickup else "",
     )
 
-    submitted, _, _ = validate_submission(
-        form, request_type, urgent_by_dispatcher=True
-    )
-    chosen, half_filled = forms.car_reservation.chosen_assignments(form)
-    if submitted and (half_filled or len(chosen) != form.vehicle_count.data):
-        # ผู้จัดรถเป็นผู้ขอเอง จึงต้องจัดครบตามจำนวนรถที่กรอกในฟอร์มเดียวกัน (ไม่มีทางลดจำนวน)
-        form.vehicle_count.errors.append(URGENT_ASSIGNMENT_MISMATCH.format(count=form.vehicle_count.data))
-        submitted = False
-    if submitted:
-        reservation = models.CarReservation(
-            organization=organization,
-            creator=user,
-            updater=user,
-            request_type=request_type,
-            details=form.build_details(),
-            **form.reservation_fields(),
-            departure_datetime=datetime.datetime.combine(
-                form.departure_date.data, form.departure_time.data
-            ),
-            return_datetime=datetime.datetime.combine(
-                form.return_date.data, form.return_time.data
-            ),
+
+def time_check(reservation, form):
+    """ผลตรวจเวลาใหม่ที่แสดงใต้ช่องเวลา ใช้กฎเดียวกับตอนบันทึก: {state, message}"""
+    if not form.validate():
+        errors = [*form.return_date.errors, *form.return_time.errors]
+        complete = all(
+            form[name].data is not None
+            for name in ("departure_date", "departure_time", "return_date", "return_time")
         )
-        try:
-            flow.submit_urgent(
-                reservation,
-                user,
-                assignments=load_assignments(organization, chosen),
-                next_approver=chosen_user(form.next_approver),
-            )
-        except flow.ApproverError as error:
-            form.next_approver.errors = [str(error)]
-        except flow.FlowError as error:
-            flash_flow_error(error)
-        else:
-            utils.car_reservation_email.notify(reservation, "approved")
-            notify_drivers(reservation)
-            flash("สร้างคำขอเร่งด่วนเรียบร้อยแล้ว รอผู้อำนวยการกองกายภาพอนุมัติ", "success")
-            warn_if_vehicle_type_differs(reservation)
-            return redirect(
-                url_for(
-                    "car_reservation.requests.detail",
-                    request_id=reservation.id,
-                    organization_id=organization.id,
-                )
-            )
+        return {
+            "state": "error" if complete else "incomplete",
+            "message": errors[0] if complete and errors else "กรอกวันและเวลาใหม่ให้ครบ",
+        }
+    times = new_times_of(form, reservation)
+    if times is None:
+        return {"state": "incomplete", "message": PICKUP_TIME_REQUIRED}
+    if times == flow.TripTimes.of(reservation):
+        return {"state": "unchanged", "message": "ไม่มีการแก้ไขเวลาของงานหลัก"}
+    try:
+        flow.check_times(reservation, times)
+    except flow.FlowError as error:
+        return {"state": "error", "message": flow_error_message(error)}
+    return {"state": "free", "message": "ว่าง ปรับได้"}
 
-    # ตัวเลือกรถแบบตาราง: ครั้งแรกยังไม่มีเวลาจึงเป็นคำใบ้ ส่งกลับมาแก้หลังฟอร์มไม่ผ่านก็แสดงตารางตามเวลาที่กรอก
-    selected, active_slot = picker_selection(entry.form.car.data for entry in form.assignments)
-    timeline, picker_error = car_timeline.picker_or_hint(
-        organization,
-        *picker_window(form),
-        kind=form.vehicle_kind.data or "",
-        selected=selected,
-        active_slot=active_slot,
+
+def time_change_context(reservation, form):
+    """ค่าที่ _time_change.html ใช้: เวลาเดิม ช่องเวลาใหม่ และผลตรวจ"""
+    return {
+        "time_form": form,
+        "current_times": flow.TripTimes.of(reservation),
+        "time_check": time_check(reservation, form),
+    }
+
+
+@module.route("/<request_id>/time_check")
+@acl.organization_roles_required("dispatcher")
+def check_time(request_id):
+    """ตรวจเวลาใหม่ทันทีที่แก้ในฟอร์ม (partial สำหรับ htmx) ไม่บันทึกอะไร"""
+    user = dispatcher_or_403()
+    reservation = get_request_or_404(request_id)
+    if not flow.can_change_time(reservation, user):
+        check = {"state": "error", "message": flow.TRIP_CHANGED_RELOAD}
+    else:
+        form = forms.car_reservation.TripTimeForm(request.args, prefix="new-")
+        check = time_check(reservation, form)
+    return render_template("/car_reservation/requests/_time_check.html", time_check=check)
+
+
+@module.route("/<request_id>/time", methods=["POST"])
+@acl.organization_roles_required("dispatcher")
+def change_time(request_id):
+    """ผู้จัดรถแก้เวลาของงานที่อนุมัติแล้วจากหน้ารายละเอียด"""
+    user = dispatcher_or_403()
+    reservation = get_request_or_404(request_id)
+    form = forms.car_reservation.TimeChangeForm()
+    times = new_times_of(form.new.form, reservation) if form.validate_on_submit() else None
+    if form.errors.get("csrf_token"):
+        abort(400)
+    if times is None:
+        if not flow.can_change_time(reservation, user):
+            flash(flow.TRIP_CHANGED_RELOAD, "warning")
+        else:
+            return render_detail(reservation, time_change_form=form)
+    else:
+        try:
+            before = flow.change_time(reservation, user, times, seen=form.new.form.seen.data or "")
+        except flow.ConcurrentChangeError as error:
+            flash(str(error), "warning")
+        except flow.FlowError as error:
+            reservation.reload()
+            return render_detail(
+                reservation, time_change_form=form, time_change_error=flow_error_message(error)
+            )
+        else:
+            if before is None:
+                flash("เวลาไม่เปลี่ยน จึงไม่มีการบันทึก", "info")
+            else:
+                utils.car_reservation_email.notify(reservation, "time_changed", previous_times=before)
+                flash("แก้เวลางานเรียบร้อยแล้ว", "success")
+    return redirect(
+        url_for(
+            "car_reservation.requests.detail",
+            request_id=reservation.id,
+            organization_id=g.organization.id,
+        )
     )
+
+
+@module.route("/insert/jobs")
+@acl.organization_roles_required("dispatcher")
+def insert_main_jobs():
+    """ผลค้นหางานหลัก (partial สำหรับ htmx)"""
+    dispatcher_or_403()
     return render_template(
-        "/car_reservation/requests/form.html",
-        organization=organization,
-        form=form,
-        short_notice_days=None,
-        request_type=request_type,
-        request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
-        urgent_by_dispatcher=True,
-        no_approver=None if directors else flow.no_approver_error(director_key),
-        car_picker=car_picker_context(timeline, picker_error),
+        "/car_reservation/requests/_main_jobs.html",
+        organization=g.organization,
+        selected_key=request.args.get("main", ""),
+        **main_job_results(main_job_filter()),
+    )
+
+
+@module.route("/insert/jobs/<key>")
+@acl.organization_roles_required("dispatcher")
+def insert_main_job(key):
+    """รายละเอียดและช่องเวลาใหม่ของงานหลักที่เลือก (partial สำหรับ htmx)"""
+    dispatcher_or_403()
+    main = flow.get_main_job(g.organization, key)
+    if main is None:
+        abort(404)
+    form = forms.car_reservation.InsertJobForm(formdata=None)
+    form.new.form.prefill(main.times)
+    return render_template(
+        "/car_reservation/requests/_main_job.html",
+        organization=g.organization,
+        main=main,
+        **time_change_context(main.reservation, form.new.form),
     )
 
 
 @module.route("/insert", methods=["GET", "POST"])
 @acl.organization_roles_required("dispatcher")
 def create_insert():
-    """ผู้จัดรถเพิ่มคำขอแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น (active ทันที ไม่ต้องอนุมัติ)"""
+    """ผู้จัดรถแทรกงานเข้างานหลักที่เลือก และแก้เวลางานหลักได้ในครั้งเดียว"""
     organization = g.organization
-    user = current_user._get_current_object()
-    if not flow.can_create_insert(organization, user):
-        abort(403)  # system admin ผ่านตัว decorator แต่ไม่ได้ถือ role ผู้จัดรถ
-
+    user = dispatcher_or_403()
     form = forms.car_reservation.InsertJobForm()
-    form.car.choices = car_choices_for(organization)
-    form.driver.choices = driver_choices_for(organization)
+    save_error = None
 
-    if form.validate_on_submit():
-        reservation = models.CarReservation(
-            organization=organization,
-            creator=user,
-            updater=user,
-            location=form.location.data,
-            request_reason=form.request_reason.data,
-            insert_scope=form.insert_scope.data,
-            contact_name=form.contact_name.data.strip(),
-            contact_email=form.contact_email.data.strip(),
-            departure_datetime=datetime.datetime.combine(
-                form.departure_date.data, form.departure_time.data
-            ),
-            return_datetime=datetime.datetime.combine(
-                form.return_date.data, form.return_time.data
-            ),
-        )
-        try:
-            flow.submit_insert(
-                reservation,
-                user,
-                car=models.vehicles.Car.objects(
-                    id=object_id_or_none(form.car.data), organization=organization
-                ).first(),
-                driver=models.User.objects(
-                    id=object_id_or_none(form.driver.data)
-                ).first(),
-                is_overtime=form.is_overtime.data,
-            )
-        except flow.FlowError as error:
-            flash_flow_error(error)
+    if request.method == "GET":
+        key = request.args.get("main", "")
+        main = flow.get_main_job(organization, key)
+        if key and main is None:
+            save_error = flow.TRIP_CHANGED_RELOAD
+        if main:
+            form.new.form.prefill(main.times)
+    else:
+        submitted = form.validate_on_submit()
+        main = flow.get_main_job(organization, form.main_job.data)
+        if main is None:
+            save_error = flow.TRIP_CHANGED_RELOAD if form.main_job.data else flow.INSERT_MAIN_JOB_REQUIRED
+        elif "csrf_token" in form.errors:
+            save_error = FORM_EXPIRED
         else:
-            # คำขอแทรก active ทันที: แจ้ง พขร. เหมือนคำขอที่อนุมัติครบ (อีเมลถึงผู้ขอและ พขร. + แจ้งเตือนในระบบ)
-            utils.car_reservation_email.notify(reservation, "active")
-            notify_drivers(reservation)
-            flash("เพิ่มคำขอแทรกเรียบร้อยแล้ว", "success")
-            return redirect(
-                url_for(
-                    "car_reservation.requests.detail",
-                    request_id=reservation.id,
-                    organization_id=organization.id,
-                )
-            )
+            main_times = new_times_of(form.new.form, main.reservation) if submitted else None
+            if main_times:
+                try:
+                    return save_insert(user, form, main, main_times)
+                except flow.AlreadyInsertedError:
+                    flash("แทรกงานเรียบร้อยแล้ว", "success")
+                    return redirect(
+                        url_for(
+                            "car_reservation.requests.detail",
+                            request_id=main.reservation.id,
+                            organization_id=organization.id,
+                        )
+                    )
+                except flow.ConcurrentChangeError as error:
+                    save_error = str(error)
+                    # เวลาที่พิมพ์ไว้อิงเวลาเก่า: แสดงเวลาล่าสุดของงานหลักให้ตรวจใหม่ ส่วนงานแทรกที่กรอกไว้ยังอยู่
+                    main = flow.get_main_job(organization, form.main_job.data)
+                    if main:
+                        form.new.form.prefill(main.times)
+                except flow.FlowError as error:
+                    save_error = flow_error_message(error)
+                    main = flow.get_main_job(organization, form.main_job.data)
 
-    selected, active_slot = picker_selection([form.car.data])
-    timeline, picker_error = car_timeline.picker_or_hint(
-        organization,
-        *picker_window(form),
-        driver_id=object_id_or_none(form.driver.data),
-        selected=selected,
-        active_slot=active_slot,
-    )
+    filters = main_job_filter()
     return render_template(
         "/car_reservation/requests/insert.html",
         organization=organization,
         form=form,
-        car_picker=car_picker_context(timeline, picker_error),
+        filters=filters,
+        main=main,
+        selected_key=main.key if main else "",
+        save_error=save_error,
+        **main_job_results(filters),
+        **(time_change_context(main.reservation, form.new.form) if main else {}),
+    )
+
+
+def save_insert(user, form, main, main_times):
+    """บันทึกงานแทรกและเวลางานหลัก แจ้งเตือน แล้วพาไปหน้างานหลัก (ไม่ผ่านยก FlowError โดยไม่มีอะไรถูกบันทึก)"""
+    reservation = main.reservation
+    inserted, before = flow.insert_job(
+        reservation,
+        user,
+        main.assignment,
+        form.location.data.strip(),
+        form.request_reason.data.strip(),
+        times=main_times,
+        seen=form.new.form.seen.data or "",
+        insert_id=form.insert_id.data,
+    )
+    utils.car_reservation_email.notify(reservation, "inserted", previous_times=before, inserted=inserted)
+    flash("แทรกงานและแก้เวลางานหลักเรียบร้อยแล้ว" if before else "แทรกงานเรียบร้อยแล้ว", "success")
+    return redirect(
+        url_for(
+            "car_reservation.requests.detail",
+            request_id=reservation.id,
+            organization_id=g.organization.id,
+        )
     )
 
 
@@ -772,8 +830,31 @@ def detail(request_id):
     return render_detail(reservation)
 
 
-def render_detail(reservation, approve_error=None):
-    """หน้ารายละเอียดคำขอ approve_error = ข้อความผิดพลาดจากการกดอนุมัติ: เปิดโมดอลอนุมัติค้างไว้พร้อมค่าที่เลือกไว้เดิม"""
+def time_change_detail_context(reservation, user, form=None, error=None):
+    """ปุ่มและหน้าต่าง "แก้เวลา" กับปุ่ม "แทรกงาน" form = ฟอร์มที่ส่งมาแล้วไม่ผ่าน (เปิดหน้าต่างค้างไว้)"""
+    if not flow.can_change_time(reservation, user):
+        return {"can_change_time": False, "insert_into": []}
+    reopen = form is not None
+    if form is None:
+        form = forms.car_reservation.TimeChangeForm(formdata=None)
+        form.new.form.prefill(flow.TripTimes.of(reservation))
+    return {
+        "can_change_time": True,
+        "insert_into": flow.open_assignments(reservation)
+        if flow.can_insert_into(reservation, user)
+        else [],
+        "time_change_form": form,
+        "time_change_error": error,
+        "reopen_time_change": reopen,
+        **time_change_context(reservation, form.new.form),
+    }
+
+
+def render_detail(reservation, approve_error=None, time_change_form=None, time_change_error=None):
+    """หน้ารายละเอียดคำขอ approve_error = ข้อความผิดพลาดจากการกดอนุมัติ: เปิดโมดอลอนุมัติค้างไว้พร้อมค่าที่เลือกไว้เดิม
+
+    time_change_form / time_change_error = เช่นเดียวกันของหน้าต่างแก้เวลา
+    """
     user = current_user._get_current_object()
     current_key = flow.current_step_key(reservation)
     required_count = models.car_reservations.required_vehicle_count(reservation)
@@ -818,12 +899,14 @@ def render_detail(reservation, approve_error=None):
     )
     if not shows_progress:
         # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
-        audit_logs = [log for log in audit_logs if log.actor == user]
+        # ยกเว้นการแก้เวลาและแทรกงาน ซึ่งผู้ขอได้รับแจ้งทันทีและไม่บอกสถานะหรือรถ
+        audit_logs = [log for log in audit_logs if log.actor == user or log.action in ("time_changed", "inserted")]
     reimbursement_access = reimbursement.access_for(g.organization, user)
     if not reimbursement_access.can_view_status:
         audit_logs = reimbursement.without_reimbursement_logs(audit_logs)
     return render_template(
         "/car_reservation/requests/detail.html",
+        **time_change_detail_context(reservation, user, time_change_form, time_change_error),
         organization=g.organization,
         reservation=reservation,
         steps=stepper(reservation),
@@ -1392,7 +1475,7 @@ def claim_page(reservation, doc=None):
         return redirect(claim_url(reservation))
     if "csrf_token" in form.errors:
         # ค่าที่พิมพ์ยังอยู่ในฟอร์มที่แสดงกลับไป พร้อม token ใหม่
-        flash("ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป กรุณาตรวจค่าแล้วกดบันทึกอีกครั้ง", "error")
+        flash(FORM_EXPIRED, "error")
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,

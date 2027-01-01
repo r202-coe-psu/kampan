@@ -1,0 +1,16 @@
+{# กล่องข้อความหนึ่งเรื่องในหน้า: ไอคอน + เนื้อหา (ผ่าน {% call %})
+   ใช้: {% call AlertBox('error', role='insert-error') %}{{ message }}{% endcall %}
+   tone: info (เทา) | success | warning | error   role: data-role (จุดยึดให้ JS/test)
+   ข้อความเลื่อนลง 2px: สระบนและวรรณยุกต์ทำให้ตัวอักษรไทยดูลอยสูงกว่ากึ่งกลางกล่อง #}
+{% macro AlertBox(tone='info', role=None) %}
+{% set style, icon = {
+  'success': ('alert-success', 'ph-check-circle'),
+  'warning': ('alert-warning', 'ph-warning'),
+  'error': ('alert-error', 'ph-warning-circle'),
+}.get(tone, ('', 'ph-info')) %}
+<div role="{{ 'alert' if tone in ('warning', 'error') else 'status' }}" {% if role %}data-role="{{ role }}"{% endif %}
+     class="alert alert-soft {{ style }} py-2 text-sm">
+  <i class="ph {{ icon }} shrink-0 text-lg" aria-hidden="true"></i>
+  <div class="relative top-0.5 min-w-0 break-words">{{ caller() }}</div>
+</div>
+{% endmacro %}

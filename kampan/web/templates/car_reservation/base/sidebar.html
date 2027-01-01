@@ -41,10 +41,6 @@
     {{ MenuItem(['car_reservation.requests.index'], 'ph-list-bullets', 'คำขอของฉัน',
                 url_for('car_reservation.requests.index', organization_id=organization.id)) }}
     {% endif %}
-    {% if can_create_insert %}
-    {{ MenuItem(['car_reservation.requests.create_insert'], 'ph-plus-circle', 'เพิ่มคำขอแทรก',
-                url_for('car_reservation.requests.create_insert', organization_id=organization.id)) }}
-    {% endif %}
 
     {% if is_approver or inbox_count %}
     <li class="menu-title">การอนุมัติ</li>

@@ -1,52 +1,73 @@
 {% extends '/car_reservation/base/default-page.html' %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
-{% from '/car_reservation/components/search_select.html' import SearchSelect %}
+{% from '/car_reservation/components/alert_box.html' import AlertBox %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
-{% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
 
 {% block title %}เพิ่มคำขอแทรก{% endblock %}
 {% block page_icon %}ph-plus-circle{% endblock %}
 
 {% block dashboard_title %}เพิ่มคำขอแทรก{% endblock %}
 
-{% block page_subtitle %}งานสั้นของพนักงานขับรถที่มีงานอยู่แล้วในวันนั้น ไม่ต้องผ่านการอนุมัติ · ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
+{% block page_subtitle %}แทรกงานเข้างานที่จัดรถแล้ว ใช้เวลา รถ และพนักงานขับรถของงานหลัก · ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
+
+{% block breadcrumbs %}
+{{ RenderBreadcrumb([
+  ("คำขอของฉัน", url_for('car_reservation.requests.index', organization_id=organization.id)),
+  (self.title(), "")]) }}
+{% endblock %}
 
 {% block content %}
-<form method="post" class="card bg-base-100 border border-base-300 shadow-sm" data-role="insert-form">
+<div class="flex flex-col gap-4">
+{% if save_error %}
+{% call AlertBox('error', role='insert-error') %}{{ save_error }}{% endcall %}
+{% endif %}
+
+{# ค้นหาเป็นฟอร์ม GET ของตัวเอง ไม่ปนกับฟอร์มที่บันทึก เลือกงานแล้วพับเก็บ กดหัวข้อเพื่อเปิดเลือกใหม่ #}
+<details class="card border border-base-300 bg-base-100 shadow-sm" data-role="main-job-picker" {% if not main %}open{% endif %}>
+  <summary class="flex cursor-pointer items-center justify-between gap-2 px-6 py-4 text-lg font-semibold">
+    <span>1. งานที่ต้องการแทรก <span class="text-error">*</span></span>
+    <span class="flex items-center gap-1 text-sm font-normal text-base-content/60"><span data-role="picker-hint">{{ 'เปลี่ยนงานหลัก' if main else '' }}</span><i class="ph ph-caret-down" aria-hidden="true"></i></span>
+  </summary>
+  <div class="flex flex-col gap-3 px-6 pb-6">
+    <form method="get" action="{{ url_for('car_reservation.requests.create_insert') }}" data-role="main-job-filter"
+          hx-get="{{ url_for('car_reservation.requests.insert_main_jobs') }}" hx-target="#main-job-results" hx-sync="this:replace"
+          hx-trigger="submit, change delay:100ms, input changed delay:300ms from:#{{ filters.q.id }}">
+      <input type="hidden" name="organization_id" value="{{ organization.id }}">
+      <input type="hidden" name="main" value="{{ selected_key }}" data-role="selected-main-job">
+      <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-[1fr_1fr_2fr]">
+        {{ renderer.render_select_field(filters.request_type) }}
+        {{ renderer.date_field(filters.date, clearable=True, auto_init=False, placeholder_text='ทุกวัน') }}
+        {{ renderer.render_field(filters.q) }}
+      </div>
+    </form>
+    <div id="main-job-results" class="max-h-96 overflow-y-auto rounded-box border border-base-300" aria-live="polite">
+      {% include "/car_reservation/requests/_main_jobs.html" %}
+    </div>
+  </div>
+</details>
+
+<form method="post" action="{{ url_for('car_reservation.requests.create_insert', organization_id=organization.id) }}"
+      class="card bg-base-100 border border-base-300 shadow-sm" data-role="insert-form">
   <div class="card-body gap-8">
     {{ form.csrf_token }}
+    {{ form.insert_id }}
+    <div id="main-job" class="flex flex-col gap-8">
+      {% if main %}
+      {% include "/car_reservation/requests/_main_job.html" %}
+      {% else %}
+      {% call FormSection('2. งานหลัก') %}
+      <p class="text-base-content/60" data-role="main-job-missing">เลือกงานด้านบนก่อน รายละเอียดจะแสดงที่นี่</p>
+      {% endcall %}
+      {% call FormSection('3. แก้ไขเวลา') %}
+      <p class="text-base-content/60">เลือกงานด้านบนก่อน จึงจะแก้เวลาได้</p>
+      {% endcall %}
+      {% endif %}
+    </div>
 
-    {# เวลามาก่อนรถ: ตัวเลือกรถโหลดตามช่วงเวลาและ พขร. ที่กรอกด้านบน #}
-    {% call FormSection('รายละเอียดงาน', icon='ph-map-pin') %}
+    {% call FormSection('4. งานแทรก') %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ renderer.date_field(form.departure_date) }}
-      {{ renderer.render_field(form.departure_time) }}
-      {{ renderer.date_field(form.return_date) }}
-      {{ renderer.render_field(form.return_time) }}
       {{ renderer.render_field(form.location) }}
       {{ renderer.render_field(form.request_reason) }}
-      {{ renderer.render_select_field(form.insert_scope) }}
-    </div>
-    {% endcall %}
-
-    {% call FormSection('จัดรถและพนักงานขับรถ', icon='ph-user') %}
-    <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ SearchSelect(form.driver) }}
-    </div>
-    {# รถของงานหลักที่ พขร. คนนี้ขับอยู่ยังเลือกได้ (คำขอแทรกใช้รถร่วม) รถของ พขร. คนอื่นที่ทับเวลาเลือกไม่ได้ #}
-    {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, reload=true, driver_input='driver',
-                 window_inputs=['departure_date', 'departure_time', 'return_date', 'return_time']) }}
-    <div class="relative">
-      {{ renderer.render_select_field(form.car) }}
-      {{ PickerSlot(form.car, 1) }}
-    </div>
-    {{ renderer.render_checkbox(form.is_overtime) }}
-    {% endcall %}
-
-    {% call FormSection('ผู้ติดต่อรับแจ้งสถานะ', icon='ph-user') %}
-    <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ renderer.render_field(form.contact_name) }}
-      {{ renderer.render_field(form.contact_email) }}
     </div>
     {% endcall %}
 
@@ -57,8 +78,26 @@
     </div>
   </div>
 </form>
-{% include "/car_reservation/requests/_field_checks.html" %}
+</div>
 {{ FormErrorToast(form) }}
-{% include "/car_reservation/timeline/_picker_styles.html" %}
-{% include "/car_reservation/timeline/_picker_scripts.html" %}
+<script>
+  // เลือกงานหลักใหม่: ทำเครื่องหมายรายการที่เลือก และพับตัวเลือกเก็บ
+  (function () {
+    var picker = document.querySelector('[data-role="main-job-picker"]');
+    initDatePickersIn(picker);
+    document.getElementById("main-job").addEventListener("htmx:afterSwap", function (event) {
+      if (event.target.id !== "main-job") { return; } // ผลตรวจเวลาที่ swap ข้างในก็ bubble มาถึงที่นี่
+      var main = event.target.querySelector('[data-role="main-job"]');
+      if (!main) { return; }
+      picker.querySelector('[data-role="selected-main-job"]').value = main.dataset.key;
+      picker.querySelectorAll('[data-role="main-job-option"]').forEach(function (option) {
+        if (option.dataset.key === main.dataset.key) { option.setAttribute("aria-current", "true"); }
+        else { option.removeAttribute("aria-current"); }
+      });
+      picker.querySelector('[data-role="picker-hint"]').textContent = "เปลี่ยนงานหลัก";
+      picker.open = false;
+      main.scrollIntoView({ block: "nearest" });
+    });
+  })();
+</script>
 {% endblock %}

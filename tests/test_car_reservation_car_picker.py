@@ -16,12 +16,8 @@ from tests.test_car_reservation import (  # noqa: F401
     assigned_request,
     detail_url,
     dispatch_data,
-    insert_url,
-    insert_world,
     mock_redis_queue,
     slot_data,
-    urgent_data,
-    urgent_url,
     world,
 )
 from tests.test_car_reservation_multi_car import (  # noqa: F401
@@ -919,19 +915,6 @@ def test_a_car_with_no_type_is_not_reported_as_a_different_type(picker_world, cr
     assert TYPE_WARNING not in response.get_data(as_text=True)
 
 
-def test_an_urgent_request_with_a_different_type_car_warns_after_it_is_created(picker_world):
-    response = picker_world.dispatcher_client.post(
-        urgent_url(picker_world),
-        data=urgent_data(picker_world),  # ขอรถตู้ แต่ world.car เป็นรถเก๋ง
-        follow_redirects=True,
-    )
-
-    html = response.get_data(as_text=True)
-    assert models.CarReservation.objects(organization=picker_world.org).count() == 1
-    assert "สร้างคำขอเร่งด่วนเรียบร้อยแล้ว" in toast_text(html, "success")
-    assert "กก 1234 (เก๋ง)" in warning_modal(html)
-
-
 def test_a_failed_dispatch_gives_no_type_warning(picker_world):
     reservation = request_at_dispatcher_for(picker_world, 1)
     assigned_request(
@@ -954,148 +937,7 @@ def test_a_failed_dispatch_gives_no_type_warning(picker_world):
 # ------------------------------------------------------------ ฟอร์มงานด่วน
 
 
-def test_the_urgent_form_renders_the_picker_container_with_htmx_reload_attributes(picker_world):
-    doc = lxml_html.fromstring(
-        picker_world.dispatcher_client.get(urgent_url(picker_world)).get_data(as_text=True)
-    )
-
-    (picker,) = doc.xpath("//section[@id='car-picker']")
-    assert picker.get("hx-get").startswith(PICKER)
-    assert f"organization_id={picker_world.org.id}" in picker.get("hx-get")
-    assert picker.get("hx-trigger").startswith("change from:#car-picker-params")
-    assert picker.get("hx-include") == "#car-picker-params input"
-    assert picker.get("hx-target") == "#car-picker-body"
-    assert picker.get("hx-swap") == "innerHTML"
-    assert picker.get("data-window-inputs") == "departure_date,departure_time,return_date,return_time"
-    assert picker.get("data-kind-input") == "vehicle_kind"
-    assert picker.get("data-requested-input") == "vehicle_count"
-    # พารามิเตอร์ของ endpoint อยู่ใน input ซ่อนที่ไม่ถูกส่งไปกับฟอร์มหลัก
-    names = picker.xpath(".//*[@id='car-picker-params']//input/@name")
-    assert names == ["start", "end", "kind", "driver", "selected", "slot"]
-    assert all(
-        i.get("form") == "car-picker-aux" for i in picker.xpath(".//*[@id='car-picker-params']//input")
-    )
-    # ยังไม่มีเวลา: คำใบ้แทนตาราง
-    assert "กรอกวัน-เวลาออกและกลับให้ครบ" in picker.text_content()
-
-
-def test_the_urgent_form_keeps_five_slot_buttons_and_the_fallback_selects(picker_world):
-    doc = lxml_html.fromstring(
-        picker_world.dispatcher_client.get(urgent_url(picker_world)).get_data(as_text=True)
-    )
-
-    slots = doc.xpath("//div[@data-picker-slot]")
-    assert [slot.get("data-slot-number") for slot in slots] == ["1", "2", "3", "4", "5"]
-    assert all(slot.get("hidden") is not None for slot in slots)  # JS เปิดให้ ไม่มี JS ใช้ <select>
-    for index in range(5):
-        assert doc.xpath(f"//select[@name='assignments-{index}-car']")
-        assert doc.xpath(f"//input[@type='hidden'][@name='assignments-{index}-driver']")
-    assert doc.xpath("//section[@id='car-picker'][@hidden]")
-
-
-def test_the_urgent_form_shows_the_table_again_after_a_failed_post(picker_world):
-    response = picker_world.dispatcher_client.post(
-        urgent_url(picker_world),
-        data=urgent_data(picker_world, vehicle_count="2"),  # จัดไม่ครบ: ฟอร์มไม่ผ่าน
-    )
-
-    page = response.get_data(as_text=True)
-    assert response.status_code == 200
-    assert 'data-role="request-window"' in page
-    chosen = row_of(page, picker_world.car)
-    # ผู้จัดรถเลือกรถไว้ในคันที่ 1 แล้ว: ช่องที่กำลังเลือกคือช่องว่างช่องแรก (คันที่ 2) จึงเลือกซ้ำคันที่ 1 ไม่ได้
-    assert chosen.get("data-chosen-slot") == "1"
-    assert chosen.get("data-pick-state") == "elsewhere"
-    assert "เลือกในคันที่ 1 แล้ว" in roles_in(chosen, "pick-status")[0].text_content()
-    assert row_of(page, picker_world.car2).get("data-pick-state") == "free"
-
-
-def test_an_urgent_post_with_a_busy_car_is_refused_with_the_conflict_link(picker_world):
-    data = urgent_data(picker_world)
-    departure = datetime.datetime.combine(
-        datetime.date.fromisoformat(data["departure_date"]), datetime.time(8)
-    )
-    blocking = assigned_request(
-        picker_world,
-        departure + HOUR,
-        departure + 3 * HOUR,
-        car=picker_world.car,
-        driver=picker_world.driver2,
-    )
-
-    response = picker_world.dispatcher_client.post(urgent_url(picker_world), data=data)
-
-    html = response.get_data(as_text=True)
-    assert response.status_code == 200
-    assert "ดูคำขอที่ชน" in html
-    assert detail_url(picker_world, blocking).replace("&", "&amp;") in html
-    assert models.CarReservation.objects(organization=picker_world.org, is_urgent=True).count() == 0
-    # ตารางที่แสดงกลับมาก็ทำเครื่องหมายรถคันนั้นว่าไม่ว่าง
-    assert row_of(html, picker_world.car).get("data-selectable") == "0"
-
-
 # ------------------------------------------------------------ ฟอร์มงานแทรก
-
-
-def test_the_insert_form_renders_the_picker_driver_reload_and_the_fallback_select(insert_world):
-    doc = lxml_html.fromstring(
-        insert_world.client_for(insert_world.dispatcher)
-        .get(insert_url(insert_world))
-        .get_data(as_text=True)
-    )
-
-    (picker,) = doc.xpath("//section[@id='car-picker']")
-    assert picker.get("hx-get").startswith(PICKER)
-    assert picker.get("hx-trigger").startswith("change from:#car-picker-params")
-    assert picker.get("data-driver-input") == "driver"
-    assert picker.get("data-window-inputs") == "departure_date,departure_time,return_date,return_time"
-    assert picker.get("data-requested") is None and picker.get("data-kind") == ""
-    assert len(doc.xpath("//div[@data-picker-slot]")) == 1
-    assert doc.xpath("//select[@name='car']") and doc.xpath("//input[@name='driver']")
-    # เวลามาก่อนรถในฟอร์ม
-    html = lxml_html.tostring(doc, encoding="unicode")
-    assert html.index('name="departure_date"') < html.index('id="car-picker"')
-
-
-def test_the_insert_form_picker_keeps_the_main_job_car_selectable_for_the_chosen_driver(
-    insert_world,
-):
-    client = insert_world.client_for(insert_world.dispatcher)
-    params = {
-        "organization_id": str(insert_world.org.id),
-        "start": stamp(DAY + 2 * HOUR),
-        "end": stamp(DAY + 3 * HOUR + HOUR // 2),
-    }
-
-    for driver, selectable in ((insert_world.driver.id, "1"), (None, "0")):
-        query = dict(params, **({"driver": str(driver)} if driver else {}))
-        page = client.get(PICKER, query_string=query).get_data(as_text=True)
-        assert row_of(page, insert_world.car).get("data-selectable") == selectable
-
-
-def test_the_insert_form_failed_post_shows_the_table_for_the_posted_driver(insert_world):
-    from tests.test_car_reservation import insert_data
-
-    other = insert_world.add_driver("Other", "Driver")
-    response = insert_world.client_for(insert_world.dispatcher).post(
-        insert_url(insert_world),
-        data=insert_data(insert_world, driver=str(other.id), car=str(insert_world.car.id)),
-    )
-
-    page = response.get_data(as_text=True)
-    assert response.status_code == 200  # other ไม่มีงานวันนั้น: ฟอร์มไม่ผ่าน
-    # พขร. ที่ส่งมาไม่ใช่เจ้าของงานหลัก: รถของงานหลักยังบล็อก
-    assert row_of(page, insert_world.car).get("data-selectable") == "0"
-
-
-def test_an_insert_post_still_reuses_the_main_job_car_through_the_existing_flow(insert_world):
-    from tests.test_car_reservation import insert_data
-
-    response = insert_world.client_for(insert_world.dispatcher).post(
-        insert_url(insert_world), data=insert_data(insert_world, car=str(insert_world.car.id))
-    )
-
-    assert response.status_code == 302, response.get_data(as_text=True)
 
 
 # ------------------------------------------------------------ build_picker (หน่วย)

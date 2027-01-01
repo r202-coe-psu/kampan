@@ -1,0 +1,26 @@
+{# เวลาเดิม ช่องเวลาใหม่ และผลตรวจเวลาชนทันที (หน้าแทรก และหน้าต่างแก้เวลา)
+   ตัวแปร: reservation, organization, time_form (TripTimeForm), current_times, time_check
+   in_dialog: อยู่ใน <dialog> ปฏิทินต้องลอยแบบ fixed ไม่งั้นถูกกล่องตัด #}
+{% set in_dialog = in_dialog | default(false) %}
+<div class="flex flex-col gap-2" data-role="time-change"
+     hx-get="{{ url_for('car_reservation.requests.check_time', request_id=reservation.id, organization_id=organization.id) }}"
+     hx-trigger="change delay:200ms" hx-include="this" hx-target="find [data-role='time-check']" hx-swap="innerHTML" hx-sync="this:replace">
+  <p class="text-sm"><span class="text-base-content/60">เวลาเดิม</span>
+    <span class="font-medium" data-role="current-times">{{ current_times.window }} น.</span>
+    {% if current_times.pickup_time %}<span class="text-base-content/60">· เวลารับ {{ current_times.pickup_time }} น.</span>{% endif %}
+  </p>
+  {% if reservation.assignments | length > 1 %}
+  <p class="text-sm text-warning" data-role="all-cars-note"><i class="ph ph-info" aria-hidden="true"></i> คำขอนี้มีรถ {{ reservation.assignments | length }} คัน เวลาใหม่มีผลกับทุกคัน</p>
+  {% endif %}
+  {{ time_form.seen }}
+  <div class="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-2">
+    {{ renderer.date_field(time_form.departure_date, fixed_popover=in_dialog, auto_init=False) }}
+    {{ renderer.render_field(time_form.departure_time) }}
+    {{ renderer.date_field(time_form.return_date, fixed_popover=in_dialog, auto_init=False) }}
+    {{ renderer.render_field(time_form.return_time) }}
+    {{ renderer.render_field(time_form.pickup_time) }}
+  </div>
+  {# ในหน้าต่างแก้เวลา ไม่บอกว่ายังไม่ได้แก้ แสดงเฉพาะผลตรวจของเวลาที่แก้แล้ว #}
+  <div {% if in_dialog %}class="has-data-[state=unchanged]:hidden"{% endif %} data-role="time-check" aria-live="polite">{% include "/car_reservation/requests/_time_check.html" %}</div>
+</div>
+<script>initDatePickersIn(document.querySelector('[data-role="time-change"]'));</script>

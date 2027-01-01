@@ -6,7 +6,9 @@
 
 import dataclasses
 import datetime
+import itertools
 
+import bson
 import mongoengine as me
 
 from kampan import models, utils
@@ -60,18 +62,14 @@ RESERVATION_ROUTES = {
 }
 
 
-# คำขอเร่งด่วนที่ผู้จัดรถสร้างเอง: ขั้นผู้จัดรถอนุมัติไปแล้วตอนสร้าง เหลือผู้อำนวยการกองกายภาพ
-URGENT_ROUTE = ["dispatcher", "physical_director"]
-URGENT_REQUEST_TYPE = "domestic"
-
-# คำขอแทรก: ผู้จัดรถเพิ่มเอง ไม่ผ่านการอนุมัติ (ลงชื่อขั้นผู้จัดรถไว้ให้เห็นในหน้ารายละเอียด)
-INSERT_ROUTE = ["dispatcher"]
-INSERT_REQUEST_TYPE = "domestic"
-INSERT_PROVINCE_SCOPE = "in_province"
-INSERT_COMMENT = "คำขอแทรก"
-INSERT_END_NOT_AFTER_START = "เวลาสิ้นสุดต้องหลังเวลาเริ่ม"
 CLOSE_REPORTED_END_REQUIRED = "กรุณาระบุเวลาสิ้นสุดงานจริง"
-INSERT_DRIVER_HAS_NO_JOB = "พนักงานขับรถไม่มีงานในวันนี้"
+INSERT_MAIN_JOB_REQUIRED = "กรุณาเลือกงานหลักที่ยังไม่ปิดงาน"
+
+TRIP_END_NOT_AFTER_START = "เวลากลับต้องหลังเวลาออกเดินทาง"
+TRIP_CHANGED_RELOAD = "มีคนแก้เวลาหรือปิดงานนี้ไปก่อนแล้ว ระบบยังไม่ได้บันทึก กรุณาตรวจเวลาล่าสุดแล้วลองใหม่"
+# กันพิมพ์ปีผิด (เช่นปี พ.ศ. ในช่องปี ค.ศ.) ซึ่งจะจองรถค้างไว้หลายร้อยปี
+MAX_TIME_SHIFT = datetime.timedelta(days=365)
+TRIP_SHIFT_TOO_FAR = "เวลาใหม่ต้องห่างจากเวลาเดิมไม่เกิน 1 ปี กรุณาตรวจปีที่กรอก"
 
 MAX_ADVANCE_DAYS = 30
 TOO_FAR_AHEAD = "ขอใช้รถล่วงหน้าได้ไม่เกิน 30 วัน"
@@ -126,6 +124,10 @@ class ConcurrentChangeError(FlowError):
     """มีคนอื่นเปลี่ยนคำขอนี้ไปก่อนระหว่างที่เรากำลังบันทึก"""
 
 
+class AlreadyInsertedError(FlowError):
+    """งานแทรกนี้บันทึกไปแล้ว (กดบันทึกซ้ำจากฟอร์มเดียวกัน)"""
+
+
 class CarConflictError(FlowError):
     """รถคันนี้มีคำขอ (CarReservation) อื่นในช่วงเวลาที่ทับกัน: เก็บคำขอที่ชนไว้ให้ view ทำลิงก์ไปหน้ารายละเอียด"""
 
@@ -150,6 +152,94 @@ class CarConflictError(FlowError):
             f"{departure.strftime('%d/%m/%Y %H:%M')} - "
             f"{return_.strftime('%d/%m/%Y %H:%M')} น."
         )
+
+
+@dataclasses.dataclass(frozen=True)
+class ScheduleConflict:
+    """งานอื่นที่ใช้รถหรือ พขร. คนเดียวกันในเวลาที่ทับกัน
+
+    car / driver = สิ่งที่ชน (None = ไม่ชน) booking = คำขอที่ชน หรือใบยืมรถ DIIS
+    """
+
+    booking: object
+    car: "models.Car | None" = None
+    driver: "models.User | None" = None
+
+    @property
+    def is_diis(self) -> bool:
+        return not isinstance(self.booking, models.CarReservation)
+
+    @property
+    def subject(self) -> str:
+        parts = []
+        if self.car is not None:
+            parts.append(f"รถ {self.car.license_plate}")
+        if self.driver is not None:
+            parts.append(f"พขร. {self.driver.get_name()}")
+        return " และ ".join(parts)
+
+    @property
+    def job(self) -> str:
+        if self.is_diis:
+            return "ใบยืมรถในระบบยืมรถเดิม"
+        return self.booking.request_reason or self.booking.location
+
+    @property
+    def window(self) -> str:
+        return TripTimes.of(self.booking).window
+
+
+class ScheduleConflictError(FlowError):
+    """เวลาที่จะบันทึกชนกับงานอื่น: เก็บทุกรายการไว้ให้ view ทำลิงก์"""
+
+    def __init__(self, conflicts):
+        self.conflicts = conflicts
+        super().__init__(
+            " / ".join(f"{c.subject} ชนกับงาน {c.job} เวลา {c.window}" for c in conflicts)
+        )
+
+
+TRIP_TIME_FORMAT = "%d/%m/%Y %H:%M"
+
+
+def _to_minute(value):
+    return value.replace(second=0, microsecond=0) if value else value
+
+
+@dataclasses.dataclass(frozen=True)
+class TripTimes:
+    """เวลาของคำขอหนึ่งใบ (ใช้ร่วมกันทุกคัน) ละเอียดถึงนาทีเท่าที่ฟอร์มกรอกได้"""
+
+    departure: datetime.datetime
+    return_: datetime.datetime | None
+    pickup_time: str = ""  # "HH:MM"
+
+    @classmethod
+    def of(cls, booking) -> "TripTimes":
+        return cls(
+            _to_minute(booking.departure_datetime),
+            _to_minute(booking.return_datetime),
+            getattr(booking, "pickup_time", "") or "",
+        )
+
+    @property
+    def token(self) -> str:
+        """ฟอร์มส่งกลับมาพร้อมการบันทึก: ไม่ตรงกับเวลาใน DB = มีคนแก้ไปก่อน"""
+        return "|".join(
+            [
+                self.departure.isoformat(),
+                self.return_.isoformat() if self.return_ else "",
+                self.pickup_time,
+            ]
+        )
+
+    @property
+    def window(self) -> str:
+        start = self.departure.strftime(TRIP_TIME_FORMAT)
+        if self.return_ is None:
+            return start
+        same_day = self.return_.date() == self.departure.date()
+        return f"{start} - {self.return_.strftime('%H:%M' if same_day else TRIP_TIME_FORMAT)}"
 
 
 MILEAGE_IN_BELOW_OUT = "เลข กม. กลับต้องไม่น้อยกว่าเลข กม. ออก"
@@ -207,6 +297,11 @@ ASSIGNMENT_LABELS = {
     "driver": "พนักงานขับรถ",
     "is_overtime": "งานนอกเวลา (OT)",
     "extra_travelers": "ขออนุมัติให้ผู้ร่วมเดินทางไปปฏิบัติงานต่างจังหวัด",
+}
+TRIP_TIME_LABELS = {
+    "departure_datetime": "วัน-เวลา ออกเดินทาง",
+    "return_datetime": "วัน-เวลา กลับ",
+    "pickup_time": "เวลารับ",
 }
 TRIP_REPORT_LABELS = {
     "mileage_out": "เลข กม. ออก",
@@ -356,49 +451,6 @@ def submit(app, actor):
     app.status = "pending"
     _log(app, "submitted", actor)
     app.save()
-
-
-def can_create_urgent(organization, user):
-    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org สร้างคำขอเร่งด่วนได้ (system admin ก็ต้องถือ role นี้)"""
-    return has_role(organization, user, "dispatcher")
-
-
-def submit_urgent(
-    app,
-    dispatcher,
-    car=None,
-    driver=None,
-    is_overtime=False,
-    *,
-    assignments=None,
-    reduce_reason="",
-    next_approver=None,
-):
-    """ผู้จัดรถสร้างคำขอเร่งด่วน: ตรึงเส้นทางสั้นแล้วอนุมัติขั้นผู้จัดรถพร้อมรถ/พขร. ในทีเดียว
-
-    จัดหลายคันส่ง `assignments` (รายการ {car, driver, is_overtime}) หรือจัดคันเดียวด้วย car/driver
-    ถ้าจัดรถไม่ผ่าน (รถชน ไม่พร้อมใช้) FlowError จะถูกยกก่อนบันทึกอะไรลงฐานข้อมูล
-    """
-    if app.request_type != URGENT_REQUEST_TYPE or not can_create_urgent(
-        app.organization, dispatcher
-    ):
-        raise FlowError("ไม่มีสิทธิ์สร้างคำขอเร่งด่วน")
-    app.is_urgent = True
-    app.route_snapshot = list(URGENT_ROUTE)
-    app.assigned_approvers = {"dispatcher": dispatcher}
-    app.current_step = 0
-    app.status = "pending"
-    _log(app, "submitted", dispatcher)
-    approve(
-        app,
-        dispatcher,
-        car=car,
-        driver=driver,
-        is_overtime=is_overtime,
-        assignments=assignments,
-        reduce_reason=reduce_reason,
-        next_approver=next_approver,
-    )
 
 
 # ผู้ดูตารางรถรวมของ org: ผู้จัดรถและ admin ของ org (admin ของระบบที่ไม่ได้ถือ role ในองค์กรไม่นับ)
@@ -630,78 +682,399 @@ def audit_logs_without_assignment(app):
 
 
 def can_create_insert(organization, user):
-    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มคำขอแทรกได้"""
+    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org แทรกงานได้"""
     return has_role(organization, user, "dispatcher")
 
 
-def submit_insert(app, dispatcher, car, driver, is_overtime=False):
-    """ผู้จัดรถเพิ่มคำขอแทรก: ใบขอในประเทศในจังหวัดที่ active ทันที ไม่มีขั้นอนุมัติ"""
-    if not can_create_insert(app.organization, dispatcher):
-        raise FlowError("ไม่มีสิทธิ์เพิ่มคำขอแทรก")
-    if app.return_datetime <= app.departure_datetime:
-        raise FlowError(INSERT_END_NOT_AFTER_START)
-    if car is None or driver is None:
-        raise FlowError(CAR_AND_DRIVER_REQUIRED)
-    if car not in assignable_cars(app.organization) or driver not in (
-        assignable_drivers(app.organization)
-    ):
-        raise FlowError(CAR_OR_DRIVER_NOT_ASSIGNABLE)
-    if not _has_active_job_that_day(app, driver):
-        raise FlowError(INSERT_DRIVER_HAS_NO_JOB)
-    # คำขอแทรกใช้รถคันเดียวกับงานหลักของ พขร. คนเดิมได้ งานของคนอื่น/รถยืม DIIS ยังบล็อก
-    taken = _car_is_taken(app, car, except_driver=driver)
-    if taken:
-        raise _car_conflict_error(car, taken)
-    app.is_insert = True
-    app.request_type = INSERT_REQUEST_TYPE
-    app.province_scope = INSERT_PROVINCE_SCOPE
-    app.assignments = [
-        models.car_reservations.CarAssignment(
-            car=car, driver=driver, is_overtime=bool(is_overtime)
-        )
+def open_assignments(app) -> list:
+    """ชุดที่ยังไม่ปิดงานและยังมีทั้งรถและ พขร."""
+    return [
+        assignment
+        for assignment in app.assignments
+        if not assignment.is_closed
+        and isinstance(assignment.car, models.Car)
+        and isinstance(assignment.driver, models.User)
     ]
-    app.route_snapshot = list(INSERT_ROUTE)
-    app.current_step = len(app.route_snapshot)
-    app.status = "active"
-    is_acting = is_acting_for_step(app, dispatcher, "dispatcher")
-    app.step_approvals.append(
-        models.car_reservations.StepApproval(
-            step_key="dispatcher",
-            label=step_label("dispatcher"),
-            decision="approved",
-            decided_by=dispatcher,
-            decided_at=datetime.datetime.now(),
-            comment=INSERT_COMMENT,
-            is_acting=is_acting,
-        )
+
+
+def can_change_time(app, user) -> bool:
+    """ผู้จัดรถแก้เวลาได้เมื่ออนุมัติครบแล้วและยังมีรถที่ไม่ปิดงาน (รวมงานที่กดเริ่มแล้ว)"""
+    return (
+        app.status == "active"
+        and bool(open_assignments(app))
+        and has_role(app.organization, user, "dispatcher")
     )
-    _log(
-        app,
-        "submitted",
+
+
+def can_insert_into(app, user) -> bool:
+    """แทรกงานเข้าใบนี้ได้: เงื่อนไขเดียวกับแก้เวลา ยกเว้นใบแทรกแบบเก่า"""
+    return not app.is_insert and can_change_time(app, user)
+
+
+def schedule_conflicts(
+    organization, times, assignments, *, exclude_ids=(), is_insert=False
+) -> list[ScheduleConflict]:
+    """งานที่ชนกับ assignments ในช่วง times เรียงตามวันออกเดินทาง
+
+    ชนเมื่อใช้รถหรือ พขร. คนเดียวกันและเวลาทับกัน ยกเว้นคู่ที่ฝ่ายหนึ่งเป็นใบแทรกแบบเก่าและใช้ทั้งรถและ พขร. ชุดเดียวกัน
+    exclude_ids = คำขอที่ไม่นับ (ตัวเอง) is_insert = ฝ่ายเราเป็นใบแทรกแบบเก่า
+    """
+    conflicts = []
+    for mine in assignments:
+        found = {}
+        for match in ({"car": mine.car}, {"driver": mine.driver}):
+            for other in overlapping_reservations(
+                organization, times.departure, times.return_, **match
+            ).order_by("departure_datetime"):
+                if other.id not in exclude_ids:
+                    found[other.id] = other
+        for other in found.values():
+            car = driver = None
+            for theirs in other.assignments:
+                same_car = _ref_id(theirs.car) == mine.car.id
+                same_driver = _ref_id(theirs.driver) == mine.driver.id
+                if same_car and same_driver and (is_insert or other.is_insert):
+                    continue
+                car = mine.car if same_car else car
+                driver = mine.driver if same_driver else driver
+            if car is not None or driver is not None:
+                conflicts.append(ScheduleConflict(other, car, driver))
+        conflicts += [
+            ScheduleConflict(booking, car=mine.car)
+            for booking in diis_bookings_overlapping(
+                organization, times.departure, times.return_, car=mine.car
+            )
+        ]
+    return sorted(conflicts, key=lambda conflict: conflict.booking.departure_datetime)
+
+
+def time_change_conflicts(app, times) -> list[ScheduleConflict]:
+    """งานที่จะชนถ้าเปลี่ยนเวลาของคำขอเป็น times (ตรวจทุกคันที่ยังไม่ปิดงาน)"""
+    return schedule_conflicts(
+        app.organization,
+        times,
+        open_assignments(app),
+        exclude_ids=(app.id,),
+        is_insert=app.is_insert,
+    )
+
+
+def check_times(app, times):
+    """ตรวจเวลาใหม่ของคำขอ: ลำดับเวลา ระยะห่างจากเวลาเดิม และเวลาชน"""
+    if times.return_ is None or times.return_ <= times.departure:
+        raise FlowError(TRIP_END_NOT_AFTER_START)
+    if (
+        abs(times.departure - app.departure_datetime) > MAX_TIME_SHIFT
+        or abs(times.return_ - (app.return_datetime or app.departure_datetime)) > MAX_TIME_SHIFT
+    ):
+        raise FlowError(TRIP_SHIFT_TOO_FAR)
+    conflicts = time_change_conflicts(app, times)
+    if conflicts:
+        raise ScheduleConflictError(conflicts)
+
+
+def _time_values(times):
+    return {
+        "departure_datetime": times.departure,
+        "return_datetime": times.return_,
+        "pickup_time": times.pickup_time,
+    }
+
+
+def _time_texts(times):
+    return {
+        "departure_datetime": times.departure.strftime(TRIP_TIME_FORMAT),
+        "return_datetime": times.return_.strftime(TRIP_TIME_FORMAT) if times.return_ else NO_VALUE_TEXT,
+        "pickup_time": _text_or_dash(times.pickup_time),
+    }
+
+
+def _stored_times(app):
+    """ค่าเวลาตามที่เก็บใน DB ใช้เป็นเงื่อนไขว่ายังไม่มีใครแก้ (ฟิลด์ที่ไม่มีใน DB เทียบด้วย None ได้)"""
+    return {
+        "departure_datetime": app.departure_datetime,
+        "return_datetime": app.return_datetime,
+        "pickup_time": app.pickup_time if app.pickup_time else {"$in": ["", None]},
+    }
+
+
+def _check_seen(app, seen):
+    if seen is not None and seen != TripTimes.of(app).token:
+        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
+
+
+def _write_change(app, log, times, *, assignment=None, inserted=None):
+    """เขียนเวลาใหม่ งานแทรก (ถ้ามี) และประวัติ ในคำสั่งเดียว แล้วตรวจชนซ้ำถ้าเวลาเปลี่ยน
+
+    เขียนเฉพาะเมื่อเวลาใน DB ยังเป็นค่าที่ app โหลดมาและรถ (คันของ assignment ถ้าระบุ) ยังไม่ปิดงาน
+    ผู้จัดรถสองคนเลื่อนงานมาชนกันพร้อมกันต่างผ่านการตรวจก่อนเขียนได้ จึงต้องตรวจอีกครั้งหลังเขียน แล้วถอยกลับถ้าชน
+    """
+    previous = {
+        "departure_datetime": app.departure_datetime,
+        "return_datetime": app.return_datetime,
+        "pickup_time": app.pickup_time or "",
+    }
+    changed = times != TripTimes.of(app)
+    open_car = {"completed_at": None}
+    if assignment is not None:
+        open_car["assignment_id"] = assignment.assignment_id
+    not_inserted = {"inserted_jobs.insert_id": {"$ne": inserted.insert_id}} if inserted else {}
+    try:
+        _update_if(
+            app,
+            {
+                "status": "active",
+                **_stored_times(app),
+                "assignments": {"$elemMatch": open_car},
+                **not_inserted,
+            },
+            _time_values(times) if changed else {},
+            log,
+            push={"inserted_jobs": inserted.to_mongo()} if inserted else None,
+        )
+    except ConcurrentChangeError as error:
+        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD) from error
+    if not changed:
+        return
+
+    def undo():
+        collection = models.CarReservation._get_collection()
+        pull = {"audit_logs": {"action": log.action, "created_date": _as_stored(log.created_date)}}
+        if inserted:
+            pull["inserted_jobs"] = {"insert_id": inserted.insert_id}
+        collection.update_one({"_id": app.id}, {"$pull": pull})
+        # คืนเวลาเฉพาะเมื่อยังเป็นเวลาที่เราเขียน: คนอื่นอาจแก้ต่อไปแล้ว
+        collection.update_one({"_id": app.id, **_time_values(times)}, {"$set": previous})
+        app.reload()
+
+    try:
+        conflicts = time_change_conflicts(app, times)
+    except Exception:
+        undo()
+        raise
+    if conflicts:
+        undo()
+        raise ScheduleConflictError(conflicts)
+
+
+def _time_changes(app, times):
+    return diff_fields(_time_texts(TripTimes.of(app)), _time_texts(times), TRIP_TIME_LABELS)
+
+
+def _as_stored(value):
+    """Mongo เก็บเวลาถึงมิลลิวินาที: ตัดเศษให้เท่ากับค่าที่เก็บไว้จริงก่อนใช้เป็นเงื่อนไข"""
+    return value.replace(microsecond=value.microsecond // 1000 * 1000)
+
+
+def change_time(app, user, times, seen=None) -> TripTimes | None:
+    """ผู้จัดรถแก้เวลาของงานที่อนุมัติแล้ว คืนเวลาเดิม (None = เวลาไม่เปลี่ยน ไม่มีอะไรถูกบันทึก)
+
+    seen = TripTimes.token ของเวลาที่ผู้ใช้เห็นตอนเปิดฟอร์ม
+    """
+    if not has_role(app.organization, user, "dispatcher"):
+        raise FlowError("ไม่มีสิทธิ์แก้เวลางานนี้")
+    if not can_change_time(app, user):
+        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
+    _check_seen(app, seen)
+    before = TripTimes.of(app)
+    if times == before:
+        return None
+    check_times(app, times)
+    _write_change(app, _new_log("time_changed", user, changes=_time_changes(app, times)), times)
+    return before
+
+
+def _is_inserted(app, inserted) -> bool:
+    return any(
+        (job.insert_id, job.assignment_id, job.location, job.reason)
+        == (inserted.insert_id, inserted.assignment_id, inserted.location, inserted.reason)
+        for job in app.inserted_jobs
+    )
+
+
+def insert_job(
+    app, dispatcher, assignment, location, reason, *, times=None, seen=None, insert_id=None
+):
+    """ผู้จัดรถแทรกงานให้ พขร. ของชุด assignment และแก้เวลางานหลักได้พร้อมกัน
+
+    times = เวลาใหม่ของงานหลัก (ไม่ระบุหรือเท่าเดิม = ไม่แก้) คืน (งานแทรก, เวลาเดิม หรือ None ถ้าเวลาไม่เปลี่ยน)
+    insert_id = id ที่ฟอร์มสร้างไว้ตอนเปิดหน้า: ส่งงานเดิมซ้ำได้ AlreadyInsertedError ไม่ถูกเพิ่มสองครั้ง
+    """
+    if not can_create_insert(app.organization, dispatcher):
+        raise FlowError("ไม่มีสิทธิ์แทรกงาน")
+    inserted = None
+    if assignment is not None:
+        inserted = models.car_reservations.InsertedJob(
+            assignment_id=assignment.assignment_id,
+            location=location,
+            reason=reason,
+            created_by=dispatcher,
+        )
+        if bson.ObjectId.is_valid(insert_id or ""):
+            inserted.insert_id = bson.ObjectId(insert_id)
+        if _is_inserted(app, inserted):
+            raise AlreadyInsertedError("แทรกงานนี้ไปแล้ว")
+        if any(job.insert_id == inserted.insert_id for job in app.inserted_jobs):
+            # กดย้อนกลับมาแก้ฟอร์มเดิมเป็นงานใหม่: ไม่ใช่การส่งซ้ำ
+            inserted.insert_id = bson.ObjectId()
+    if (
+        inserted is None
+        or not can_insert_into(app, dispatcher)
+        or assignment.assignment_id not in {a.assignment_id for a in open_assignments(app)}
+    ):
+        raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
+    _check_seen(app, seen)
+
+    before = TripTimes.of(app)
+    times = times or before
+    if times != before:
+        check_times(app, times)
+    inserted.validate()
+    log = _new_log(
+        "inserted",
         dispatcher,
         step_key="dispatcher",
-        comment=INSERT_COMMENT,
-        is_acting=is_acting,
+        comment=inserted.summary,
+        changes=_time_changes(app, times),
+        is_acting=is_acting_for_step(app, dispatcher, "dispatcher"),
     )
-    app.save()
+    try:
+        _write_change(app, log, times, assignment=assignment, inserted=inserted)
+    except ConcurrentChangeError:
+        app.reload()
+        if _is_inserted(app, inserted):  # อีกคำสั่งของการกดซ้ำบันทึกไปก่อนเสี้ยววินาที
+            raise AlreadyInsertedError("แทรกงานนี้ไปแล้ว") from None
+        raise
+    return inserted, before if times != before else None
 
 
-def _has_active_job_that_day(app, driver):
-    """driver มีงาน active อื่นที่คาบเกี่ยววันเดียวกับวันเริ่มของงานนี้"""
-    day_start = datetime.datetime.combine(
-        app.departure_datetime.date(), datetime.time.min
-    )
-    return (
-        models.CarReservation.objects(
-            organization=app.organization,
-            assignments__driver=driver,
-            status="active",
-            id__ne=app.id,
-            departure_datetime__lt=day_start + datetime.timedelta(days=1),
+# จำนวนงานสูงสุดที่ช่องค้นหางานหลักแสดงต่อครั้ง
+MAIN_JOB_LIMIT = 30
+# จำนวนคำค้นสูงสุด (หนึ่งคำ = ค้นชื่อคนและทะเบียนหนึ่งรอบ)
+MAIN_JOB_MAX_WORDS = 8
+# ฟิลด์ที่รายการงานหลักใช้ ไม่โหลดลายเซ็นและประวัติซึ่งใหญ่
+MAIN_JOB_FIELDS = (
+    "request_type",
+    "request_reason",
+    "location",
+    "creator",
+    "departure_datetime",
+    "return_datetime",
+    "pickup_time",
+    "assignments",
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class MainJob:
+    """งานหลักที่แทรกได้หนึ่งรายการ = รถหนึ่งคันที่ยังไม่ปิดงานของคำขอหนึ่งใบ"""
+
+    reservation: "models.CarReservation"
+    assignment: "models.CarAssignment"
+
+    @property
+    def key(self) -> str:
+        return str(self.assignment.assignment_id)
+
+    @property
+    def times(self) -> TripTimes:
+        return TripTimes.of(self.reservation)
+
+
+def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN_JOB_LIMIT):
+    """(งานหลักที่แทรกได้ไม่เกิน limit รายการ, มีมากกว่านั้นไหม)
+
+    งานที่ยังไม่ถึงเวลากลับมาก่อน เรียงตามวันออกเดินทาง แล้วตามด้วยงานที่เลยเวลาแต่ยังไม่ปิด ล่าสุดก่อน
+    (ไม่งั้นงานเก่าที่ลืมปิดจะกินที่จนไม่เห็นงานที่กำลังจะถึง)
+    ทุกคำใน text ต้องพบในวัตถุประสงค์ สถานที่ ชื่อผู้ขอ พขร. หรือทะเบียนของรายการนั้น
+    date = วันที่งานคาบเกี่ยว
+    """
+    query = me.Q(organization=organization, status="active", is_insert__ne=True)
+    if request_type:
+        query &= me.Q(request_type=request_type)
+    if date:
+        day_start = datetime.datetime.combine(date, datetime.time.min)
+        query &= me.Q(
+            departure_datetime__lte=datetime.datetime.combine(date, datetime.time.max),
             return_datetime__gte=day_start,
-        ).first()
-        is not None
+        )
+    words = []
+    for word in list(dict.fromkeys(text.replace("\0", " ").split()))[:MAIN_JOB_MAX_WORDS]:
+        people = {user.id for user in _users_named(word)}
+        cars = {
+            car.id
+            for car in models.Car.objects(organization=organization, license_plate__icontains=word).only("id")
+        }
+        words.append((word.lower(), people, cars))
+        query &= (
+            me.Q(request_reason__icontains=word)
+            | me.Q(location__icontains=word)
+            | me.Q(creator__in=list(people))
+            | me.Q(assignments__driver__in=list(people))
+            | me.Q(assignments__car__in=list(cars))
+        )
+
+    jobs = []
+    now = datetime.datetime.now()
+    found = models.CarReservation.objects(query).only(*MAIN_JOB_FIELDS)
+    reservations = itertools.chain(
+        _in_batches(found.filter(return_datetime__gte=now).order_by("departure_datetime", "id"), limit + 1),
+        _in_batches(found.filter(return_datetime__not__gte=now).order_by("-departure_datetime", "id"), limit + 1),
     )
+    for reservation in reservations:
+        for assignment in open_assignments(reservation):
+            if not all(_job_has_word(reservation, assignment, *word) for word in words):
+                continue
+            if len(jobs) == limit:
+                return jobs, True
+            jobs.append(MainJob(reservation, assignment))
+    return jobs, False
+
+
+def _in_batches(queryset, size):
+    """วนเอกสารทีละ size ใบ โดยโหลดรถและคนที่อ้างถึงของทั้งชุดพร้อมกัน แทนการ query ทีละใบ"""
+    for start in itertools.count(0, size):
+        batch = queryset.skip(start).limit(size).select_related()
+        yield from batch
+        if len(batch) < size:
+            return
+
+
+def _users_named(word):
+    return models.User.objects(
+        me.Q(first_name__icontains=word)
+        | me.Q(last_name__icontains=word)
+        | me.Q(resources__psu__display_name_th__icontains=word)
+        | me.Q(resources__psu__display_name__icontains=word)
+    ).only("id")
+
+
+def _job_has_word(reservation, assignment, word, people, cars) -> bool:
+    return (
+        word in reservation.request_reason.lower()
+        or word in reservation.location.lower()
+        or _ref_id(reservation.creator) in people
+        or assignment.driver.id in people
+        or assignment.car.id in cars
+    )
+
+
+def get_main_job(organization, key) -> MainJob | None:
+    """งานหลักจาก MainJob.key เฉพาะที่ยังแทรกได้ (ต่างหน่วยงาน ปิดแล้ว หรือ key ผิดรูปแบบคืน None)"""
+    if not bson.ObjectId.is_valid(key or ""):
+        return None
+    reservation = models.CarReservation.objects(
+        organization=organization,
+        status="active",
+        is_insert__ne=True,
+        assignments__assignment_id=bson.ObjectId(key),
+    ).first()
+    if reservation is None:
+        return None
+    for assignment in open_assignments(reservation):
+        if str(assignment.assignment_id) == key:
+            return MainJob(reservation, assignment)
+    return None
 
 
 def can_edit(app, user):
@@ -1393,14 +1766,16 @@ def _save_if(app, **expected):
         raise ConcurrentChangeError(ALREADY_HANDLED)
 
 
-def _update_if(app, expected, values, log):
-    """เหมือน _save_if แต่ $set เฉพาะ values และ $push log เดียว ไม่ save ทั้งเอกสาร
+def _update_if(app, expected, values, log, push=None):
+    """เหมือน _save_if แต่ $set เฉพาะ values และ $push log เดียว (กับ push ถ้ามี) ไม่ save ทั้งเอกสาร
 
     ประวัติที่คนอื่นเพิ่มหลังจากเราโหลดคำขอ (เช่นผู้จัดรถแก้ OT หรือเปลี่ยนผู้อนุมัติ) จึงไม่ถูกเขียนทับ
     """
+    update = {"$push": {"audit_logs": log.to_mongo(), **(push or {})}}
+    if values:
+        update["$set"] = values
     result = models.CarReservation._get_collection().update_one(
-        {"_id": app.id, **expected},
-        {"$set": values, "$push": {"audit_logs": log.to_mongo()}},
+        {"_id": app.id, **expected}, update
     )
     if not result.matched_count:
         raise ConcurrentChangeError(ALREADY_HANDLED)
@@ -1430,14 +1805,10 @@ def _car_booked_by_diis(app, car):
     ).first()
 
 
-def _car_is_taken(app, car, except_driver=None):
+def _car_is_taken(app, car):
     """คำขอที่จองรถคันนี้ทับเวลา (CarReservation) หรือใบยืมรถ DIIS ที่ทับเวลา ไม่มีเป็น None
-
-    except_driver = ไม่นับคำขอที่ใช้รถคันนี้กับ พขร. คนนี้ (งานหลักของ พขร. ที่คำขอแทรกใช้รถร่วม)
     """
-    return _overlapping_bookings(
-        app, car=car, except_driver=except_driver
-    ).first() or _car_booked_by_diis(app, car)
+    return _overlapping_bookings(app, car=car).first() or _car_booked_by_diis(app, car)
 
 
 def _car_conflict_error(car, taken):
@@ -1461,13 +1832,11 @@ def overlapping_reservations(
     exclude_id=None,
     car=None,
     driver=None,
-    except_driver=None,
 ):
     """คำขอของ org ที่มีชุดรถ/พขร. และเวลา [departure, return) ทับ [start, end) (เฉพาะสถานะใน OCCUPYING_STATUSES)
 
     car/driver เป็นเงื่อนไขของชุดเดียวกัน (ชุดที่ใช้รถคันนั้นกับ พขร. คนนั้น) ไม่ระบุ = ชุดใดก็ได้
     exclude_id = ข้ามคำขอนี้ (ตัวคำขอที่กำลังจัดรถ)
-    except_driver = ข้ามชุดที่ พขร. คนนี้ขับ (ใช้กับ car เพื่อไม่นับงานหลักของ พขร. ที่คำขอแทรกใช้รถร่วม)
     คืน QuerySet
     """
     match = {}
@@ -1475,8 +1844,6 @@ def overlapping_reservations(
         match["car"] = car
     if driver is not None:
         match["driver"] = driver
-    if except_driver is not None:
-        match["driver__ne"] = except_driver
     query = {}
     if exclude_id is not None:
         query["id__ne"] = exclude_id
@@ -1490,7 +1857,7 @@ def overlapping_reservations(
     )
 
 
-def _overlapping_bookings(app, car=None, driver=None, except_driver=None):
+def _overlapping_bookings(app, car=None, driver=None):
     """คำขออื่นของ org ที่จองรถ/คนขับคนเดียวกันเวลาทับกับ app (ดู overlapping_reservations)"""
     return overlapping_reservations(
         app.organization,
@@ -1499,7 +1866,6 @@ def _overlapping_bookings(app, car=None, driver=None, except_driver=None):
         exclude_id=app.id,
         car=car,
         driver=driver,
-        except_driver=except_driver,
     )
 
 

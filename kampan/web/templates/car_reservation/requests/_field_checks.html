@@ -10,7 +10,6 @@
     var form = returnDate.form;
     var DATE_MESSAGE = {{ form.RETURN_DATE_MESSAGE | tojson }};
     var TIME_MESSAGE = {{ form.RETURN_TIME_MESSAGE | tojson }};
-    var MAY_EQUAL = {{ form.RETURN_MAY_EQUAL_DEPARTURE | tojson }};
 
     // message ว่าง = ช่องนี้ผ่าน: ล้างทั้ง error ที่สคริปต์ใส่และที่ server ส่งมา
     function setError(input, box, message) {
@@ -48,7 +47,7 @@
       var out = timeOf(departureTime);
       var back = timeOf(returnTime);
       var timeWrong = dates && returnDate.value === departureDate.value && out && back &&
-        (back < out || (back === out && !MAY_EQUAL));
+        back < out;
       // ช่องที่ยังว่างไม่ถูกล้าง error "กรุณากรอกข้อมูล" ที่ server ส่งมา
       if (returnDate.value) { setError(returnDate, returnDateButton, dateWrong ? DATE_MESSAGE : ""); }
       if (returnTime.value || returnTime.validity.customError) {

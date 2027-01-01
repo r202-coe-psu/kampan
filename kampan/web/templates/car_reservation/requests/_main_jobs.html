@@ -1,0 +1,28 @@
+{# ผลค้นหางานหลัก หนึ่งรายการต่อรถหนึ่งคัน ลิงก์เปิดหน้าเดิมพร้อมงานที่เลือก ถ้ามี JS จะโหลดเฉพาะส่วนงานหลัก #}
+{% import '/car_reservation/components/status_badge.html' as status_badge %}
+{% if main_jobs %}
+<ul class="divide-y divide-base-300" data-role="main-job-list">
+  {% for job in main_jobs %}
+  {% set reservation = job.reservation %}
+  <li>
+    <a class="flex flex-col gap-0.5 px-4 py-3 hover:bg-base-200 aria-[current=true]:bg-primary/10" data-role="main-job-option" data-key="{{ job.key }}"
+       {% if job.key == selected_key %}aria-current="true"{% endif %}
+       href="{{ url_for('car_reservation.requests.create_insert', organization_id=organization.id, main=job.key) }}"
+       hx-get="{{ url_for('car_reservation.requests.insert_main_job', key=job.key, organization_id=organization.id) }}"
+       hx-target="#main-job" hx-swap="innerHTML">
+      <span class="flex flex-wrap items-center gap-x-2">
+        <span class="min-w-0 break-words font-medium">{{ reservation.request_reason or reservation.location }}</span>
+        {{ status_badge.request_type(reservation) }}
+      </span>
+      <span class="text-sm text-base-content/70">{{ job.times.window }} · {{ job.assignment.car.license_plate }} · พขร. {{ job.assignment.driver.get_name() }}</span>
+      <span class="break-words text-sm text-base-content/60">{{ reservation.location }} · ผู้ขอ {{ reservation.creator.get_name() if reservation.creator else '-' }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% if has_more_main_jobs %}
+<p class="border-t border-base-300 px-4 py-2 text-sm text-base-content/60" data-role="main-jobs-more">แสดง {{ main_job_limit }} รายการแรก ค้นหาหรือเลือกวันที่เพื่อให้แคบลง</p>
+{% endif %}
+{% else %}
+<p class="px-4 py-6 text-center text-base-content/60" role="status" data-role="main-jobs-empty">ไม่พบงานที่แทรกได้ ลองเปลี่ยนคำค้นหรือตัวกรอง</p>
+{% endif %}

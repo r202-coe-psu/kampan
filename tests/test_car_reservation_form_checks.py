@@ -92,12 +92,6 @@ def test_return_at_or_after_departure_is_accepted(app, days, time):
     assert not form.return_date.errors and not form.return_time.errors
 
 
-@pytest.mark.parametrize("time", ["09:00", "13:00"])
-def test_insert_job_must_end_after_it_starts_on_the_time_field(app, time):
-    form = trip(app, forms.InsertJobForm, DAY, time)
-    assert form.return_time.errors == ["เวลาสิ้นสุดต้องหลังเวลาเริ่ม"]
-
-
 def test_missing_times_do_not_crash_the_check(app):
     form = validated(app, forms.DomesticReservationForm, return_date=DAY.isoformat())
     assert not form.return_date.errors

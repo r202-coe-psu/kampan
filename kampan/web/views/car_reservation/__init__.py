@@ -52,6 +52,14 @@ def register_assignment_reveal_business_days(state):
     )
 
 
+@module.record_once
+def register_job_type_labels(state):
+    """ชื่อสั้นของประเภทใบขอ: เป็น Jinja global ด้วยเหตุผลเดียวกับข้างบน (ใช้ใน status_badge.request_type)"""
+    state.app.jinja_env.globals["job_type_labels"] = dict(
+        utils.car_reservation_flow.JOB_TYPE_CHOICES
+    )
+
+
 @module.context_processor
 def inject_is_driver():
     """เห็นเมนูงานขับรถของฉันไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
@@ -129,21 +137,8 @@ def inject_reimbursement_menus():
 
 
 @module.context_processor
-def inject_can_create_urgent():
-    """เห็นเมนูขอใช้รถเร่งด่วนไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
-    organization = getattr(g, "organization", None)
-    if organization is None or not current_user.is_authenticated:
-        return {"can_create_urgent": False}
-    return {
-        "can_create_urgent": utils.car_reservation_flow.can_create_urgent(
-            organization, current_user._get_current_object()
-        )
-    }
-
-
-@module.context_processor
 def inject_can_create_insert():
-    """เห็นเมนูเพิ่มคำขอแทรกไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
+    """เห็นการ์ดเพิ่มคำขอแทรกในหน้าต่างยื่นคำขอไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"can_create_insert": False}
@@ -168,6 +163,15 @@ def inject_feedback_link():
         "feedback_links": lambda reservation: feedback_view.get_requester_feedback_links(
             reservation, user
         ),
+    }
+
+
+@module.context_processor
+def inject_trip_labels():
+    """ช่วงเวลาของคำขอแบบบรรทัดเดียว"""
+    flow = utils.car_reservation_flow
+    return {
+        "trip_window": lambda reservation: flow.TripTimes.of(reservation).window,
     }
 
 

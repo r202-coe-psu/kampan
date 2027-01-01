@@ -1,0 +1,7 @@
+{# ผลตรวจเวลาใหม่ใต้ช่องเวลา time_check = {state, message} จาก view #}
+{% from '/car_reservation/components/alert_box.html' import AlertBox %}
+<div data-state="{{ time_check.state }}">
+  {% call AlertBox({'free': 'success', 'error': 'error'}.get(time_check.state, 'info')) %}
+  <p>{{ time_check.message }}</p>
+  {% endcall %}
+</div>

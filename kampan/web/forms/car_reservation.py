@@ -2,6 +2,7 @@ import datetime
 import io
 import re
 
+from bson import ObjectId
 from PIL import Image, UnidentifiedImageError
 from flask_wtf.file import FileAllowed, FileField, FileRequired
 from wtforms import fields, validators, widgets
@@ -70,7 +71,6 @@ class TripTimesMixin:
 
     RETURN_DATE_MESSAGE = "วันกลับต้องไม่ก่อนวันออกเดินทาง"
     RETURN_TIME_MESSAGE = "เวลากลับต้องไม่ก่อนเวลาออกเดินทาง"
-    RETURN_MAY_EQUAL_DEPARTURE = True
 
     def validate_return_date(self, field):
         departure = self.departure_date.data
@@ -86,9 +86,7 @@ class TripTimesMixin:
             or field.data is None
         ):
             return
-        if field.data < departure or (
-            field.data == departure and not self.RETURN_MAY_EQUAL_DEPARTURE
-        ):
+        if field.data < departure:
             raise validators.ValidationError(self.RETURN_TIME_MESSAGE)
 
 
@@ -404,10 +402,6 @@ class AssignmentForm(ThaiForm):
         return bool(self.car.data) != bool(self.driver.data)
 
 
-# จำนวนชุดสูงสุดที่ฟอร์มจัดรถรับ (ใบขอเร่งด่วนของผู้จัดรถแสดงเท่านี้ช่อง)
-MAX_URGENT_ASSIGNMENTS = 5
-
-
 def set_assignment_slots(form, count, car_choices, driver_choices):
     """ให้ form.assignments มีช่องครบ count ช่อง (เติมช่องว่างท้ายรายการ) และตั้ง choices ทุกช่อง
 
@@ -444,52 +438,60 @@ def chosen_assignments(form):
     return chosen, half_filled
 
 
-class UrgentDomesticReservationForm(DomesticReservationForm):
-    """ผู้จัดรถสร้างใบขอในประเทศเร่งด่วน: ฟิลด์เดียวกับใบปกติ + จัดรถ (หลายชุด) ในฟอร์มเดียว
+class TripTimeForm(TripTimesMixin, ThaiForm):
+    """เวลาใหม่ของงานที่อนุมัติแล้ว ซ้อนในฟอร์มอื่นจึงไม่มี CSRF ของตัวเอง
 
-    ผู้จัดรถเป็นผู้ขอเอง จึงต้องจัดครบตามจำนวนรถ (vehicle_count) ที่กรอกในฟอร์มเดียวกัน ไม่มีทางลดจำนวน
+    เวลากลับเท่ากับเวลาออกผ่านที่นี่ได้ เพราะใบขอเก่ามีแบบนั้นและผู้จัดรถอาจไม่ได้แก้เวลา (engine ตรวจเมื่อแก้จริง)
     """
 
-    assignments = fields.FieldList(
-        fields.FormField(AssignmentForm), min_entries=0, max_entries=MAX_URGENT_ASSIGNMENTS
+    departure_date = fields.DateField("วันออกเดินทาง", validators=[validators.DataRequired()])
+    departure_time = fields.TimeField("เวลาออกเดินทาง", validators=[validators.DataRequired()])
+    return_date = fields.DateField("วันกลับ", validators=[validators.DataRequired()])
+    return_time = fields.TimeField("เวลากลับ", validators=[validators.DataRequired()])
+    pickup_time = fields.TimeField("เวลารับ", validators=[validators.Optional()])
+    # เวลาที่ผู้ใช้เห็นตอนเปิดฟอร์ม (flow.TripTimes.token) ไว้จับว่ามีคนแก้ไปก่อน
+    seen = fields.HiddenField()
+
+    def prefill(self, times):
+        """ใส่เวลาปัจจุบันของงาน ทับค่าที่ส่งมากับฟอร์มด้วย (ช่องที่ยังมี raw_data จะแสดงค่าที่ส่งมาแทน data)"""
+        for field in self:
+            field.raw_data = None
+        self.departure_date.data = times.departure.date()
+        self.departure_time.data = times.departure.time()
+        end = times.return_ or times.departure
+        self.return_date.data = end.date()
+        self.return_time.data = end.time()
+        self.pickup_time.data = _parse_hhmm(times.pickup_time)
+        self.seen.data = times.token
+
+
+class TimeChangeForm(ThaiFlaskForm):
+    """ผู้จัดรถแก้เวลางานจากหน้ารายละเอียด"""
+
+    new = fields.FormField(TripTimeForm, "เวลาใหม่")
+
+
+class MainJobFilterForm(ThaiForm):
+    """ค้นหางานหลักในหน้าเพิ่มคำขอแทรก"""
+
+    q = fields.StringField(
+        "ค้นหา",
+        render_kw={"placeholder": "วัตถุประสงค์ / สถานที่ / ผู้ขอ / พขร. / ทะเบียน", "maxlength": 128},
     )
-    next_approver = fields.SelectField("ส่งต่อให้", choices=[], validate_choice=False)
-
-    def validate_vehicle_count(self, field):
-        if field.data and field.data > MAX_URGENT_ASSIGNMENTS:
-            raise validators.ValidationError(
-                f"ใบขอเร่งด่วนจัดรถได้ไม่เกิน {MAX_URGENT_ASSIGNMENTS} คัน"
-            )
+    request_type = fields.SelectField("ประเภท", choices=[], validate_choice=False)
+    date = fields.DateField("วันที่")
 
 
-class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
-    """ผู้จัดรถเพิ่มคำขอแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น: งานสั้น ไม่ผ่านการอนุมัติ
+class InsertJobForm(ThaiFlaskForm):
+    """ผู้จัดรถแทรกงานเข้างานหลัก (ใช้เวลา รถ และ พขร. ของงานหลัก) และแก้เวลางานหลักได้พร้อมกัน
 
-    choices ของรถ/พขร. ตั้งจาก org ตอนสร้างหน้า ส่วนสิทธิ์และเวลาชนกันตรวจที่ engine
+    สิทธิ์ งานหลักที่เลือกได้ และเวลาชนกันตรวจที่ engine
     """
 
-    RETURN_DATE_MESSAGE = "วันสิ้นสุดงานต้องไม่ก่อนวันเริ่มงาน"
-    RETURN_MAY_EQUAL_DEPARTURE = False
-
-    @property
-    def RETURN_TIME_MESSAGE(self):
-        # อ่านตอนใช้งาน: utils กับ forms import วนกัน ตอนสร้าง class นี้ flow อาจยังโหลดไม่เสร็จ
-        return utils.car_reservation_flow.INSERT_END_NOT_AFTER_START
-
-    driver = fields.SelectField("พนักงานขับรถ", choices=[], validate_choice=False)
-    car = fields.SelectField("รถ", choices=[], validate_choice=False)
-    departure_date = fields.DateField(
-        "วันเริ่มงาน", validators=[validators.InputRequired()]
-    )
-    departure_time = fields.TimeField(
-        "เวลาเริ่มงาน", validators=[validators.InputRequired()]
-    )
-    return_date = fields.DateField(
-        "วันสิ้นสุดงาน", validators=[validators.InputRequired()]
-    )
-    return_time = fields.TimeField(
-        "เวลาสิ้นสุดงาน", validators=[validators.InputRequired()]
-    )
+    main_job = fields.HiddenField("งานหลัก")  # flow.MainJob.key
+    # id ของงานแทรกที่จะบันทึก สร้างตอนเปิดหน้า กดบันทึกซ้ำจึงได้งานเดียว
+    insert_id = fields.HiddenField(default=lambda: str(ObjectId()))
+    new = fields.FormField(TripTimeForm, "เวลาใหม่ของงานหลัก")
     location = fields.StringField(
         "สถานที่",
         render_kw={"placeholder": "เช่น สนามบินหาดใหญ่"},
@@ -500,26 +502,6 @@ class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
         render_kw={"placeholder": "เช่น รับเอกสารด่วน"},
         validators=[validators.DataRequired(), validators.Length(max=516)],
     )
-    insert_scope = fields.SelectField(
-        "พื้นที่",
-        choices=models.car_reservations.INSERT_SCOPES,
-        validators=[validators.DataRequired()],
-    )
-    contact_name = fields.StringField(
-        "ชื่อผู้ติดต่อรับแจ้งสถานะ",
-        render_kw={"placeholder": "ชื่อ-นามสกุลผู้ใช้รถจริง"},
-        validators=[validators.DataRequired(), validators.Length(max=256)],
-    )
-    contact_email = fields.EmailField(
-        "อีเมลผู้ติดต่อรับแจ้งสถานะ",
-        render_kw={"placeholder": "เช่น name@psu.ac.th"},
-        validators=[
-            validators.DataRequired(),
-            validators.Length(max=256),
-            validators.Regexp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", message="รูปแบบอีเมลไม่ถูกต้อง"),
-        ],
-    )
-    is_overtime = fields.BooleanField("งานนอกเวลา (OT)")
 
 
 class PassengerRowForm(ThaiForm):

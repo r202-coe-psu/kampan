@@ -241,6 +241,8 @@ CAR_RESERVATION_TYPES = [
     "car_reservation_completed",
     "car_reservation_close_disputed",
     "car_reservation_vehicle_count_reduced",
+    "car_reservation_time_changed",
+    "car_reservation_inserted",
     "car_reservation_reimbursement_sent",
     "car_reservation_reimbursement_completed",
 ]
@@ -299,6 +301,7 @@ def _reservation(car=None, driver=None, audit_logs=(), status="pending", assignm
         location="หาดใหญ่",
         departure_datetime=datetime.datetime(2026, 12, 25, 8, 30),
         return_datetime=datetime.datetime(2026, 12, 26, 17, 0),
+        pickup_time="08:00",
         status=status,
         route_snapshot=["supervisor", "dispatcher"],
         current_step=1,

@@ -639,7 +639,6 @@ def test_overlapping_reservations_filters_by_car_and_driver_of_the_same_assignme
     assert flow.overlapping_reservations(*args, car=world.car2).count() == 0
     assert flow.overlapping_reservations(*args, driver=world.driver).count() == 1
     assert flow.overlapping_reservations(*args, car=world.car, driver=world.driver2).count() == 0
-    assert flow.overlapping_reservations(*args, car=world.car, except_driver=world.driver).count() == 0
 
 
 def test_diis_bookings_overlapping_is_scoped_to_org_window_and_car(world):
