@@ -15,6 +15,7 @@ BaseCarForm = model_form(
         "updater",
         "status",
         "image",
+        "default_driver",  # แก้ที่หน้าจัดการรถของระบบจองรถเท่านั้น
     ],
     field_args={
         "license_plate": {"label": "ป้ายทะเบียนรถ"},

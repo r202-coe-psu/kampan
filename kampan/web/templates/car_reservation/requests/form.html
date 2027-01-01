@@ -2,7 +2,7 @@
 {% from '/car_reservation/components/search_select.html' import SearchSelect %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
-{% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
+{% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, DefaultDriverNote, PickerSlot %}
 
 {% block title %}{{ request_type_label }}{% endblock %}
 {% block page_icon %}ph-note-pencil{% endblock %}
@@ -71,7 +71,10 @@
           {{ renderer.render_select_field(slot.form.car, required=True, optionals={'required': True}) }}
           {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
         </div>
-        {{ SearchSelect(slot.form.driver) }}
+        <div class="flex flex-col gap-1">
+          {{ SearchSelect(slot.form.driver) }}
+          {{ DefaultDriverNote(slot.form.car, slot.form.driver) }}
+        </div>
       </div>
       {{ renderer.render_checkbox(slot.form.is_overtime) }}
     </div>
@@ -85,7 +88,10 @@
             {{ renderer.render_select_field(slot.form.car) }}
             {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
           </div>
-          {{ SearchSelect(slot.form.driver, required=False) }}
+          <div class="flex flex-col gap-1">
+            {{ SearchSelect(slot.form.driver, required=False) }}
+            {{ DefaultDriverNote(slot.form.car, slot.form.driver) }}
+          </div>
         </div>
         {{ renderer.render_checkbox(slot.form.is_overtime) }}
       </div>

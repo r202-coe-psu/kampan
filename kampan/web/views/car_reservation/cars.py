@@ -92,6 +92,18 @@ def image(car_id):
 def create_or_edit(car_id):
     car = get_car_or_404(car_id) if car_id else None
     form = forms.car_reservation.CarForm(obj=car)
+    drivers = {
+        str(driver.id): driver
+        for driver in utils.car_reservation_flow.assignable_drivers(g.organization)
+    }
+    form.default_driver.choices = [
+        ("", "ไม่ระบุ"),
+        *((driver_id, driver.get_name()) for driver_id, driver in drivers.items()),
+    ]
+    if not form.is_submitted():
+        # คนขับประจำที่ไม่ได้เป็นพนักงานขับรถแล้วไม่มีในตัวเลือก จึงแสดงเป็นไม่ระบุ
+        current_id = str(car.default_driver.id) if car and car.default_driver else ""
+        form.default_driver.data = current_id if current_id in drivers else ""
 
     if not form.validate_on_submit():
         return render_template(
@@ -110,6 +122,7 @@ def create_or_edit(car_id):
     car.brand = (form.brand.data or "").strip()
     car.car_model = (form.car_model.data or "").strip()
     car.seat_count = form.seat_count.data
+    car.default_driver = drivers.get(form.default_driver.data)
     car.description = form.description.data or ""
     car.status = form.status.data
     upload = form.upload_image.data

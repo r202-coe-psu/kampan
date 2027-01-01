@@ -105,6 +105,9 @@
   }
   .tl-driver-load { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; font-size: .75rem; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
   .tl-driver-load[hidden] { display: none; }
+  .tl-default-driver { font-size: .75rem; color: color-mix(in oklab, var(--color-base-content) 65%, transparent); }
+  .tl-default-driver[hidden] { display: none; }
+  .tl-default-driver[data-state="skipped"] { font-weight: 600; color: color-mix(in oklab, var(--color-warning) 55%, black); }
   [data-role="assignment-slot"].is-picking { border-color: var(--pk-soft); box-shadow: 0 0 0 1px var(--pk-soft); }
   .pk-select-hidden { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; opacity: 0; }
 </style>

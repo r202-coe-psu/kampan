@@ -172,12 +172,22 @@ class Conflict:
 
 
 @dataclasses.dataclass
+class DefaultDriver:
+    """คนขับประจำของรถในตัวเลือกรถ"""
+
+    id: str
+    name: str
+    busy: bool  # มีงานทับช่วงของคำขอ = ฟอร์มจัดรถไม่ใส่ให้
+
+
+@dataclasses.dataclass
 class CarRow:
     car: object
     bars: list
     lane_count: int  # จำนวนเลนที่แถวต้องสูง อย่างน้อย 1
     conflict: Conflict | None = None  # เฉพาะตัวเลือกรถ: มีงานทับช่วงของคำขอ = เลือกไม่ได้
     chosen_slot: int = 0  # เฉพาะตัวเลือกรถ: คันที่ (1..N) ที่เลือกรถคันนี้ไว้แล้ว 0 = ยังไม่ได้เลือก
+    default_driver: DefaultDriver | None = None  # เฉพาะตัวเลือกรถ: คนขับประจำที่ยังเป็น พขร. ขององค์กร
 
     @property
     def selectable(self):
@@ -705,6 +715,42 @@ def _conflicts_by_car(organization, start, end, exclude_id=None, except_driver_i
     return conflicts
 
 
+def _default_drivers_by_car(organization, start, end, exclude_id=None):
+    """{id รถ: DefaultDriver} ของรถที่มีคนขับประจำ ข้ามคนที่ไม่ได้เป็น พขร. ขององค์กรแล้ว (จัดงานให้ไม่ได้)"""
+    cars = (
+        models.vehicles.Car.objects(
+            organization=organization, status="active", default_driver__ne=None
+        )
+        .only("default_driver")
+        .no_dereference()
+    )
+    driver_ids = {car.id: _ref_id(car.default_driver) for car in cars}
+    if not driver_ids:
+        return {}
+    # เงื่อนไขเดียวกับ flow.assignable_drivers แต่ดึงชื่อทีเดียวแทน dereference ทีละคน
+    members = (
+        models.OrganizationUserRole.objects(
+            organization=organization, status="active", roles="driver"
+        )
+        .only("user")
+        .no_dereference()
+    )
+    names = _user_names({_ref_id(member.user) for member in members} & set(driver_ids.values()))
+    reservations = (
+        flow.overlapping_reservations(organization, start, end, exclude_id=exclude_id)
+        .only("assignments.driver")
+        .no_dereference()
+    )
+    busy_ids = {_ref_id(a.driver) for r in reservations for a in r.assignments}
+    return {
+        car_id: DefaultDriver(
+            id=str(driver_id), name=names[driver_id], busy=driver_id in busy_ids
+        )
+        for car_id, driver_id in driver_ids.items()
+        if driver_id in names
+    }
+
+
 def build_picker(
     organization,
     start,
@@ -721,7 +767,7 @@ def build_picker(
 
     - `Timeline.picker` ถือแถบไฮไลต์ช่วงของคำขอ; กลุ่มประเภท `kind` (ที่ผู้ขอขอ) มาก่อนและขยายไว้ ประเภทอื่นพับไว้
     - แต่ละ CarRow มี `conflict` (มีงานทับ = เลือกไม่ได้) และ `chosen_slot` จาก `selected`
-      (รายการ id รถตามลำดับช่อง ช่องว่างเป็น "")
+      (รายการ id รถตามลำดับช่อง ช่องว่างเป็น "") และ `default_driver` (คนขับประจำ พร้อมบอกว่าว่างไหม)
     - exclude_id = คำขอที่กำลังจัดรถ (ไม่นับว่าชน), driver_id = พขร. ของงานแทรก (ดู `_conflicts_by_car`)
     ต้องมีช่วงเวลาที่ถูกต้อง (`picker_window_error` ว่าง) ไม่เช่นนั้นยก ValueError
     """
@@ -734,6 +780,7 @@ def build_picker(
     conflicts = _conflicts_by_car(
         organization, start, end, exclude_id=exclude_id, except_driver_id=driver_id
     )
+    default_drivers = _default_drivers_by_car(organization, start, end, exclude_id=exclude_id)
     chosen = {}
     for number, car_id in enumerate(selected, start=1):
         if car_id:
@@ -741,6 +788,7 @@ def build_picker(
     for row in timeline.rows:
         row.conflict = conflicts.get(row.car.id)
         row.chosen_slot = chosen.get(str(row.car.id), 0)
+        row.default_driver = default_drivers.get(row.car.id)
 
     kind = kind if kind in VEHICLE_TYPE_LABELS else ""
     for group in timeline.groups:

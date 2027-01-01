@@ -329,3 +329,89 @@ def test_car_without_photo_has_no_image_route(world):
     car = models.vehicles.Car.objects(organization=world.org).first()
 
     assert world.staff_client.get(world.image_url(car)).status_code == 404
+
+
+# ------------------------------------------------------------ คนขับประจำ (#114)
+
+
+@pytest.fixture
+def drivers(world, create_user, assign_user_to_org):
+    def add(first_name, org=None, roles=("driver",)):
+        user = create_user(first_name, "Wheel")
+        assign_user_to_org(user, org or world.org, roles=list(roles))
+        return user
+
+    return add
+
+
+def saved_car():
+    return models.vehicles.Car.objects(license_plate="กข 1234").first()
+
+
+def default_driver_value(page):
+    return re.search(r'name="default_driver" id="default_driver" value="([^"]*)"', page).group(1)
+
+
+def test_admin_sets_changes_and_clears_the_default_driver_of_a_car(world, drivers):
+    mana, boon = drivers("Mana"), drivers("Boon")
+    world.admin_client.post(world.create_url, data=car_data(default_driver=str(mana.id)))
+    car = saved_car()
+    assert car.default_driver == mana
+    page = world.admin_client.get(world.edit_url(car)).get_data(as_text=True)
+    assert default_driver_value(page) == str(mana.id)
+
+    world.admin_client.post(world.edit_url(car), data=car_data(default_driver=str(boon.id)))
+    assert saved_car().default_driver == boon
+
+    world.admin_client.post(world.edit_url(car), data=car_data(default_driver=""))
+    assert saved_car().default_driver is None
+
+
+def test_one_driver_can_be_the_default_of_several_cars(world, drivers):
+    mana = drivers("Mana")
+    for plate in ("กข 1234", "ขค 5678"):
+        world.admin_client.post(
+            world.create_url, data=car_data(license_plate=plate, default_driver=str(mana.id))
+        )
+    assert models.vehicles.Car.objects(default_driver=mana).count() == 2
+
+
+def test_only_drivers_of_this_organization_can_be_a_default_driver(world, drivers, create_org):
+    outsider = drivers("Outsider", org=create_org("Other Org"))
+    page = world.admin_client.get(world.create_url).get_data(as_text=True)
+    assert str(outsider.id) not in page and str(world.staff.id) not in page
+
+    for person in (outsider, world.staff):
+        response = world.admin_client.post(
+            world.create_url, data=car_data(default_driver=str(person.id))
+        )
+        assert response.status_code == 200
+        assert saved_car() is None
+
+
+def test_a_car_whose_default_driver_is_no_longer_a_driver_can_still_be_edited(world, drivers):
+    mana = drivers("Mana")
+    world.admin_client.post(world.create_url, data=car_data(default_driver=str(mana.id)))
+    models.OrganizationUserRole.objects(user=mana).update(set__roles=["staff"])
+
+    page = world.admin_client.get(world.edit_url(saved_car())).get_data(as_text=True)
+    assert default_driver_value(page) == ""
+    response = world.admin_client.post(world.edit_url(saved_car()), data=car_data(default_driver=""))
+    assert response.status_code == 302
+
+
+def test_editing_the_car_in_the_old_lending_module_keeps_the_default_driver(world, drivers):
+    world.org.enabled_modules = ["car_reservation", "car"]
+    world.org.save()
+    mana = drivers("Mana")
+    world.admin_client.post(world.create_url, data=car_data(default_driver=str(mana.id)))
+    url = f"/vehicle_lending/cars/{saved_car().id}/edit?organization_id={world.org.id}"
+
+    assert "default_driver" not in world.admin_client.get(url).get_data(as_text=True)
+    response = world.admin_client.post(
+        url, data={"license_plate": "กข 1234", "last_mileage": "50", "vehicle_type": "ตู้"}
+    )
+
+    assert response.status_code == 302
+    assert saved_car().last_mileage == 50
+    assert saved_car().default_driver == mana

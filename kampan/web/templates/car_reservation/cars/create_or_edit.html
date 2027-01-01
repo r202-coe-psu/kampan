@@ -1,6 +1,7 @@
 {% extends "/car_reservation/base/default-page.html" %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
 {% from '/car_reservation/components/car_photo.html' import CarPhoto %}
+{% from '/car_reservation/components/search_select.html' import SearchSelect %}
 
 {% block title %}{{ 'แก้ไขรถ' if car else 'เพิ่มรถ' }}{% endblock %}
 {% block page_icon %}ph-car{% endblock %}
@@ -27,6 +28,10 @@
       {{ renderer.render_field(form.car_model) }}
       {{ renderer.render_number_field(form.seat_count, min=1) }}
       {{ renderer.render_select_field(form.status) }}
+      <div class="flex flex-col gap-1">
+        {{ SearchSelect(form.default_driver, required=False) }}
+        <p class="text-sm text-base-content/70">ระบบใส่คนนี้ให้ก่อนเมื่อผู้จัดรถเลือกรถคันนี้ เปลี่ยนเป็นคนอื่นได้ตอนจัดรถ</p>
+      </div>
     </div>
     {{ renderer.render_text_area_field(form.description) }}
     {% endcall %}

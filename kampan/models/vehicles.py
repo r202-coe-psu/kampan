@@ -38,6 +38,8 @@ class Car(BaseVehicle, me.Document):
     car_model = me.StringField(default="", max_length=128)  # รุ่น เช่น Commuter (ไม่บังคับ)
     seat_count = me.IntField(min_value=1)
     last_mileage = me.IntField(min_value=0, required=True, default=0)
+    # คนขับประจำ (ไม่บังคับ): ฟอร์มจัดรถใส่ให้ก่อนเมื่อเลือกรถคันนี้ คนเดียวเป็นคนขับประจำได้หลายคัน
+    default_driver = me.ReferenceField("User", dbref=True)
 
     def get_brand_and_model(self):
         """"Toyota Commuter" ไม่กรอกเลยได้ "" """
