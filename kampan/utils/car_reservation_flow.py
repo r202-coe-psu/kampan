@@ -67,6 +67,9 @@ INSERT_MAIN_JOB_REQUIRED = "กรุณาเลือกงานหลัก�
 
 TRIP_END_NOT_AFTER_START = "เวลากลับต้องหลังเวลาออกเดินทาง"
 TRIP_CHANGED_RELOAD = "มีคนแก้เวลาหรือปิดงานนี้ไปก่อนแล้ว ระบบยังไม่ได้บันทึก กรุณาตรวจเวลาล่าสุดแล้วลองใหม่"
+# กันพิมพ์ปีผิด (เช่นปี พ.ศ. ในช่องปี ค.ศ.) ซึ่งจะจองรถค้างไว้หลายร้อยปี
+MAX_TIME_SHIFT = datetime.timedelta(days=365)
+TRIP_SHIFT_TOO_FAR = "เวลาใหม่ต้องห่างจากเวลาเดิมไม่เกิน 1 ปี กรุณาตรวจปีที่กรอก"
 
 MAX_ADVANCE_DAYS = 30
 TOO_FAR_AHEAD = "ขอใช้รถล่วงหน้าได้ไม่เกิน 30 วัน"
@@ -707,7 +710,7 @@ def can_insert_into(app, user) -> bool:
 def schedule_conflicts(
     organization, times, assignments, *, exclude_ids=(), is_insert=False
 ) -> list[ScheduleConflict]:
-    """งานที่ชนกับ assignments ในช่วง times เรียงตามวันออกเดินทาง 
+    """งานที่ชนกับ assignments ในช่วง times เรียงตามวันออกเดินทาง
 
     ชนเมื่อใช้รถหรือ พขร. คนเดียวกันและเวลาทับกัน ยกเว้นคู่ที่ฝ่ายหนึ่งเป็นใบแทรกแบบเก่าและใช้ทั้งรถและ พขร. ชุดเดียวกัน
     exclude_ids = คำขอที่ไม่นับ (ตัวเอง) is_insert = ฝ่ายเราเป็นใบแทรกแบบเก่า
@@ -753,9 +756,14 @@ def time_change_conflicts(app, times) -> list[ScheduleConflict]:
 
 
 def check_times(app, times):
-    """ตรวจเวลาใหม่ของคำขอ: ลำดับเวลา และเวลาชน"""
+    """ตรวจเวลาใหม่ของคำขอ: ลำดับเวลา ระยะห่างจากเวลาเดิม และเวลาชน"""
     if times.return_ is None or times.return_ <= times.departure:
         raise FlowError(TRIP_END_NOT_AFTER_START)
+    if (
+        abs(times.departure - app.departure_datetime) > MAX_TIME_SHIFT
+        or abs(times.return_ - (app.return_datetime or app.departure_datetime)) > MAX_TIME_SHIFT
+    ):
+        raise FlowError(TRIP_SHIFT_TOO_FAR)
     conflicts = time_change_conflicts(app, times)
     if conflicts:
         raise ScheduleConflictError(conflicts)
@@ -938,7 +946,7 @@ class MainJob:
 
 
 def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN_JOB_LIMIT):
-    """(งานหลักที่แทรกได้ไม่เกิน limit รายการ เรียงตามวันออกเดินทาง, มีมากกว่านั้นไหม)
+    """(งานหลักที่แทรกได้ไม่เกิน limit รายการ, มีมากกว่านั้นไหม)
 
     งานที่ยังไม่ถึงเวลากลับมาก่อน เรียงตามวันออกเดินทาง แล้วตามด้วยงานที่เลยเวลาแต่ยังไม่ปิด ล่าสุดก่อน
     (ไม่งั้นงานเก่าที่ลืมปิดจะกินที่จนไม่เห็นงานที่กำลังจะถึง)

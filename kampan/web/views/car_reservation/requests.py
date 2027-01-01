@@ -525,6 +525,7 @@ def main_job_filter():
     return form
 
 
+FORM_EXPIRED = "ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป กรุณาตรวจค่าแล้วกดบันทึกอีกครั้ง"
 PICKUP_TIME_REQUIRED = "กรุณากรอกเวลารับ"
 
 
@@ -605,7 +606,7 @@ def change_time(request_id):
             return render_detail(reservation, time_change_form=form)
     else:
         try:
-            before = flow.change_time(reservation, user, times, seen=form.new.form.seen.data)
+            before = flow.change_time(reservation, user, times, seen=form.new.form.seen.data or "")
         except flow.ConcurrentChangeError as error:
             flash(str(error), "warning")
         except flow.FlowError as error:
@@ -680,6 +681,8 @@ def create_insert():
         main = flow.get_main_job(organization, form.main_job.data)
         if main is None:
             save_error = flow.TRIP_CHANGED_RELOAD if form.main_job.data else flow.INSERT_MAIN_JOB_REQUIRED
+        elif "csrf_token" in form.errors:
+            save_error = FORM_EXPIRED
         else:
             main_times = new_times_of(form.new.form, main.reservation) if submitted else None
             if main_times:
@@ -1462,7 +1465,7 @@ def claim_page(reservation, doc=None):
         return redirect(claim_url(reservation))
     if "csrf_token" in form.errors:
         # ค่าที่พิมพ์ยังอยู่ในฟอร์มที่แสดงกลับไป พร้อม token ใหม่
-        flash("ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป กรุณาตรวจค่าแล้วกดบันทึกอีกครั้ง", "error")
+        flash(FORM_EXPIRED, "error")
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,
