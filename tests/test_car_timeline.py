@@ -418,16 +418,16 @@ def test_an_incomplete_or_inverted_free_window_filters_nothing(world):
 
 def test_groups_follow_the_fixed_type_order_with_counts_and_labels(world, create_car):
     create_car(world.org, "คค 3333", vehicle_type="บัส")
-    create_car(world.org, "งง 4444", vehicle_type="มินิบัส")
+    create_car(world.org, "งง 4444", vehicle_type="รถบรรทุก")
     create_car(world.org, "จจ 5555", vehicle_type="เก๋ง")
     create_car(world.org, "ฉฉ 6666")  # ไม่ระบุประเภท
 
     timeline = world.build()
 
-    assert [group.key for group in timeline.groups] == ["บัส", "มินิบัส", "ตู้", "เก๋ง", ""]
+    assert [group.key for group in timeline.groups] == ["บัส", "รถบรรทุก", "ตู้", "เก๋ง", ""]
     assert [group.label for group in timeline.groups] == [
         "รถบัส",
-        "รถมินิบัส",
+        "รถบรรทุก",
         "รถตู้",
         "รถเก๋ง",
         "ไม่ระบุประเภท",
@@ -435,6 +435,14 @@ def test_groups_follow_the_fixed_type_order_with_counts_and_labels(world, create
     assert [group.car_count for group in timeline.groups] == [1, 1, 1, 2, 1]
     assert timeline.car_count == 6
     assert [row.car.license_plate for row in timeline.groups[3].rows] == ["กก 1111", "จจ 5555"]
+
+
+def test_old_minibuses_keep_their_label_after_the_known_types(world, create_car):
+    create_car(world.org, "งง 4444", vehicle_type="มินิบัส")
+
+    last = world.build().groups[-1]
+
+    assert (last.key, last.label) == ("มินิบัส", "รถมินิบัส")
 
 
 def test_an_unlisted_type_goes_after_the_known_ones_before_untyped(world, create_car):

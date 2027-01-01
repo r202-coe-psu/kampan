@@ -11,7 +11,7 @@ from PIL import Image
 from lxml import html as lxml_html
 from PyPDF2 import PdfReader
 
-from kampan import models
+from kampan import models, utils
 from kampan.utils import car_reservation_flow as flow
 from kampan.web import redis_rq
 
@@ -702,3 +702,33 @@ def test_detail_preview_downloads_through_a_post_form(world):
     assert form.get("method") == "post"
     assert form.get("action") == paper_url(world, reservation)
     assert "download=1" not in html
+
+
+def test_an_old_minibus_request_still_opens_and_prints_with_its_circles_ticked(
+    world, monkeypatch
+):
+    reservation = mark_completed(world.reservation("domestic"))
+    reservation.details.vehicle_kind = "มินิบัส"
+    reservation.save()
+    world.car.vehicle_type = "มินิบัส"
+    world.car.save()
+    ticked = []
+    monkeypatch.setattr(
+        utils.car_reservation_paper, "_draw_check", lambda pdf, cx, cy: ticked.append((cx, cy))
+    )
+
+    detail = world.client_for(world.requester).get(
+        f"{BASE}/{reservation.id}?organization_id={world.org.id}"
+    )
+    response = world.paper(world.requester, reservation)
+
+    circles = {
+        (check.cx, check.cy)
+        for check in utils.car_reservation_paper_layouts.DOMESTIC.checks
+        if check.match == "มินิบัส"
+    }
+    assert detail.status_code == 200
+    assert "มินิบัส" in detail.get_data(as_text=True)
+    assert response.status_code == 200
+    assert len(circles) == 2  # ประเภทรถที่ขอ และประเภทรถที่จัดให้
+    assert circles <= set(ticked)

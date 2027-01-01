@@ -46,3 +46,26 @@ def test_org_admin_saves_a_car_without_a_vehicle_type(app, org_admin, login_as):
     assert res.status_code == 302
     car = models.vehicles.Car.objects(license_plate="กข-9999").first()
     assert car is not None
+
+
+def test_lending_form_offers_minibus_only_to_a_car_that_already_is_one(
+    app, org_admin, login_as, create_car
+):
+    org = org_admin["org"]
+    client = login_as(app.test_client(), org_admin["admin"])
+    old = create_car(org, "กก 1111", vehicle_type="มินิบัส")
+    other = create_car(org, "ขข 2222", vehicle_type="ตู้")
+
+    def url(path):
+        return f"/vehicle_lending/cars/{path}?organization_id={org.id}"
+
+    for path in ("create", f"{other.id}/edit"):
+        html = client.get(url(path)).get_data(as_text=True)
+        assert 'value="รถบรรทุก"' in html
+        assert 'value="มินิบัส"' not in html
+    assert 'value="มินิบัส"' in client.get(url(f"{old.id}/edit")).get_data(as_text=True)
+
+    data = {"license_plate": "กก 1111", "last_mileage": "50", "vehicle_type": "มินิบัส"}
+    assert client.post(url(f"{old.id}/edit"), data=data).status_code == 302
+    old.reload()
+    assert (old.vehicle_type, old.last_mileage) == ("มินิบัส", 50)

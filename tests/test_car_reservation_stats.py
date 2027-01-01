@@ -1032,7 +1032,7 @@ def test_chosen_option_keeps_known_values_and_treats_anything_else_as_all():
 
 def test_the_filter_choices_start_with_all_and_follow_the_models():
     assert flow.VEHICLE_TYPE_CHOICES == [("", "ทุกประเภทรถ"), *models.vehicles.VEHICLE_TYPES]
-    assert [key for key, _ in flow.VEHICLE_TYPE_CHOICES[1:]] == ["บัส", "ตู้", "เก๋ง", "มินิบัส"]
+    assert [key for key, _ in flow.VEHICLE_TYPE_CHOICES[1:]] == ["บัส", "ตู้", "เก๋ง", "รถบรรทุก"]
     assert dict(flow.JOB_TYPE_CHOICES) == {
         "": "ทุกประเภทงาน", "domestic": "ในประเทศ", "airport": "รับ-ส่งสนามบิน",
         "welfare": "สวัสดิการ", "abroad": "ต่างประเทศ",
@@ -1168,7 +1168,7 @@ def test_extra_filters_render_as_plain_dropdowns_that_submit_on_change(world):
     )
 
     expected = {
-        "vehicle_type": ("ประเภทรถ", "ตู้", ["", "บัส", "ตู้", "เก๋ง", "มินิบัส"]),
+        "vehicle_type": ("ประเภทรถ", "ตู้", ["", "บัส", "ตู้", "เก๋ง", "รถบรรทุก"]),
         "request_type": ("ประเภทงาน", "airport", ["", "domestic", "airport", "welfare", "abroad"]),
         "availability": ("สถานะตอนนี้", "busy", ["", "free", "busy"]),
     }

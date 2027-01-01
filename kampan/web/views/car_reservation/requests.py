@@ -876,6 +876,7 @@ def edit(request_id):
     request_type = reservation.request_type
     form = forms.car_reservation.reservation_form_for(request_type)
     form.allow_existing_attachments()
+    form.allow_legacy_vehicle_kind(reservation)
     if request.method == "GET":
         form.prefill(reservation)
 

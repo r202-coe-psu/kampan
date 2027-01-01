@@ -11,8 +11,10 @@ VEHICLE_TYPES = [
     ("บัส", "รถบัส"),
     ("ตู้", "รถตู้"),
     ("เก๋ง", "รถเก๋ง"),
-    ("มินิบัส", "รถมินิบัส"),
+    ("รถบรรทุก", "รถบรรทุก"),
 ]
+# เลิกให้เลือกแล้ว แต่รถเก่ายังเก็บค่านี้ไว้ model จึงต้องรับได้ (#121)
+LEGACY_VEHICLE_TYPES = [("มินิบัส", "รถมินิบัส")]
 
 
 class BaseVehicle:
@@ -33,7 +35,7 @@ class BaseVehicle:
 
 
 class Car(BaseVehicle, me.Document):
-    vehicle_type = me.StringField(choices=VEHICLE_TYPES)
+    vehicle_type = me.StringField(choices=VEHICLE_TYPES + LEGACY_VEHICLE_TYPES)
     brand = me.StringField(default="", max_length=128)  # ยี่ห้อ เช่น Toyota (ไม่บังคับ)
     car_model = me.StringField(default="", max_length=128)  # รุ่น เช่น Commuter (ไม่บังคับ)
     seat_count = me.IntField(min_value=1)

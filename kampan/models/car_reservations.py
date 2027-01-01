@@ -42,7 +42,9 @@ RESERVATION_STATUS_DISPLAY = [
 ]
 
 # ประเภทรถที่ผู้ขอเลือกได้ในใบขอ (ตามแบบฟอร์มจริง)
-VEHICLE_KINDS = ["บัส", "ตู้", "เก๋ง", "มินิบัส"]
+VEHICLE_KINDS = ["บัส", "ตู้", "เก๋ง", "รถบรรทุก"]
+# เลิกให้เลือกแล้ว แต่ใบขอเก่ายังเก็บค่านี้ไว้ model จึงต้องรับได้ (#121)
+LEGACY_VEHICLE_KINDS = ["มินิบัส"]
 
 # หน่วยงานใน สนอ. เลือกรับผิดชอบค่าใช้จ่าย (ตารางท้ายใบ ใช้เฉพาะหน่วยงานในสำนักงานอธิการบดี)
 COST_FUEL = "ค่าน้ำมันเชื้อเพลิง"
@@ -158,7 +160,9 @@ class DomesticDetails(me.EmbeddedDocument):
     `CarReservation.location` ซึ่งเป็นฟิลด์ร่วมของคำขอ
     """
 
-    vehicle_kind = me.StringField(choices=VEHICLE_KINDS, required=True)
+    vehicle_kind = me.StringField(
+        choices=VEHICLE_KINDS + LEGACY_VEHICLE_KINDS, required=True
+    )
     vehicle_count = me.IntField(min_value=1, required=True)
     district = me.StringField(required=True, max_length=256)  # อำเภอ
     province = me.StringField(required=True, max_length=256)  # จังหวัด
@@ -226,7 +230,9 @@ class AbroadDetails(me.EmbeddedDocument):
 
     section = me.StringField(required=True, max_length=256)  # ส่วนงาน
     document_number = me.StringField(required=True, max_length=256)  # ที่ (เลขหนังสือ)
-    vehicle_kind = me.StringField(choices=VEHICLE_KINDS, required=True)
+    vehicle_kind = me.StringField(
+        choices=VEHICLE_KINDS + LEGACY_VEHICLE_KINDS, required=True
+    )
     vehicle_count = me.IntField(min_value=1, required=True)
     city_state = me.StringField(required=True, max_length=256)  # เมือง/รัฐ
     country = me.StringField(required=True, max_length=256)  # ประเทศ

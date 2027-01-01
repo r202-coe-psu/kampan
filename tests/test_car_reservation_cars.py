@@ -147,7 +147,7 @@ def test_org_admin_edits_a_car_and_a_success_toast_confirms_it(world, create_car
     response = world.admin_client.post(
         world.edit_url(car),
         data=car_data(
-            license_plate="กก 9999", vehicle_type="มินิบัส", seat_count="20", status="disactive"
+            license_plate="กก 9999", vehicle_type="รถบรรทุก", seat_count="20", status="disactive"
         ),
     )
     listing = world.admin_client.get(response.headers["Location"])
@@ -157,7 +157,7 @@ def test_org_admin_edits_a_car_and_a_success_toast_confirms_it(world, create_car
     assert response.status_code == 302
     assert (car.license_plate, car.vehicle_type, car.seat_count, car.status) == (
         "กก 9999",
-        "มินิบัส",
+        "รถบรรทุก",
         20,
         "disactive",
     )
@@ -329,3 +329,31 @@ def test_car_without_photo_has_no_image_route(world):
     car = models.vehicles.Car.objects(organization=world.org).first()
 
     assert world.staff_client.get(world.image_url(car)).status_code == 404
+
+
+def test_a_new_car_may_be_a_truck_but_not_a_minibus(world):
+    html = world.admin_client.get(world.create_url).get_data(as_text=True)
+    response = world.admin_client.post(
+        world.create_url, data=car_data(vehicle_type="มินิบัส")
+    )
+
+    assert 'value="รถบรรทุก"' in html
+    assert 'value="มินิบัส"' not in html
+    assert response.status_code == 200
+    assert models.vehicles.Car.objects(organization=world.org).count() == 0
+
+
+def test_editing_an_old_minibus_keeps_its_type(world, create_car):
+    car = create_car(world.org, "กก 1111", vehicle_type="มินิบัส")
+
+    html = world.admin_client.get(world.edit_url(car)).get_data(as_text=True)
+    response = world.admin_client.post(
+        world.edit_url(car), data=car_data(vehicle_type="มินิบัส", seat_count="20")
+    )
+    listing = world.admin_client.get(world.list_url).get_data(as_text=True)
+
+    assert re.search(r'<option[^>]*selected[^>]*value="มินิบัส"', html)
+    assert response.status_code == 302
+    car.reload()
+    assert (car.vehicle_type, car.seat_count) == ("มินิบัส", 20)
+    assert "รถมินิบัส" in listing

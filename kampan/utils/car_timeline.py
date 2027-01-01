@@ -32,8 +32,10 @@ STATUS_CHOICES = models.car_reservations.RESERVATION_STATUS_DISPLAY
 ALL_STATUSES = tuple(key for key, _ in STATUS_CHOICES)
 
 # ลำดับกลุ่มประเภทรถ ประเภทอื่นต่อท้ายตามตัวอักษร "ไม่ระบุประเภท" อยู่ท้ายสุด
-GROUP_ORDER = ("บัส", "มินิบัส", "ตู้", "เก๋ง")
-VEHICLE_TYPE_LABELS = dict(models.vehicles.VEHICLE_TYPES)
+GROUP_ORDER = ("บัส", "รถบรรทุก", "ตู้", "เก๋ง")
+VEHICLE_TYPE_LABELS = dict(
+    models.vehicles.VEHICLE_TYPES + models.vehicles.LEGACY_VEHICLE_TYPES
+)
 UNKNOWN_TYPE_LABEL = "ไม่ระบุประเภท"
 
 THAI_WEEKDAYS = ("จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา.")

@@ -174,6 +174,12 @@ class CommonReservationForm(TripTimesMixin, ThaiFlaskForm):
     def attach_files(self, reservation):
         """เก็บไฟล์แนบของฟอร์ม (ถ้ามี) ลงคำขอก่อนบันทึก"""
 
+    def allow_legacy_vehicle_kind(self, reservation):
+        """ให้ใบเก่าเลือกประเภทรถที่เลิกใช้ของตัวเองได้ต่อ ไม่งั้นแก้ไขแล้วจะกลายเป็นตัวเลือกแรก"""
+        kind = getattr(reservation.details, "vehicle_kind", None)
+        if "vehicle_kind" in self and kind in models.car_reservations.LEGACY_VEHICLE_KINDS:
+            self.vehicle_kind.choices = [*self.vehicle_kind.choices, kind]
+
     # ฟิลด์ที่ตอนแก้ไขไม่ต้องกรอกใหม่ถ้าไม่ต้องการเปลี่ยน (เช่น ไฟล์แนบเดิม)
     def allow_existing_attachments(self):
         pass
@@ -1036,6 +1042,18 @@ class CarForm(ThaiFlaskForm):
             validate_optional_picture,
         ],
     )
+
+    def __init__(self, *args, obj=None, **kwargs):
+        super().__init__(*args, obj=obj, **kwargs)
+        # รถเก่าเลือกประเภทที่เลิกใช้ของตัวเองได้ต่อ ไม่งั้นแก้ไขแล้วจะกลายเป็นตัวเลือกแรก
+        self.vehicle_type.choices = [
+            *self.vehicle_type.choices,
+            *(
+                choice
+                for choice in models.vehicles.LEGACY_VEHICLE_TYPES
+                if obj and choice[0] == obj.vehicle_type
+            ),
+        ]
 
 
 class SettingsForm(ThaiFlaskForm):
