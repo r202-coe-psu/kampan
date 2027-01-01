@@ -556,8 +556,7 @@ def test_each_queue_row_opens_the_request_and_its_documents(world):
     assert f"{BASE}/{domestic.id}?" in by_role(row, "view-request")[0].get("href")
     assert [link.get("data-doc") for link in by_role(row, "finance-document")] == ["travel", "allowance"]
     row = row_of(doc, airport)
-    assert by_role(row, "finance-document") == []
-    assert "ไม่มีแบบฟอร์มเบิกในระบบ" in row.text_content()
+    assert [link.get("data-doc") for link in by_role(row, "finance-document")] == ["travel", "allowance"]
 
 
 def test_the_queue_offers_the_action_of_its_tab_and_returns_to_the_same_tab(world):
@@ -882,13 +881,3 @@ def test_only_dispatchers_finance_and_admins_see_the_reimbursement_state_and_his
         assert "เหตุผลภายใน" not in doc.text_content()
         # ประวัติออกใบขอยังแสดงเหมือนเดิม (ใบเบิกซ่อน เพราะออกได้หลังส่งเบิกเท่านั้น)
         assert "ใบขอใช้รถ (PDF)" in by_role(doc, "audit-log")[0].text_content()
-
-
-def test_the_finance_documents_card_says_when_there_is_no_form(world):
-    airport = world.sent(request_type="airport")
-    unsent = world.reservation(request_type="airport")
-
-    (card,) = by_role(detail(world, world.finance, airport), "finance-documents")
-    assert "ไม่มีแบบฟอร์มเบิกในระบบ" in card.text_content()
-    assert by_role(detail(world, world.finance, unsent), "finance-documents") == []
-    assert by_role(detail(world, world.dispatcher, airport), "finance-documents") == []

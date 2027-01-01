@@ -79,12 +79,12 @@ def thai_baht_text(amount):
 # ผู้ออกเอกสารเบิก: การเงินและ admin ของ org (admin ของระบบผ่านอยู่แล้ว)
 FINANCE_ROLES = ("admin", "finance")
 
-# เอกสารที่ออกได้ของใบขอแต่ละประเภท (airport ไม่มีเอกสารเบิก)
+# เอกสารที่ออกได้ของใบขอแต่ละประเภท: ทุกประเภทใช้แบบฟอร์มเดียวกันทั้งสองใบ การเงินเลือกเองว่าต้องกรอกใบไหน
 DOCUMENTS_BY_REQUEST_TYPE = {
     "domestic": ("travel", "allowance"),
-    "welfare": ("travel",),
-    "abroad": ("travel",),
-    "airport": (),
+    "welfare": ("travel", "allowance"),
+    "abroad": ("travel", "allowance"),
+    "airport": ("travel", "allowance"),
 }
 DOCUMENT_LABELS = dict(models.car_reservation_finance.FINANCE_DOCUMENT_TYPES)
 DOCUMENT_PDFS = {"travel": "travel_expense.pdf", "allowance": "allowance.pdf"}

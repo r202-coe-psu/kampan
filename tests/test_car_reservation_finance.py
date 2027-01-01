@@ -182,24 +182,27 @@ def test_domestic_trip_offers_both_the_travel_and_the_allowance_documents(world)
     assert "หนึ่งร้อยห้าสิบบาทถ้วน" in text
 
 
-def test_welfare_and_abroad_trips_only_have_the_travel_document(world):
-    for request_type in ("welfare", "abroad"):
-        reservation = world.reservation(request_type)
-        client = world.client_for(world.finance)
-
-        travel = client.post(finance_url(world, reservation, "travel"), data=finance_data())
-        allowance = client.post(finance_url(world, reservation, "allowance"), data=finance_data())
-
-        assert travel.status_code == 200
-        assert allowance.status_code == 404
+ALL_TYPES = ["domestic", "welfare", "abroad", "airport"]
 
 
-def test_airport_trip_has_no_finance_document(world):
-    reservation = world.reservation("airport")
+@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("request_type", ALL_TYPES)
+def test_every_request_type_opens_saves_and_downloads_both_documents(world, request_type, doc):
+    reservation = world.reservation(request_type)
     client = world.client_for(world.finance)
+    url = finance_url(world, reservation, doc)
 
-    for doc in ("travel", "allowance"):
-        assert client.post(finance_url(world, reservation, doc), data=finance_data()).status_code == 404
+    assert client.get(url).status_code == 200
+    assert client.post(url, data={**finance_data(), "action": "save"}).status_code == 302
+    assert [record.doc for record in saved_records(world, reservation)] == [doc]
+    pdf = client.post(url, data={**finance_data(), "action": "download"})
+    assert pdf.mimetype == "application/pdf" and "สมชาย ใจดี" in pdf_text(pdf)
+    word = client.post(url, data={**finance_data(), "action": "download_docx"})
+    assert word.mimetype == DOCX_MIMETYPE and "สมชาย ใจดี" in text_of(docx_root(word.data))
+
+
+def test_an_unknown_document_is_not_found(world):
+    assert world.client_for(world.finance).get(finance_url(world, world.reservation(), "other")).status_code == 404
 
 
 @pytest.mark.parametrize("who", ["requester", "driver", "head", "dispatcher"])
@@ -299,14 +302,14 @@ def test_detail_page_offers_the_allowed_documents_to_finance_roles_once_complete
     assert all("/finance/" not in html for html in others)
 
 
-def test_detail_page_hides_the_documents_for_airport_and_unfinished_trips(world):
-    airport = world.reservation("airport")
+def test_detail_page_hides_the_documents_of_an_unfinished_trip(world):
     pending = world.reservation("domestic", status="pending")
-    client = world.client_for(world.finance)
 
-    for reservation in (airport, pending):
-        html = client.get(f"{BASE}/{reservation.id}?organization_id={world.org.id}").get_data(as_text=True)
-        assert "/finance/" not in html
+    html = world.client_for(world.finance).get(
+        f"{BASE}/{pending.id}?organization_id={world.org.id}"
+    ).get_data(as_text=True)
+
+    assert "/finance/" not in html
 
 
 def test_trip_hours_come_from_the_actual_start_and_close_times(world):
