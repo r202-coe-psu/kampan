@@ -1,14 +1,10 @@
 {# ผลตรวจเวลาใหม่ใต้ช่องเวลา time_check = {state, message, off_day} จาก view #}
-{% set tone = {
-  'free': ('alert-success', 'ph-check-circle'),
-  'error': ('alert-error', 'ph-warning-circle'),
-}.get(time_check.state, ('', 'ph-info')) %}
-<div role="status" class="alert alert-soft {{ tone[0] }} py-2 text-sm" data-state="{{ time_check.state }}">
-  <i class="ph {{ tone[1] }} text-lg" aria-hidden="true"></i>
-  <div>
-    <p class="break-words">{{ time_check.message }}</p>
-    {% if time_check.off_day %}
-    <p class="font-medium">มีงานแทรก {{ time_check.off_day }} ใบที่จะไม่ตรงวันกับงานหลัก ต้องแก้เวลาใบแทรกด้วย</p>
-    {% endif %}
-  </div>
+{% from '/car_reservation/components/alert_box.html' import AlertBox %}
+<div data-state="{{ time_check.state }}">
+  {% call AlertBox({'free': 'success', 'error': 'error'}.get(time_check.state, 'info')) %}
+  <p>{{ time_check.message }}</p>
+  {% if time_check.off_day %}
+  <p class="font-medium">มีงานแทรก {{ time_check.off_day }} ใบที่จะไม่ตรงวันกับงานหลัก ต้องแก้เวลาใบแทรกด้วย</p>
+  {% endif %}
+  {% endcall %}
 </div>

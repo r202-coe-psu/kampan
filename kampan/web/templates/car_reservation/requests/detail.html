@@ -1,5 +1,6 @@
 {% extends '/car_reservation/base/default-page.html' %}
 {% from '/car_reservation/components/search_select.html' import SearchSelect %}
+{% from '/car_reservation/components/alert_box.html' import AlertBox %}
 {% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% from '/car_reservation/components/info_card.html' import InfoCard, Item %}
 {% from '/base/components/modals.html' import DeleteModal %}
@@ -421,9 +422,7 @@
       {{ time_change_form.csrf_token }}
       {# ผลตรวจใต้ช่องเวลาบอกเหตุเดียวกันอยู่แล้ว แสดงที่นี่เฉพาะเหตุที่หายไปก่อนวาดหน้าใหม่ #}
       {% if time_change_error and time_check.state != 'error' %}
-      <div role="alert" class="alert alert-error alert-soft text-sm" data-role="time-change-error">
-        <i class="ph ph-warning-circle text-lg" aria-hidden="true"></i><span class="break-words">{{ time_change_error }}</span>
-      </div>
+      {% call AlertBox('error', role='time-change-error') %}{{ time_change_error }}{% endcall %}
       {% endif %}
       {% with in_dialog = true %}{% include "/car_reservation/requests/_time_change.html" %}{% endwith %}
       <p class="text-sm text-base-content/60">บันทึกแล้วระบบแจ้งเวลาเดิมและเวลาใหม่ให้ผู้ขอ ผู้ติดต่อ และพนักงานขับรถ</p>

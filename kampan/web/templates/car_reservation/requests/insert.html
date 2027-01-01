@@ -1,5 +1,6 @@
 {% extends '/car_reservation/base/default-page.html' %}
 {% from '/car_reservation/components/form_section.html' import FormSection %}
+{% from '/car_reservation/components/alert_box.html' import AlertBox %}
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 
 {% block title %}เพิ่มคำขอแทรก{% endblock %}
@@ -18,9 +19,7 @@
 {% block content %}
 <div class="flex flex-col gap-4">
 {% if save_error %}
-<div role="alert" class="alert alert-error alert-soft" data-role="insert-error">
-  <i class="ph ph-warning-circle text-lg" aria-hidden="true"></i><span class="break-words">{{ save_error }}</span>
-</div>
+{% call AlertBox('error', role='insert-error') %}{{ save_error }}{% endcall %}
 {% endif %}
 
 {# ค้นหาเป็นฟอร์ม GET ของตัวเอง ไม่ปนกับฟอร์มที่บันทึก เลือกงานแล้วพับเก็บ กดหัวข้อเพื่อเปิดเลือกใหม่ #}
