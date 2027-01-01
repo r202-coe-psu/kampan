@@ -2,6 +2,20 @@
 
 {% from '/car_reservation/components/reimbursement.html' import ClaimActions %}
 
+{% macro OtherItem(item, number, locked) %}
+<div role="group" aria-label="รายการที่ {{ number }}" class="flex items-start gap-2 sm:gap-4" data-role="other-item">
+  <span class="mt-10 w-5 shrink-0 text-sm text-base-content/60" aria-hidden="true" data-role="other-number">{{ number }}.</span>
+  <div class="grid min-w-0 flex-1 grid-cols-2 gap-x-2 sm:gap-x-4 lg:grid-cols-[2fr_1fr_1fr]">
+    <div class="col-span-2 min-w-0 lg:col-span-1">{{ renderer.render_field(item.name) }}</div>
+    {{ renderer.render_number_field(item.rate) }}
+    {{ renderer.render_number_field(item.days) }}
+  </div>
+  {% if not locked %}
+  <button type="button" class="btn btn-ghost btn-square mt-8 shrink-0 text-error" data-role="remove-other" aria-label="ลบรายการที่ {{ number }}"><i class="ph ph-trash text-lg" aria-hidden="true"></i></button>
+  {% endif %}
+</div>
+{% endmacro %}
+
 {% block title %}เบิกค่าใช้จ่ายการเดินทาง{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 
@@ -18,7 +32,7 @@
 <div class="contents xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1 xl:flex xl:max-h-[calc(100dvh-2rem)] xl:min-w-0 xl:flex-col xl:gap-4 xl:overflow-y-auto">
 <section class="card order-3 shrink-0 bg-base-100 border border-base-300 shadow-sm xl:order-1" data-role="claim-summary" hidden>
   <div class="card-body gap-3">
-    <h2 class="card-title text-lg">ยอดที่กรอก <span class="text-sm font-normal text-base-content/60">{{ tab_labels[doc] }}</span></h2>
+    <h2 class="card-title text-lg">ยอดที่กรอก</h2>
     <p class="text-sm text-base-content/60" data-role="summary-empty">ยังไม่ได้กรอกยอดเงิน</p>
     <dl class="flex flex-col gap-2 text-sm" data-role="summary-items"></dl>
     <div class="flex items-baseline justify-between gap-3 border-t border-base-300 pt-3 font-semibold">
@@ -33,20 +47,10 @@
 
 <div class="contents xl:col-start-1 xl:row-start-1 xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
 <div class="card order-2 min-w-0 bg-base-100 border border-base-300 shadow-sm">
-  <div role="tablist" class="tabs tabs-border px-4 pt-2" data-role="finance-tabs">
-    {% for key, label in documents %}
-    <a role="tab" class="tab gap-1.5 {{ 'tab-active' if key == doc }}" aria-selected="{{ 'true' if key == doc else 'false' }}"
-       data-role="finance-document" data-doc="{{ key }}" title="{{ label }}"
-       href="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=key, organization_id=organization.id) }}">
-      {{ tab_labels[key] }}
-      {% if key in saved_docs %}<span class="badge badge-success badge-soft badge-sm tone-deep-success" data-role="finance-saved">บันทึกแล้ว</span>{% endif %}
-    </a>
-    {% endfor %}
-  </div>
   {# autocomplete=off: เบราว์เซอร์ต้องไม่เติมค่าที่เคยพิมพ์กลับมาเองตอนรีเฟรช สคริปต์จะคิดว่าเป็นค่าที่บันทึกแล้ว #}
   <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if not locked %} data-editable{% endif %}{% if form.errors %} data-unsaved="true"{% endif %}
-        action="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">
-    <h2 class="card-title text-lg">{{ doc_label }}</h2>
+        action="{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}">
+    <h2 class="card-title text-lg">ใบเบิกค่าใช้จ่าย</h2>
     {{ form.csrf_token }}
     {% if locked and not saved %}
     <p class="text-base-content/70" data-role="nothing-saved">ไม่มีเอกสารที่บันทึกไว้ ถ้าต้องการกรอกให้แก้กลับเป็นรอเบิกก่อน</p>
@@ -92,25 +96,22 @@
     </section>
 
     <section class="flex flex-col gap-2">
-      <h3 class="font-semibold">เงินช่วยเหลือค่าอาหาร พขร.</h3>
-      <p class="text-sm text-base-content/60">หนึ่งอัตราต่อหนึ่งรายการ เช่น 380 บาท x 1 วัน เพิ่มได้สูงสุด {{ form.meals | length }} รายการ</p>
-      {% for rate, days, shown in form.meals %}
-      <div role="group" aria-label="ค่าอาหารรายการที่ {{ loop.index }}" data-role="meal-item"{% if not shown %} hidden{% endif %}>
-        <div class="flex items-start gap-2 sm:gap-4">
-          <span class="mt-10 w-5 shrink-0 text-sm text-base-content/60" aria-hidden="true">{{ loop.index }}.</span>
-          <div class="grid min-w-0 flex-1 grid-cols-2 gap-x-2 sm:gap-x-4">
-            {{ renderer.render_number_field(rate, disabled_optional_text=True) }}
-            {{ renderer.render_number_field(days, disabled_optional_text=True) }}
-          </div>
-          {% if not locked %}
-          <button type="button" class="btn btn-ghost btn-square mt-8 shrink-0 text-error" data-role="remove-meal" aria-label="ลบค่าอาหารรายการที่ {{ loop.index }}"><i class="ph ph-trash text-lg" aria-hidden="true"></i></button>
-          {% endif %}
+      <label class="flex cursor-pointer items-center gap-3 self-start py-1">
+        {{ form.has_other(class='checkbox checkbox-primary', **{'aria-controls': 'other-expenses'}) }}
+        <span class="font-semibold">{{ form.has_other.label.text }}</span>
+      </label>
+      {# ไม่ได้ติ๊ก = disabled ด้วย: เบราว์เซอร์ไม่ส่งค่าและไม่บังคับกรอกช่องที่ซ่อนอยู่ #}
+      <fieldset id="other-expenses" class="flex min-w-0 flex-col gap-2" data-role="other-expenses"{% if not form.has_other.data %} hidden disabled{% endif %}>
+        {{ renderer.render_field(form.other_heading) }}
+        <p class="text-sm text-base-content/60">หัวข้อนี้พิมพ์ในช่อง "ค่าใช้จ่ายอื่น" ของใบเบิก ส่วนแต่ละรายการพิมพ์ในใบสำคัญรับเงิน เพิ่มได้สูงสุด {{ form.other_items.max_entries }} รายการ</p>
+        <div class="flex flex-col gap-2" data-role="other-items" data-max="{{ form.other_items.max_entries }}">
+          {% for item in form.other_items %}{{ OtherItem(item.form, loop.index, locked) }}{% endfor %}
         </div>
-      </div>
-      {% endfor %}
-      {% if not locked %}
-      <button type="button" class="btn btn-outline btn-sm self-start" data-role="add-meal"><i class="ph ph-plus" aria-hidden="true"></i> เพิ่มรายการ</button>
-      {% endif %}
+        {% if not locked %}<template data-role="other-item-template">{{ OtherItem(form.blank_item, '', locked) }}</template>{% endif %}
+        {% if not locked %}
+        <button type="button" class="btn btn-outline btn-sm self-center" data-role="add-other"><i class="ph ph-plus" aria-hidden="true"></i> เพิ่มรายการ</button>
+        {% endif %}
+      </fieldset>
     </section>
 
     <section class="flex flex-col gap-2">
@@ -121,23 +122,35 @@
     </section>
     </fieldset>
 
+    {% if not locked %}
     <div class="card-actions justify-end">
-      {% if not locked %}
-      <button type="submit" name="action" value="save" class="btn btn-outline">บันทึก</button>
-      {% endif %}
-      <button type="submit" name="action" value="download_docx" class="btn btn-outline btn-primary">
-        <i class="ph ph-file-doc" aria-hidden="true"></i> {{ 'ดาวน์โหลด Word' if locked else 'บันทึกและดาวน์โหลด Word' }}
-      </button>
-      <button type="submit" name="action" value="download" class="btn btn-primary">
-        <i class="ph ph-file-pdf" aria-hidden="true"></i> {{ 'ดาวน์โหลด PDF' if locked else 'บันทึกและดาวน์โหลด PDF' }}
-      </button>
+      <button type="submit" name="action" value="save" class="btn btn-primary">บันทึก</button>
     </div>
+    {% endif %}
+    <section class="flex flex-col gap-2">
+      <h3 class="font-semibold">{{ 'ดาวน์โหลดเอกสาร' if locked else 'บันทึกและดาวน์โหลดเอกสาร' }}</h3>
+      <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        {% for key, label, data in documents if data or not locked %}
+        {% set url = url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=key, organization_id=organization.id) %}
+        <li class="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-role="finance-document" data-doc="{{ key }}">
+          <div class="min-w-0">
+            <p class="font-medium break-words">{{ label }}</p>
+            <p class="text-sm text-base-content/70">{{ 'เบี้ยเลี้ยง' if key == 'allowance' else 'ที่พัก พาหนะ และค่าใช้จ่ายอื่นๆ' }}{% if data %} · บันทึกไว้ {{ data.total | format_amount }} บาท{% endif %}</p>
+          </div>
+          <div class="flex shrink-0 gap-2">
+            <button type="submit" name="action" value="download_docx" formaction="{{ url }}" class="btn btn-outline btn-sm" aria-label="ดาวน์โหลด{{ label }} เป็น Word"><i class="ph ph-file-doc" aria-hidden="true"></i> Word</button>
+            <button type="submit" name="action" value="download" formaction="{{ url }}" class="btn btn-outline btn-sm" aria-label="ดาวน์โหลด{{ label }} เป็น PDF"><i class="ph ph-file-pdf" aria-hidden="true"></i> PDF</button>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
     {% endif %}
   </form>
 </div>
 
 <div class="order-4 min-w-0">
-{{ ClaimActions(reservation, organization, post_form.csrf_token, doc, saved_labels) }}
+{{ ClaimActions(reservation, organization, post_form.csrf_token, saved, documents) }}
 </div>
 </div>
 </div>

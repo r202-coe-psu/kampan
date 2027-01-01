@@ -2,6 +2,7 @@
 
 import datetime
 import io
+import re
 import urllib.parse
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
@@ -11,9 +12,11 @@ from lxml import html as lxml_html
 from PyPDF2 import PdfReader
 
 from kampan import models, utils
+from kampan.utils import thai_pdf
 from kampan.web import redis_rq
 
 thai_baht_text = utils.car_reservation_finance.thai_baht_text
+pytestmark = pytest.mark.usefixtures("app")
 
 
 @pytest.mark.parametrize(
@@ -40,13 +43,13 @@ def test_half_satang_rounds_half_even_like_the_saved_money():
     assert thai_baht_text(Decimal("2.675")) == "สองบาทหกสิบแปดสตางค์"
 
 
-def test_meal_rows_are_rounded_once_so_figures_words_and_total_agree():
+def test_other_items_are_rounded_once_so_figures_words_and_total_agree():
     from kampan.utils.template_filters import format_amount
 
     data = utils.car_reservation_finance.FinanceData(
-        meal_rows=((Decimal("75.25"), Decimal("0.5")), (Decimal("100.01"), Decimal("0.5")))
+        other_items=(("ก", Decimal("75.25"), Decimal("0.5")), ("ข", Decimal("100.01"), Decimal("0.5")))
     )
-    assert data.meal_amounts == (Decimal("37.62"), Decimal("50.00"))
+    assert data.other_amounts == (Decimal("37.62"), Decimal("50.00"))
     assert data.total == Decimal("87.62")
     assert format_amount(data.total) == "87.62"
     assert thai_baht_text(data.total) == "แปดสิบเจ็ดบาทหกสิบสองสตางค์"
@@ -123,27 +126,53 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
     return s
 
 
-def finance_url(world, reservation, doc):
-    return f"{BASE}/{reservation.id}/finance/{doc}?organization_id={world.org.id}"
+def finance_url(world, reservation, doc=None):
+    """หน้าเบิก หรือที่อยู่สำหรับดาวน์โหลดเอกสาร doc"""
+    path = f"/{doc}" if doc else ""
+    return f"{BASE}/{reservation.id}/finance{path}?organization_id={world.org.id}"
+
+
+MEALS = "เงินช่วยเหลือค่าอาหาร พขร."
 
 
 def finance_data(**overrides):
+    """ค่าที่กรอกในฟอร์ม (None = ไม่ส่งช่องนั้นเลย เช่น ช่องติ๊กที่ไม่ได้ติ๊ก)"""
     data = {
         "memo_number": "ศธ 0521.1/123",
         "memo_date": "2026-11-18",
-        "meal_rate_1": "380",
-        "meal_days_1": "1",
-        "meal_rate_2": "450",
-        "meal_days_2": "1",
+        "has_other": "y",
+        "other_heading": MEALS,
+        "other_items-0-name": MEALS,
+        "other_items-0-rate": "380",
+        "other_items-0-days": "1",
+        "other_items-1-name": MEALS,
+        "other_items-1-rate": "450",
+        "other_items-1-days": "1",
         "evidence_count": "2",
     }
     data.update(overrides)
-    return data
+    return {name: value for name, value in data.items() if value is not None}
+
+
+def page_text(page):
+    """ข้อความของหน้า PDF: แทนตัวอักษรที่เลื่อนตำแหน่งแล้ว (thai_pdf.shape) กลับเป็นอักขระไทยปกติ"""
+    text = page.extract_text()
+    for table in (
+        thai_pdf.LOW,
+        thai_pdf.LOW_LEFT,
+        thai_pdf.HIGH_LEFT,
+        thai_pdf.UPPER_LEFT,
+        thai_pdf.LOWERED,
+        thai_pdf.WITHOUT_BASE,
+    ):
+        for char, shifted in table.items():
+            text = text.replace(shifted, char)
+    return re.sub("ํ([่้๊๋์])า", r"\1ำ", text)
 
 
 def pdf_text(response):
     reader = PdfReader(io.BytesIO(response.data))
-    return "\n".join(page.extract_text() for page in reader.pages)
+    return "\n".join(page_text(page) for page in reader.pages)
 
 
 def test_finance_downloads_a_travel_expense_pdf_filled_with_the_trip_and_the_money(world):
@@ -173,7 +202,7 @@ def test_domestic_trip_offers_both_the_travel_and_the_allowance_documents(world)
 
     response = world.client_for(world.finance).post(
         finance_url(world, reservation, "allowance"),
-        data=finance_data(allowance_days="0.5", allowance_amount="150", meal_rate_1="", meal_days_1="", meal_rate_2="", meal_days_2=""),
+        data=finance_data(allowance_days="0.5", allowance_amount="150", has_other=None),
     )
 
     assert response.status_code == 200
@@ -193,9 +222,9 @@ def test_every_request_type_opens_saves_and_downloads_both_documents(world, requ
     client = world.client_for(world.finance)
     url = finance_url(world, reservation, doc)
 
-    assert client.get(url).status_code == 200
+    assert client.get(finance_url(world, reservation)).status_code == 200
     assert client.post(url, data={**finance_data(), "action": "save"}).status_code == 302
-    assert [record.doc for record in saved_records(world, reservation)] == [doc]
+    assert saved_records(world, reservation).count() == 1
     pdf = client.post(url, data={**finance_data(), "action": "download"})
     assert pdf.mimetype == "application/pdf" and "สมชาย ใจดี" in pdf_text(pdf)
     word = client.post(url, data={**finance_data(), "action": "download_docx"})
@@ -238,16 +267,16 @@ def test_the_documents_open_only_after_the_request_is_sent_and_keep_the_old_numb
     reservation.update(unset__reimbursement_sent_at=1)
 
     for user in (world.finance, world.org_admin):
-        refused = world.client_for(user).get(finance_url(world, reservation, "travel"))
+        refused = world.client_for(user).get(finance_url(world, reservation))
         assert refused.status_code in (302, 403)
         page = world.client_for(user).get(f"{BASE}/{reservation.id}?organization_id={world.org.id}")
         assert "/finance" not in page.get_data(as_text=True)
 
     utils.car_reservation_reimbursement.send(reservation.reload(), world.dispatcher)
-    page = client.get(finance_url(world, reservation, "travel")).get_data(as_text=True)
+    page = client.get(finance_url(world, reservation)).get_data(as_text=True)
     assert 'value="ศธ 0521.1/123"' in page
     utils.car_reservation_reimbursement.complete(reservation, world.finance)
-    assert client.get(finance_url(world, reservation, "travel")).status_code == 200
+    assert client.get(finance_url(world, reservation)).status_code == 200
 
 
 def test_finance_prints_the_request_paper_only_after_it_is_sent(world):
@@ -279,12 +308,12 @@ def test_a_trip_that_is_not_completed_has_no_finance_document(world, status):
 def test_finance_form_asks_for_the_money_before_downloading(world):
     reservation = world.reservation()
 
-    response = world.client_for(world.finance).get(finance_url(world, reservation, "travel"))
+    response = world.client_for(world.finance).get(finance_url(world, reservation))
 
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert response.mimetype == "text/html"
-    for field in ("memo_number", "lodging_amount", "vehicle_cost", "meal_rate_1", "evidence_count"):
+    for field in ("memo_number", "lodging_amount", "vehicle_cost", "has_other", "other_items-0-rate", "evidence_count"):
         assert f'name="{field}"' in html
 
 
@@ -393,6 +422,12 @@ def test_travel_times_printed_are_the_actual_start_and_end_the_duration_is_count
     assert "08.30" not in text
 
 
+def printed(reservation, doc):
+    """ตัวเลขที่เอกสาร doc จะพิมพ์จากใบเบิกที่บันทึกไว้"""
+    finance = utils.car_reservation_finance
+    return finance.FinanceData.from_record(finance.saved_claim(reservation)).only(doc)
+
+
 def saved_records(world, reservation):
     return models.CarReservationFinanceDocument.objects(reservation=reservation)
 
@@ -407,10 +442,11 @@ def test_saving_keeps_the_numbers_in_their_own_collection_and_reopens_the_form_w
 
     assert response.status_code == 302
     (record,) = saved_records(world, reservation)
-    assert (record.doc, record.organization, record.created_by) == ("travel", world.org, world.finance)
+    assert (record.organization, record.created_by) == (world.org, world.finance)
     assert record.memo_number == "ศธ 0521.1/123"
     assert record.memo_date == datetime.date(2026, 11, 18)
-    assert record.meal_rate_1 == Decimal("380.00") and record.evidence_count == 2
+    assert record.other_expenses.heading == MEALS and record.evidence_count == 2
+    assert [(i.name, i.rate, i.days) for i in record.other_expenses.items] == [(MEALS, 380, 1), (MEALS, 450, 1)]
     page = client.get(response.headers["Location"]).get_data(as_text=True)
     assert 'value="ศธ 0521.1/123"' in page
     assert 'value="380.00"' in page
@@ -422,15 +458,15 @@ def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, m
     client = world.client_for(world.finance)
     client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
     finance = utils.car_reservation_finance
-    real_lookup = finance.saved_document
+    real_lookup = finance.saved_claim
     lookups = []
 
-    def lookup_misses_once(reservation, doc):
+    def lookup_misses_once(reservation):
         # คำขอที่สองค้นตอนที่คำขอแรกยังไม่บันทึก จึงไม่เจอ แล้วพยายามสร้างซ้ำ
-        lookups.append(doc)
-        return None if len(lookups) == 1 else real_lookup(reservation, doc)
+        lookups.append(reservation)
+        return None if len(lookups) == 1 else real_lookup(reservation)
 
-    monkeypatch.setattr(finance, "saved_document", lookup_misses_once)
+    monkeypatch.setattr(finance, "saved_claim", lookup_misses_once)
     response = client.post(
         finance_url(world, reservation, "travel"),
         data={**finance_data(), "memo_number": "ศธ 999", "action": "save"},
@@ -441,24 +477,19 @@ def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, m
     assert record.memo_number == "ศธ 999"
 
 
-def test_the_travel_and_allowance_documents_are_saved_separately_and_updated_in_place(world):
+def test_one_claim_is_updated_in_place_and_splits_its_amounts_between_the_documents(world):
+    """เบี้ยเลี้ยงลงใบเบี้ยเลี้ยง ที่เหลือลงใบค่าเดินทาง: ยอดเดียวกันต้องไม่ถูกเบิกสองใบ"""
     reservation = world.reservation()
-    client = world.client_for(world.finance)
+    save(world, reservation, **ALL_CLAIM_ITEMS)
+    save(world, reservation, memo_number="ศธ 999", **ALL_CLAIM_ITEMS)
 
-    client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
-    client.post(
-        finance_url(world, reservation, "allowance"),
-        data={**finance_data(memo_number="ศธ 999"), "action": "save"},
-    )
-    client.post(
-        finance_url(world, reservation, "travel"),
-        data={**finance_data(memo_number="ศธ 0521.1/124"), "action": "save"},
-    )
-
-    records = {r.doc: r for r in saved_records(world, reservation)}
-    assert set(records) == {"travel", "allowance"}
-    assert records["travel"].memo_number == "ศธ 0521.1/124"
-    assert records["allowance"].memo_number == "ศธ 999"
+    (record,) = saved_records(world, reservation)
+    assert record.memo_number == "ศธ 999"
+    travel, allowance = (printed(reservation, doc) for doc in ("travel", "allowance"))
+    assert allowance.total == Decimal("2000") and allowance.allowance_type == "ประเภท ก"
+    assert travel.total == Decimal("3030.50") and travel.allowance_type == ""
+    assert travel.memo_number == allowance.memo_number == "ศธ 999"
+    assert travel.evidence_count == allowance.evidence_count == 2
 
 
 def test_downloading_also_saves_the_numbers(world):
@@ -612,25 +643,24 @@ def test_the_receipt_lists_every_claimed_item_so_its_rows_add_up_to_its_total(wo
 
     assert lines == [
         [
-            "ค่าเบี้ยเลี้ยงเดินทาง ประเภท ก (2 วัน)",
             "ค่าเช่าที่พัก (1.5 วัน)",
             "ค่าพาหนะ",
             "เงินช่วยเหลือค่าอาหาร พขร. (380 บาท x 1 วัน)",
             "เงินช่วยเหลือค่าอาหาร พขร. (450 บาท x 1 วัน)",
         ],
-        ["2,000", "1,500", "700", "380", "450"],
-        ["-", "50", "-", "-", "-"],
+        ["1,500", "700", "380", "450"],
+        ["50", "-", "-", "-"],
     ]
-    assert [text_of(cell).strip() for cell in items.getnext().findall(W + "tc")][1:] == ["5,030", "50"]
+    assert [text_of(cell).strip() for cell in items.getnext().findall(W + "tc")][1:] == ["3,030", "50"]
 
 
 def test_the_receipt_page_of_the_pdf_lists_the_same_items_as_the_word_file(world):
     response = world.client_for(world.finance).post(
         finance_url(world, world.reservation(), "travel"), data=finance_data(**ALL_CLAIM_ITEMS)
     )
-    receipt = PdfReader(io.BytesIO(response.data)).pages[2].extract_text()
+    receipt = page_text(PdfReader(io.BytesIO(response.data)).pages[2])
 
-    for expected in ("2,000", "1,500", "700", "380", "450", "5,030"):
+    for expected in ("1,500", "700", "380", "450", "3,030"):
         assert expected in receipt
 
 
@@ -668,51 +698,96 @@ def test_the_receipt_page_is_centred_on_the_paper(world):
     assert text_of(title) == "ใบสำคัญรับเงิน"
 
 
-SIX_MEALS = {
-    f"meal_{part}_{n}": value
+SIX_ITEMS = {
+    f"other_items-{n - 1}-{part}": value
     for n in range(1, 7)
-    for part, value in (("rate", str(100 * n)), ("days", "1"))
+    for part, value in (("name", f"รายการ{n}"), ("rate", str(100 * n)), ("days", "1"))
 }
 
 
-def test_six_meal_items_are_saved_shown_again_and_all_printed(world):
-    reservation = world.reservation()
-    data = finance_data(**ALL_CLAIM_ITEMS, **SIX_MEALS)
-    response = world.client_for(world.finance).post(finance_url(world, reservation, "travel"), data=data)
-
-    receipt = PdfReader(io.BytesIO(response.data)).pages[2].extract_text()
-    for amount in ("100", "200", "300", "400", "500", "600", "6,300"):
-        assert amount in receipt
-    page = claim_page(world, reservation, "travel")
-    assert [f.get("value") for f in page.xpath("//input[starts-with(@name, 'meal_rate_')]")] == [
-        "100.00", "200.00", "300.00", "400.00", "500.00", "600.00",
-    ]
-    assert not page.xpath("//*[@data-role='meal-item'][@hidden]")
-
-    root = docx_root(download_docx(world, reservation, "travel", **ALL_CLAIM_ITEMS, **SIX_MEALS).data)
+def receipt_lines(root):
+    """[[บรรทัดในช่องรายการ], [ในช่องบาท], [ในช่องสตางค์]] ของใบสำคัญรับเงิน"""
     (header,) = [row for row in root.iter(W + "tr") if text_of(row).startswith("รายการ")]
-    descriptions, amounts, _ = header.getnext().findall(W + "tc")
-    assert len([p for p in descriptions.findall(W + "p") if text_of(p).strip()]) == 9
-    assert [text_of(p) for p in amounts.findall(W + "p") if text_of(p).strip()] == [
-        "2,000", "1,500", "700", "100", "200", "300", "400", "500", "600",
+    return [[text_of(p) for p in cell.findall(W + "p")] for cell in header.getnext().findall(W + "tc")]
+
+
+def test_six_named_items_are_saved_shown_again_and_all_printed_under_their_heading(world):
+    reservation = world.reservation()
+    data = {**ALL_CLAIM_ITEMS, **SIX_ITEMS, "other_heading": "ค่าผ่านทาง"}
+    root = docx_root(download_docx(world, reservation, "travel", **data).data)
+
+    # บรรทัดแรกว่างตามต้นฉบับ หัวข้อไม่มียอดของตัวเอง
+    descriptions, baht, satang = receipt_lines(root)
+    assert descriptions[1:10] == [
+        "ค่าเช่าที่พัก (1.5 วัน)",
+        "ค่าพาหนะ",
+        "ค่าผ่านทาง",
+        *(f"- รายการ{n} ({n}00 บาท x 1 วัน)" for n in range(1, 7)),
+    ]
+    assert baht[1:10] == ["1,500", "700", "", "100", "200", "300", "400", "500", "600"]
+    assert satang[1:10] == ["50", "-", "", "-", "-", "-", "-", "-", "-"]
+    assert not any(descriptions[10:] + baht[10:])
+    assert cell_after(docx_rows(root), "ค่าใช้จ่ายอื่น", "ค่าใช้จ่ายอื่น") == "ค่าผ่านทาง"
+
+    pdf = post_finance(world, reservation, "travel", "download", **data)
+    receipt = page_text(PdfReader(io.BytesIO(pdf.data)).pages[2])
+    assert "รายการ6" in receipt and "4,300" in receipt
+    page = claim_page(world, reservation)
+    assert [f.get("value") for f in page.xpath("//*[@data-role='other-items']//input[contains(@name, '-name')]")] == [
+        f"รายการ{n}" for n in range(1, 7)
     ]
 
 
-def test_a_new_claim_shows_one_meal_item_and_hides_the_spare_ones(world):
-    page = claim_page(world, world.reservation(), "travel")
-    items = page.xpath("//*[@data-role='meal-item']")
-    assert [item.get("hidden") is None for item in items] == [True] + [False] * 5
-    assert page.xpath("//button[@data-role='add-meal']")
-    assert "แถว" not in page.xpath("string(//form[@data-role='finance-form'])")
+def test_a_new_claim_hides_and_disables_the_other_expenses_until_ticked(world):
+    """ช่องที่ซ่อนต้อง disabled: ไม่อย่างนั้นเบราว์เซอร์บังคับกรอกช่องที่มองไม่เห็น"""
+    page = claim_page(world, world.reservation())
+    (others,) = by_role(page, "other-expenses")
+    assert others.get("hidden") is not None and others.get("disabled") is not None
+    (items,) = by_role(page, "other-items")
+    assert len(by_role(items, "other-item")) == 1 and items.get("data-max") == "6"
+    assert page.xpath("//template//input/@name") == [f"other_items-__index__-{name}" for name in ("name", "rate", "days")]
+    assert page.xpath("//input[@name='has_other'][@checked]") == []
+    assert len(page.xpath("//input[@name='other_heading'][@required]")) == 1
 
 
-def test_meal_items_saved_apart_are_all_visible(world):
-    """ค่าที่บันทึกไว้ต้องไม่ถูกซ่อน แม้รายการก่อนหน้าจะว่าง"""
+@pytest.mark.parametrize(
+    "overrides, wrong",
+    [
+        ({"other_heading": "  "}, ["other_heading"]),
+        ({"other_items-1-name": " "}, ["other_items-1-name"]),
+        ({"other_items-1-rate": "", "other_items-1-days": "0"}, ["other_items-1-rate", "other_items-1-days"]),
+    ],
+)
+def test_ticked_other_expenses_need_a_heading_and_complete_items(world, overrides, wrong):
     reservation = world.reservation()
-    save(world, reservation, "travel", meal_rate_1="", meal_days_1="", meal_rate_2="", meal_days_2="",
-         meal_rate_3="300", meal_days_3="1")
-    items = claim_page(world, reservation, "travel").xpath("//*[@data-role='meal-item']")
-    assert [item.get("hidden") is None for item in items] == [True] * 3 + [False] * 3
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation), data={**finance_data(**overrides), "action": "save"}
+    )
+    assert response.status_code == 200
+    assert saved_records(world, reservation).count() == 0
+    page = lxml_html.fromstring(response.get_data(as_text=True))
+    boxes = [box.get("id") for box in page.xpath("//fieldset[starts-with(@id, 'field-')][.//*[contains(@class, 'text-error')][normalize-space() != '*']]")]
+    assert boxes == [f"field-{name}" for name in wrong]
+
+
+def test_items_removed_in_the_middle_leave_gaps_in_the_field_names(world):
+    reservation = world.reservation()
+    data = {f"other_items-7-{part}": value for part, value in (("name", "ค่าทางด่วน"), ("rate", "60"), ("days", "1"))}
+    data.update({f"other_items-0-{part}": None for part in ("name", "rate", "days")})
+    save(world, reservation, **data)
+    (record,) = saved_records(world, reservation)
+    assert [item.name for item in record.other_expenses.items] == [MEALS, "ค่าทางด่วน"]
+    assert printed(reservation, "travel").total == Decimal("510")
+
+
+def test_unticking_other_expenses_drops_them_even_when_they_are_still_posted(world):
+    reservation = world.reservation()
+    save(world, reservation, vehicle_cost="700")
+    save(world, reservation, vehicle_cost="700", has_other=None, **{"other_items-0-rate": "ไม่ใช่ตัวเลข"})
+
+    (record,) = saved_records(world, reservation)
+    assert record.other_expenses is None
+    assert printed(reservation, "travel").total == Decimal("700")
 
 
 def test_word_document_has_none_of_the_sample_values_of_the_original(world):
@@ -732,10 +807,7 @@ def test_word_allowance_document_fills_the_allowance_row(world):
                 allowance_type="ประเภท ก",
                 allowance_days="0.5",
                 allowance_amount="150",
-                meal_rate_1="",
-                meal_days_1="",
-                meal_rate_2="",
-                meal_days_2="",
+                has_other=None,
             ).data
         )
     )
@@ -751,7 +823,7 @@ def test_word_allowance_document_fills_the_allowance_row(world):
 def test_finance_form_offers_pdf_and_word_downloads(world):
     html = (
         world.client_for(world.finance)
-        .get(finance_url(world, world.reservation(), "travel"))
+        .get(finance_url(world, world.reservation()))
         .get_data(as_text=True)
     )
 
@@ -764,9 +836,9 @@ def issued_logs(reservation):
     return [log for log in reservation.audit_logs if log.action == "document_issued"]
 
 
-def post_finance(world, reservation, doc, action):
+def post_finance(world, reservation, doc, action, **overrides):
     return world.client_for(world.finance).post(
-        finance_url(world, reservation, doc), data={**finance_data(), "action": action}
+        finance_url(world, reservation, doc), data={**finance_data(**overrides), "action": action}
     )
 
 
@@ -844,12 +916,12 @@ def test_detail_page_history_shows_the_finance_document_issue_and_who_issued_it(
 
 
 # ---------------------------------------------------------------------------
-# หน้าเบิก: สรุปเที่ยว แท็บเอกสาร ฟอร์ม
+# หน้าเบิก: สรุปเที่ยวและฟอร์ม
 # ---------------------------------------------------------------------------
 
 
-def claim_page(world, reservation, doc="travel", user=None):
-    response = world.client_for(user or world.finance).get(finance_url(world, reservation, doc))
+def claim_page(world, reservation, user=None):
+    response = world.client_for(user or world.finance).get(finance_url(world, reservation))
     assert response.status_code == 200
     return lxml_html.fromstring(response.get_data(as_text=True))
 
@@ -863,9 +935,9 @@ def text_at(node, role):
     return " ".join(found.text_content().split())
 
 
-def save(world, reservation, doc="travel", **overrides):
+def save(world, reservation, **overrides):
     response = world.client_for(world.finance).post(
-        finance_url(world, reservation, doc), data={**finance_data(**overrides), "action": "save"}
+        finance_url(world, reservation), data={**finance_data(**overrides), "action": "save"}
     )
     assert response.status_code == 302
 
@@ -937,42 +1009,44 @@ def test_the_summary_shows_the_flight_and_who_pays_only_when_the_request_says_so
     assert "เที่ยวบิน" not in other and "ผู้รับผิดชอบค่าใช้จ่าย" not in other
 
 
-@pytest.mark.parametrize("doc", ["travel", "allowance"])
-def test_a_new_claim_form_starts_empty_and_keeps_the_allowance_type_finance_typed(world, doc):
+def test_a_new_claim_form_starts_empty_and_keeps_the_allowance_type_finance_typed(world):
     """ไม่เดาประเภทเบี้ยเลี้ยงให้: เอกสารจะออกไปผิดประเภทถ้าการเงินไม่ได้สังเกต"""
     reservation = world.reservation()
-    fields = "//form[@data-role='finance-form']//input[not(@name='csrf_token')]"
-    assert [f.get("name") for f in claim_page(world, reservation, doc).xpath(fields) if f.get("value")] == []
+    fields = "//form[@data-role='finance-form']//input[not(@name='csrf_token' or @type='checkbox')]"
+    assert [f.get("name") for f in claim_page(world, reservation).xpath(fields) if f.get("value")] == []
 
-    save(world, reservation, doc, allowance_type="ประเภท ข")
-    (field,) = claim_page(world, reservation, doc).xpath("//input[@name='allowance_type']")
+    save(world, reservation, allowance_type="ประเภท ข")
+    (field,) = claim_page(world, reservation).xpath("//input[@name='allowance_type']")
     assert field.get("value") == "ประเภท ข"
 
 
 @pytest.mark.parametrize("request_type", ALL_TYPES)
-def test_the_claim_page_has_a_tab_per_document_and_marks_the_saved_one(world, request_type):
+def test_the_claim_page_is_one_form_that_offers_every_document_with_its_saved_total(world, request_type):
     reservation = world.reservation(request_type)
-    save(world, reservation, "allowance")
+    save(world, reservation, allowance_amount="150")
 
-    page = claim_page(world, reservation, "travel")
+    page = claim_page(world, reservation)
 
-    tabs = by_role(page, "finance-document")
-    assert [tab.get("data-doc") for tab in tabs] == ["travel", "allowance"]
-    assert [tab.get("aria-selected") for tab in tabs] == ["true", "false"]
-    assert [len(by_role(tab, "finance-saved")) for tab in tabs] == [0, 1]
-    assert f"/{reservation.id}/finance/allowance?" in tabs[1].get("href")
+    assert len(by_role(page, "finance-form")) == 1 and by_role(page, "finance-tabs") == []
+    documents = by_role(page, "finance-document")
+    assert [document.get("data-doc") for document in documents] == ["travel", "allowance"]
+    assert ["830 บาท" in documents[0].text_content(), "150 บาท" in documents[1].text_content()] == [True, True]
+    for document in documents:
+        targets = document.xpath(".//button[@name='action']/@formaction")
+        assert len(targets) == 2
+        assert all(f"/{reservation.id}/finance/{document.get('data-doc')}?" in target for target in targets)
 
 
-def test_the_claim_address_without_a_document_opens_the_first_one(world):
+def test_the_old_address_of_each_document_leads_to_the_claim_page(world):
     reservation = world.reservation()
-    url = f"{BASE}/{reservation.id}/finance?organization_id={world.org.id}"
+    client = world.client_for(world.finance)
 
-    response = world.client_for(world.finance).get(url)
-
-    assert response.status_code == 302
-    assert f"/{reservation.id}/finance/travel?" in response.headers["Location"]
-    refused = world.client_for(world.dispatcher).get(url)
-    assert "/finance/" not in refused.headers["Location"]
+    for doc in ("travel", "allowance"):
+        response = client.get(finance_url(world, reservation, doc))
+        assert response.status_code == 302
+        assert f"/{reservation.id}/finance?" in response.headers["Location"]
+    refused = world.client_for(world.dispatcher).get(finance_url(world, reservation))
+    assert refused.headers["Location"].startswith("/login")
 
 
 def test_the_form_tells_the_page_script_when_it_shows_rejected_values(world):
@@ -994,8 +1068,8 @@ reimbursement = utils.car_reservation_reimbursement
 
 
 def stored(world, reservation):
-    """ค่าดิบในฐานข้อมูลของเอกสารทุกใบของคำขอ"""
-    return {raw["doc"]: raw for raw in saved_records(world, reservation).as_pymongo()}
+    """ค่าดิบในฐานข้อมูลของใบเบิกของคำขอ"""
+    return list(saved_records(world, reservation).as_pymongo())
 
 
 @pytest.fixture
@@ -1010,8 +1084,8 @@ def locked(world):
 @pytest.mark.parametrize("action", ["save", "download", "download_docx", None])
 def test_a_reimbursed_claim_ignores_every_posted_number(world, locked, action, doc):
     before = stored(world, locked)
-    assert set(before) == {"travel"}
-    data = finance_data(memo_number="ศธ 999", meal_rate_1="9999")
+    assert len(before) == 1
+    data = finance_data(memo_number="ศธ 999", **{"other_items-0-rate": "9999"})
 
     world.client_for(world.finance).post(
         finance_url(world, locked, doc), data={**data, **({"action": action} if action else {})}
@@ -1030,7 +1104,7 @@ def test_saving_a_reimbursed_claim_says_why_it_was_refused(world, locked):
 def test_a_reimbursed_claim_downloads_the_saved_values_and_is_recorded(world, locked):
     client, url = world.client_for(world.finance), finance_url(world, locked, "travel")
 
-    pdf = client.post(url, data={"meal_rate_1": "9999", "meal_days_1": "1", "action": "download"})
+    pdf = client.post(url, data={"other_items-0-rate": "9999", "other_items-0-days": "1", "action": "download"})
     word = client.post(url, data={"memo_date": "not-a-date", "action": "download_docx"})
 
     assert "แปดร้อยสามสิบบาทถ้วน" in pdf_text(pdf)
@@ -1038,31 +1112,20 @@ def test_a_reimbursed_claim_downloads_the_saved_values_and_is_recorded(world, lo
     assert [log.comment[-6:].strip() for log in issued_logs(locked)] == ["(PDF)", "(Word)"]
 
 
-def test_a_reimbursed_claim_has_nothing_to_download_for_an_unsaved_document(world, locked):
-    response = world.client_for(world.finance).post(
-        finance_url(world, locked, "allowance"), data={"action": "download"}
-    )
-    assert response.status_code == 302
-    assert issued_logs(locked) == []
-    page = claim_page(world, locked, "allowance")
-    assert "ไม่มีเอกสารที่บันทึกไว้" in text_at(page, "nothing-saved")
-    assert page.xpath("//button[@name='action']") == []
-
-
 def test_a_reimbursed_claim_is_read_only_until_it_is_reopened(world, locked):
     page = claim_page(world, locked)
     assert len(page.xpath("//fieldset[@disabled]//input[@name='memo_number']")) == 1
     assert page.xpath("//button[@value='save']") == []
-    assert page.xpath("//button[@name='action']/@value") == ["download_docx", "download"]
+    assert page.xpath("//button[@name='action']/@value") == ["download_docx", "download"] * 2
     # ปุ่มดาวน์โหลดและ csrf อยู่นอกกล่องที่ปิดไว้
     assert page.xpath("//fieldset[@disabled]//button[@name='action']") == []
 
     reimbursement.reopen(locked, world.finance)
 
     page = claim_page(world, locked)
-    assert page.xpath("//fieldset[@disabled]") == []
+    assert page.xpath("//fieldset[@disabled]//input[@name='memo_number' or @name='other_heading']") == []
     save(world, locked, memo_number="ศธ 999")
-    assert stored(world, locked)["travel"]["memo_number"] == "ศธ 999"
+    assert stored(world, locked)[0]["memo_number"] == "ศธ 999"
 
 
 def test_an_old_reimbursed_request_without_documents_is_locked_too(world):
@@ -1074,7 +1137,7 @@ def test_an_old_reimbursed_request_without_documents_is_locked_too(world):
     )
 
     assert save_attempt.status_code == 302
-    assert stored(world, reservation) == {}
+    assert stored(world, reservation) == []
     page = claim_page(world, reservation)
     assert len(by_role(page, "nothing-saved")) == 1 and len(by_role(page, "reopen")) == 1
 
@@ -1101,7 +1164,7 @@ def test_a_save_that_loses_the_race_with_complete_leaves_the_claim_as_it_was(
     reservation = world.reservation()
     save(world, reservation)
     before = stored(world, reservation)
-    assert set(before) == {"travel"}
+    assert len(before) == 1
     complete_during_save(world, monkeypatch, reservation)
 
     response = world.client_for(world.finance).post(
@@ -1131,13 +1194,13 @@ def test_a_first_save_that_complete_already_counted_is_kept(world, monkeypatch):
     save(world, reservation)
 
     assert reservation.reload().reimbursed_at is not None
-    assert set(stored(world, reservation)) == {"travel"}
+    assert len(stored(world, reservation)) == 1
 
 
 def test_a_download_prints_exactly_what_was_saved(world):
     """ดาวน์โหลดก่อนและหลังล็อกต้องได้ยอดเดียวกัน แม้กรอกทศนิยมเกินที่ฐานข้อมูลเก็บ"""
     reservation = world.reservation()
-    data = finance_data(meal_rate_1="1000", meal_days_1="0.335", meal_rate_2="", meal_days_2="")
+    data = finance_data(**{"other_items-0-rate": "1000"}, **{"other_items-0-days": "0.335"}, **{"other_items-1-name": None}, **{"other_items-1-rate": None}, **{"other_items-1-days": None})
     first = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data={**data, "action": "download"}
     )

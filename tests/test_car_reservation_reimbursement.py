@@ -87,11 +87,11 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
     return w
 
 
-def fill(app_, doc="travel"):
-    """เอกสารเบิกที่การเงินบันทึกไว้แล้ว (เบิกแล้วต้องมีอย่างน้อยหนึ่งใบ)"""
-    if utils.car_reservation_finance.saved_document(app_, doc) is None:
+def fill(app_):
+    """ใบเบิกที่การเงินบันทึกไว้แล้ว (เบิกแล้วต้องมี)"""
+    if utils.car_reservation_finance.saved_claim(app_) is None:
         models.CarReservationFinanceDocument(
-            organization=app_.organization, reservation=app_, doc=doc
+            organization=app_.organization, reservation=app_
         ).save()
 
 
@@ -505,8 +505,8 @@ def test_marking_twice_or_marking_an_unsent_request_is_already_handled(world):
     assert len(notices(world, world.dispatcher)) == 1
 
 
-def claim_page(world, app_, doc="travel", user=None):
-    return open_page(world, user or world.finance, f"{app_.id}/finance/{doc}")
+def claim_page(world, app_, user=None):
+    return open_page(world, user or world.finance, f"{app_.id}/finance")
 
 
 @pytest.mark.parametrize("request_type", ["domestic", "airport", "welfare", "abroad"])
@@ -514,7 +514,7 @@ def test_a_request_needs_a_saved_document_before_it_is_reimbursed(world, mail_qu
     app_ = world.sent(filled=False, request_type=request_type)
     (button,) = by_role(claim_page(world, app_), "open-complete")
     assert button.get("disabled") is not None
-    assert "บันทึกเอกสารอย่างน้อย 1 ใบ" in by_role(claim_page(world, app_), "complete-reason")[0].text_content()
+    assert "ต้องบันทึกใบเบิกก่อน" in by_role(claim_page(world, app_), "complete-reason")[0].text_content()
 
     response = world.post(world.finance, app_, "complete", follow=True)
 
@@ -523,7 +523,7 @@ def test_a_request_needs_a_saved_document_before_it_is_reimbursed(world, mail_qu
     assert app_.reimbursed_at is None
     assert notices(world, world.dispatcher) == [] and emails(mail_queue) == []
 
-    save_claim(world, app_, "allowance")  # ใบไหนก็ได้
+    save_claim(world, app_)
     assert by_role(claim_page(world, app_), "open-complete")[0].get("disabled") is None
     world.post(world.finance, app_, "complete")
     assert history(app_)[-1] == "reimbursement_completed"
@@ -539,14 +539,17 @@ def test_a_document_of_another_request_does_not_count(world):
 
 def test_the_complete_modal_says_who_is_emailed_what_is_saved_and_that_it_locks(world):
     app_ = world.sent(filled=False)
-    save_claim(world, app_, "allowance")
+    save_claim(world, app_)
 
     (dialog,) = claim_page(world, app_).xpath("//dialog[@id='complete-claim']")
 
     text = dialog.text_content()
     assert "ส่งอีเมล" in text and world.dispatcher.get_name() in text
     assert "แก้ไขไม่ได้" in text
-    assert [node.text_content().strip() for node in by_role(dialog, "saved-document")] == ["ใบเบิกค่าเบี้ยเลี้ยงเดินทาง"]
+    assert [node.text_content().strip() for node in by_role(dialog, "saved-document")] == [
+        "ใบเบิกค่าใช้จ่ายในการเดินทาง + ใบสำคัญรับเงิน: 0 บาท",
+        "ใบเบิกค่าเบี้ยเลี้ยงเดินทาง: 150 บาท",
+    ]
 
 
 def test_the_complete_modal_does_not_promise_an_email_to_a_sender_without_one(world):
@@ -559,18 +562,18 @@ def test_the_complete_modal_does_not_promise_an_email_to_a_sender_without_one(wo
     assert "ส่งอีเมล" not in dialog.text_content()
 
 
-def test_marking_and_reopening_return_to_the_same_tab_of_the_claim_page(world):
+def test_marking_and_reopening_return_to_the_claim_page(world):
     app_ = world.sent()
     client = world.client(world.finance)
 
-    response = submit_modal(client, claim_page(world, app_, "allowance"), "complete-claim")
-    assert f"{BASE}/{app_.id}/finance/allowance?" in response.headers["Location"]
+    response = submit_modal(client, claim_page(world, app_), "complete-claim")
+    assert f"{BASE}/{app_.id}/finance?" in response.headers["Location"]
 
-    page = claim_page(world, app_, "allowance")
+    page = claim_page(world, app_)
     assert page.xpath("//dialog[@id='complete-claim']") == []
     (form,) = page.xpath("//form[.//*[@data-role='reopen']]")
     response = client.post(form.get("action"), data=dict(form.form_values()))
-    assert f"{BASE}/{app_.id}/finance/allowance?" in response.headers["Location"]
+    assert f"{BASE}/{app_.id}/finance?" in response.headers["Location"]
     assert history(app_)[1:] == ["reimbursement_completed", "reimbursement_reopened"]
 
 
@@ -663,10 +666,10 @@ def test_only_finance_and_admins_open_the_queue(world, create_user):
         assert open_page(world, user, "reimbursements") is None
 
 
-def save_claim(world, app_, doc="travel"):
-    """การเงินบันทึกเอกสารเบิกใบหนึ่งผ่านหน้าเบิก"""
+def save_claim(world, app_):
+    """การเงินบันทึกใบเบิกผ่านหน้าเบิก"""
     response = world.client(world.finance).post(
-        f"{BASE}/{app_.id}/finance/{doc}?organization_id={world.org.id}",
+        f"{BASE}/{app_.id}/finance?organization_id={world.org.id}",
         data={"allowance_amount": "150", "action": "save"},
     )
     assert response.status_code == 302
@@ -691,7 +694,7 @@ def test_each_queue_row_only_leads_to_the_claim_page(world, tab, request_type):
 
 def test_the_queue_says_which_requests_have_a_saved_document(world):
     empty, filled = sent_on(world, 1, "ว่าง"), sent_on(world, 2, "มียอด")
-    save_claim(world, filled, "allowance")
+    save_claim(world, filled)
     doc = open_page(world, world.finance, "reimbursements")
 
     states = {app_.id: by_role(row_of(doc, app_), "claim-state")[0] for app_ in (empty, filled)}

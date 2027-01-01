@@ -14,7 +14,7 @@ from kampan.utils import car_reservation_flow as flow
 NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเรื่องส่งเบิก"
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
-DOCUMENT_REQUIRED = "ต้องบันทึกเอกสารอย่างน้อย 1 ใบก่อนกดเบิกแล้ว"
+DOCUMENT_REQUIRED = "ต้องบันทึกใบเบิกก่อนกดเบิกแล้ว"
 LOCKED = "ใบนี้เบิกแล้ว แก้ไขไม่ได้ ถ้าต้องแก้ตัวเลขให้แก้กลับเป็นรอเบิกก่อน"
 
 CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
@@ -182,7 +182,7 @@ def complete(app, user):
     """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้ และเอกสารเบิกล็อกจนกว่าจะแก้กลับ"""
     if not can_view_queue(app.organization, user):
         raise flow.FlowError(NOT_ALLOWED)
-    if is_waiting(app) and not finance.saved_docs(app):
+    if is_waiting(app) and finance.saved_claim(app) is None:
         raise flow.FlowError(DOCUMENT_REQUIRED)
     _change(
         app,
@@ -193,8 +193,8 @@ def complete(app, user):
     )
 
 
-def save_document(app, doc, form, user):
-    """บันทึกเอกสารเบิกของใบที่ยังไม่ "เบิกแล้ว" คืนเอกสารตามที่ฐานข้อมูลเก็บ
+def save_document(app, form, user):
+    """บันทึกใบเบิกของคำขอที่ยังไม่ "เบิกแล้ว" คืนเอกสารตามที่ฐานข้อมูลเก็บ
 
     ยอดอยู่คนละ collection กับสถานะ จึงเขียนแบบมีเงื่อนไขใน update เดียวไม่ได้: เขียนแล้วตรวจสถานะซ้ำ
     ถ้ามีคนกดเบิกแล้วคั่นกลาง คืนค่าเดิมที่เขาเห็นตอนยืนยัน แล้วแจ้งว่าไม่ได้บันทึก
@@ -202,9 +202,9 @@ def save_document(app, doc, form, user):
     if app.reimbursed_at is not None:
         raise flow.FlowError(LOCKED)
     documents = models.CarReservationFinanceDocument._get_collection()
-    record = finance.saved_document(app, doc)
+    record = finance.saved_claim(app)
     previous = documents.find_one({"_id": record.id}) if record else None
-    record = finance.save_document(app, doc, form, user)
+    record = finance.save_document(app, form, user)
     app.reload()
     if app.reimbursed_at is not None:
         # updated_date: แตะเฉพาะฉบับที่การเรียกนี้เขียน
@@ -212,10 +212,7 @@ def save_document(app, doc, form, user):
         if previous:
             documents.replace_one(mine, previous)
             raise flow.FlowError(LOCKED)
-        if len(finance.saved_docs(app)) > 1:
-            documents.delete_one(mine)
-            raise flow.FlowError(LOCKED)
-        # เป็นเอกสารใบเดียวของคำขอ: complete() ผ่านได้เพราะเห็นใบนี้แล้ว การบันทึกนี้จึงมาก่อน เก็บไว้
+        # ใบเบิกใบแรกของคำขอ: complete() ผ่านได้เพราะเห็นใบนี้แล้ว การบันทึกนี้จึงมาก่อน เก็บไว้
     return record.reload()
 
 

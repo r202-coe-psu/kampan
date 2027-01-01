@@ -1,7 +1,42 @@
 from wtforms import fields, validators, widgets
 
 from kampan.utils import car_reservation_finance as finance
-from kampan.web.forms.thai_messages import ThaiFlaskForm
+from kampan.web.forms.thai_messages import ThaiFlaskForm, ThaiForm
+
+
+# จำนวนรายการค่าใช้จ่ายอื่นๆ สูงสุด: มากกว่านี้ต้องดูว่าตารางในใบสำคัญรับเงินยังพอไหม
+MAX_OTHER_ITEMS = 6
+TOO_LONG = "ยาวเกินช่องในเอกสาร (ไม่เกิน %(max)d ตัวอักษร)"
+
+
+def _strip(value):
+    return value.strip() if value else value
+
+
+class OtherItemForm(ThaiForm):
+    """ค่าใช้จ่ายอื่นๆ หนึ่งรายการ"""
+
+    name = fields.StringField(
+        "รายการ",
+        filters=[_strip],
+        render_kw={"placeholder": "เช่น ค่าอาหารกลางวัน"},
+        validators=[
+            validators.DataRequired(),
+            validators.Length(max=finance.RECEIPT_NAME_MAX, message=TOO_LONG),
+        ],
+    )
+    rate = fields.DecimalField(
+        "อัตรา (บาท/วัน)",
+        places=2,
+        validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
+        widget=widgets.NumberInput(step="0.01", min="0.01"),
+    )
+    days = fields.DecimalField(
+        "จำนวน (วัน)",
+        places=2,
+        validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
+        widget=widgets.NumberInput(step="0.5", min="0.5"),
+    )
 
 
 def money_field(label, step="0.01"):
@@ -38,21 +73,47 @@ class FinanceForm(ThaiFlaskForm):
     lodging_days = money_field("ค่าเช่าที่พัก จำนวน (วัน)", step="0.5")
     lodging_amount = money_field("ค่าเช่าที่พัก รวม (บาท)")
     vehicle_cost = money_field("ค่าพาหนะ (บาท)")
+    has_other = fields.BooleanField("มีค่าใช้จ่ายอื่นๆ")
+    other_heading = fields.StringField(
+        "หัวข้อค่าใช้จ่ายอื่นๆ",
+        filters=[_strip],
+        render_kw={"placeholder": "เช่น เงินช่วยเหลือค่าอาหาร พขร."},
+        validators=[
+            validators.DataRequired(),
+            validators.Length(max=finance.max_chars(finance.OTHER_HEADING), message=TOO_LONG),
+        ],
+    )
+    other_items = fields.FieldList(
+        fields.FormField(OtherItemForm), min_entries=1, max_entries=MAX_OTHER_ITEMS
+    )
     evidence_count = fields.IntegerField(
         "จำนวนเอกสารหลักฐาน (ฉบับ)",
         validators=[validators.Optional(), validators.NumberRange(min=0)],
         widget=widgets.NumberInput(min=0),
     )
 
+    @classmethod
+    def for_claim(cls, claim):
+        """ฟอร์มที่เติมค่าจากใบเบิกที่บันทึกไว้ (None = ฟอร์มเปล่า)"""
+        other = claim.other_expenses if claim else None
+        return cls(
+            obj=claim,
+            has_other=other is not None,
+            other_heading=other.heading if other else None,
+            other_items=other.items if other else (),
+        )
+
+    def validate(self, extra_validators=None):
+        if self.has_other.data:
+            return super().validate(extra_validators)
+        # ไม่ได้ติ๊ก: ไม่สนใจค่าในส่วนนั้นแม้ถูกส่งมา
+        other = {name: self._fields.pop(name) for name in ("other_heading", "other_items")}
+        try:
+            return super().validate(extra_validators)
+        finally:
+            self._fields.update(other)
+
     @property
-    def meals(self):
-        """[(ช่องอัตรา, ช่องจำนวนวัน, แสดงไหม)]: แสดงถึงรายการสุดท้ายที่มีค่า อย่างน้อยหนึ่งรายการ ที่เหลือรอกดเพิ่ม"""
-        pairs = [(self[rate], self[days]) for rate, days in finance.MEAL_FIELDS]
-        filled = [n for n, pair in enumerate(pairs) if any(f.data is not None or f.errors for f in pair)]
-        last = max(filled, default=0)
-        return [(rate, days, n <= last) for n, (rate, days) in enumerate(pairs)]
-
-
-for _rate, _days in finance.MEAL_FIELDS:
-    setattr(FinanceForm, _rate, money_field("อัตรา (บาท/วัน)"))
-    setattr(FinanceForm, _days, money_field("จำนวน (วัน)", step="0.5"))
+    def blank_item(self):
+        """รายการเปล่าให้หน้าเว็บทำซ้ำตอนกดเพิ่ม (สคริปต์แทน __index__ ด้วยเลขลำดับ)"""
+        return OtherItemForm(prefix="other_items-__index__-")

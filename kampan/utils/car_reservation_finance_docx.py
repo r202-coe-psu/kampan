@@ -1,8 +1,8 @@
 """เอกสารเบิกค่าใช้จ่าย พขร. เป็นไฟล์ Word (.docx) หน้าตาเดียวกับ PDF
 
-ทั้งสองแบบเริ่มจาก .docx ต้นฉบับของกองกายภาพ (static/data/car_reservation_finance/source/) ที่ลบค่าตัวอย่างออกด้วย
-blank_samples: PDF แปลงฟอร์มเปล่านั้นด้วย LibreOffice ครั้งเดียว (scripts/prepare_car_finance_forms.py) แล้วพิมพ์ทับ
-ส่วน .docx เติมค่าลงช่องตารางของฟอร์มเปล่าโดยตรง ช่องตารางมีเส้นประเป็นขอบล่าง ตำแหน่งจึงตรงกับฟอร์มจริง
+เริ่มจาก .docx ต้นฉบับของกองกายภาพ (static/data/car_reservation_finance/source/) ลบค่าตัวอย่างด้วย blank_samples
+แล้วเติมค่าลงช่องตารางโดยตรง ช่องตารางมีเส้นประเป็นขอบล่าง ตำแหน่งจึงตรงกับฟอร์มจริง
+ส่วน PDF วาดเองทั้งหน้าใน car_reservation_finance_forms ไม่ได้ใช้ไฟล์นี้
 
 หาช่องด้วยข้อความของแถว ไม่ใช้ลำดับ ฟอร์มเบี้ยเลี้ยงมีแถวมากกว่าฟอร์มค่าเดินทางหนึ่งแถว
 """
@@ -26,7 +26,7 @@ FINANCE_DIR = (
 SOURCES = {"travel": "source/travel_expense.docx", "allowance": "source/allowance.docx"}
 
 # ---------------------------------------------------------------------------
-# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ (ใช้ร่วมกับ scripts/prepare_car_finance_forms.py)
+# ฟอร์มเปล่า: ลบค่าตัวอย่างจากต้นฉบับ 
 # ---------------------------------------------------------------------------
 
 # ข้อความของ paragraph (รวมทุก run) ที่เป็นค่าตัวอย่างและต้องลบทิ้งให้เหลือช่องว่าง
@@ -43,6 +43,7 @@ SAMPLE_PARAGRAPHS = {
     "450",
     "830",
     "ประเภท ก",
+    "เงินช่วยเหลือค่าอาหาร พขร.",
     "-",
 }
 # ค่าตัวอย่างที่แทรกอยู่ในบรรทัดที่มีจุดไข่ปลา (ลบเฉพาะ run นั้น เก็บจุดไว้)
@@ -123,7 +124,7 @@ def _shift_tabs(paragraph, distance):
 def center_receipt(root):
     """จัดหน้าใบสำคัญรับเงินให้อยู่กลางกระดาษ (ต้นฉบับเยื้องขวา และใช้ช่องว่างนำหน้าจัดชื่อเอกสาร)
 
-    ตำแหน่งที่ PDF พิมพ์ทับ (RECEIPT_* ใน car_reservation_finance) อิงหน้าที่จัดแล้วนี้ แก้ที่นี่ต้องสร้างฟอร์มเปล่าใหม่
+    PDF วาดหน้าเดียวกันนี้ด้วย RECEIPT_* ใน car_reservation_finance_forms แก้ที่หนึ่งต้องแก้อีกที่ให้ตรงกัน
     """
     body = root.find(W + "body")
     blocks = list(body)
@@ -318,7 +319,7 @@ def _purpose_lines(form, reservation):
 
 
 def _page1(form, reservation, data):
-    finance._register_font()
+    finance.register_fonts()
     money, count = finance.money, finance._count
     fill(form.cell("ตามบันทึก", "ตามบันทึก"), data.memo_number)
     if data.memo_date:
@@ -354,8 +355,9 @@ def _page1(form, reservation, data):
         fill(form.cell("ค่าเช่าที่พักประเภท", "รวม"), money(data.lodging_amount))
     if data.vehicle_cost:
         fill(form.cell("ค่าพาหนะ", "รวม"), money(data.vehicle_cost))
-    if data.meal_total:
-        fill(form.cell("ค่าใช้จ่ายอื่น", "รวม"), money(data.meal_total))
+    if data.other_total:
+        fill(form.cell("ค่าใช้จ่ายอื่น", "ค่าใช้จ่ายอื่น"), data.other_heading)
+        fill(form.cell("ค่าใช้จ่ายอื่น", "รวม"), money(data.other_total))
     fill(form.cell("จำนวนเงิน (ตัวอักษร)", "จำนวนเงิน (ตัวอักษร)"), finance.thai_baht_text(data.total))
     fill(form.cell("จำนวนเงิน (ตัวอักษร)", "รวมเงินทั้งสิ้น"), money(data.total))
     if data.evidence_count:
@@ -415,8 +417,8 @@ def _receipt(form, root, reservation, data):
     for cell in items:
         _ensure_lines(cell, RECEIPT_LINES)
         _single_spaced(cell)
-    for index, (description, amount) in enumerate(data.receipt_items, start=1):
-        baht, satang = _satang(amount)
+    for index, (description, amount) in enumerate(data.receipt_lines, start=1):
+        baht, satang = ("", "") if amount is None else _satang(amount)
         for cell, text in zip(items, (description, baht, satang)):
             fill(cell, text, index)
     total = form.row("รายการ", after=2).findall(W + "tc")

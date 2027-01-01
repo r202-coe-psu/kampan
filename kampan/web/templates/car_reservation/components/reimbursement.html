@@ -13,36 +13,35 @@
 {% endmacro %}
 
 {# ส่วนท้ายของหน้าเบิก: ใบที่รอเบิกกด "เบิกแล้ว" (ต้องมีเอกสารที่บันทึกแล้ว) ใบที่เบิกแล้วแก้กลับได้
-   doc: แท็บที่เปิดอยู่ ให้ server พากลับมาที่เดิม · saved_labels: ชื่อเอกสารที่บันทึกแล้ว #}
-{% macro ClaimActions(reservation, organization, csrf_token, doc, saved_labels) %}
-{% set hidden %}{{ csrf_token }}<input type="hidden" name="doc" value="{{ doc }}">{% endset %}
+   saved: มีใบเบิกที่บันทึกแล้ว · documents: [(key, ชื่อเอกสาร, ตัวเลขที่จะพิมพ์หรือ None)] #}
+{% macro ClaimActions(reservation, organization, csrf_token, saved, documents) %}
 <section class="card bg-base-100 border border-base-300 shadow-sm" data-role="claim-actions">
   <div class="card-body gap-3 sm:flex-row sm:items-center sm:justify-between">
     {% if reservation.reimbursed_at %}
     <p class="text-sm text-base-content/70">เบิกแล้วเมื่อ {{ reservation.reimbursed_at.strftime('%d/%m/%Y %H:%M') }} น.{% if reservation.reimbursed_by %} โดย {{ reservation.reimbursed_by.get_name() }}{% endif %} ถ้าต้องแก้ตัวเลขให้แก้กลับเป็นรอเบิกก่อน</p>
     <form method="post" class="shrink-0"
           action="{{ url_for('car_reservation.reimbursements.reopen', request_id=reservation.id, organization_id=organization.id) }}">
-      {{ hidden }}
+      {{ csrf_token }}
       <button type="submit" class="btn btn-outline w-full sm:w-auto" data-role="reopen"><i class="ph ph-arrow-counter-clockwise" aria-hidden="true"></i> แก้กลับเป็นรอเบิก</button>
     </form>
     {% else %}
     <div class="text-sm text-base-content/70" id="complete-reason" aria-live="polite">
-      <p data-role="complete-reason">{{ 'ตรวจตัวเลขครบแล้วกดเบิกแล้วเพื่อปิดงานนี้' if saved_labels else 'ต้องบันทึกเอกสารอย่างน้อย 1 ใบก่อนจึงจะกดเบิกแล้วได้' }}</p>
+      <p data-role="complete-reason">{{ 'ตรวจตัวเลขครบแล้วกดเบิกแล้วเพื่อปิดงานนี้' if saved else 'ต้องบันทึกใบเบิกก่อนจึงจะกดเบิกแล้วได้' }}</p>
       <p class="hidden" data-role="unsaved-reason">มีค่าที่ยังไม่บันทึก กรุณาบันทึกก่อนกดเบิกแล้ว</p>
     </div>
     <button type="button" class="btn btn-success shrink-0" data-role="open-complete" aria-describedby="complete-reason"
-            {% if saved_labels %}onclick="{{ open_modal('complete-claim') }}"{% else %}disabled{% endif %}><i class="ph ph-check" aria-hidden="true"></i> เบิกแล้ว</button>
+            {% if saved %}onclick="{{ open_modal('complete-claim') }}"{% else %}disabled{% endif %}><i class="ph ph-check" aria-hidden="true"></i> เบิกแล้ว</button>
     {% endif %}
   </div>
 </section>
-{% if saved_labels and not reservation.reimbursed_at %}
+{% if saved and not reservation.reimbursed_at %}
 {% set sender = reservation.reimbursement_sent_by %}
 {% call ConfirmModal('complete-claim', 'ยืนยันเบิกแล้ว',
                      url_for('car_reservation.reimbursements.complete', request_id=reservation.id, organization_id=organization.id),
-                     confirm_label='ยืนยันเบิกแล้ว', tone='success', hidden=hidden) %}
-  <p>เอกสารที่บันทึกแล้ว</p>
+                     confirm_label='ยืนยันเบิกแล้ว', tone='success', hidden=csrf_token) %}
+  <p>ยอดที่บันทึกไว้</p>
   <ul class="list-inside list-disc">
-    {% for label in saved_labels %}<li data-role="saved-document">{{ label }}</li>{% endfor %}
+    {% for key, label, data in documents if data %}<li data-role="saved-document">{{ label }}: {{ data.total | format_amount }} บาท</li>{% endfor %}
   </ul>
   <div role="alert" class="alert alert-warning alert-soft mt-3 text-sm"><i class="ph ph-warning text-lg" aria-hidden="true"></i>
     <span>

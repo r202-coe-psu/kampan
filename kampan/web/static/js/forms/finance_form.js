@@ -42,8 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const download = async (button) => {
     const body = new FormData(form);
     body.append("action", button.value);
-    // ไม่ใช้ form.action: ปุ่มในฟอร์มชื่อ "action" บัง property นี้
-    const response = await fetch(form.getAttribute("action"), { method: "POST", body, redirect: "manual" });
+    const response = await fetch(button.getAttribute("formaction"), { method: "POST", body, redirect: "manual" });
     if (response.type === "opaqueredirect") return true; // ไม่ได้บันทึก เหตุผลอยู่ใน flash ของหน้าถัดไป
     if (!(response.headers.get("Content-Disposition") || "").startsWith("attachment")) return false;
     const link = document.createElement("a");

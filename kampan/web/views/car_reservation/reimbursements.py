@@ -55,11 +55,11 @@ def back(reservation):
 
 
 def back_to_claim(reservation):
-    """กลับหน้าเบิก แท็บเอกสารที่เปิดอยู่ตอนกด (ใบที่ยังไม่ส่งเบิกไม่มีหน้าเบิก กลับหน้ารายละเอียด)"""
+    """กลับหน้าเบิก (ใบที่ยังไม่ส่งเบิกไม่มีหน้าเบิก กลับหน้ารายละเอียด)"""
     reservation.reload()  # ผู้จัดรถอาจเพิ่งยกเลิกการส่ง
     if not utils.car_reservation_finance.is_open(reservation):
         return back(reservation)
-    return redirect(request_views.claim_url(reservation, request.form.get("doc")))
+    return redirect(request_views.claim_url(reservation))
 
 
 def paginate(reservations):

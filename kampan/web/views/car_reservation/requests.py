@@ -1314,27 +1314,18 @@ def claim_request_or_abort(request_id):
     return reservation
 
 
-def claim_url(reservation, doc=None):
-    """หน้าเบิกของคำขอ เปิดที่แท็บ doc (ไม่ใช่เอกสารของใบนี้ = เอกสารแรก)"""
-    docs = finance.documents_for(reservation.request_type)
+def claim_url(reservation):
     return url_for(
-        "car_reservation.requests.finance_document",
+        "car_reservation.requests.finance_page",
         request_id=reservation.id,
-        doc=doc if doc in docs else docs[0],
         organization_id=g.organization.id,
     )
 
 
-@module.route("/<request_id>/finance")
-@acl.organization_roles_required(*finance.FINANCE_ROLES)
-def finance_page(request_id):
-    return redirect(claim_url(claim_request_or_abort(request_id)))
-
-
-def send_finance_document(reservation, doc, record, action):
+def send_finance_document(reservation, doc, action):
     """ไฟล์ของเอกสารเบิกจากค่าที่บันทึกไว้ (action อื่นนอกจาก download_docx = PDF) และลงประวัติการออกเอกสาร"""
     user = current_user._get_current_object()
-    data = finance.FinanceData.from_record(record)
+    data = finance.FinanceData.from_record(finance.saved_claim(reservation)).only(doc)
     filename = finance_filename(reservation, doc)
     if action == "download_docx":
         content = utils.car_reservation_finance_docx.render(doc, reservation, data)
@@ -1349,53 +1340,63 @@ def send_finance_document(reservation, doc, record, action):
     )
 
 
-def post_locked_claim(reservation, doc, saved):
+def post_locked_claim(reservation, doc):
     """POST ของใบที่เบิกแล้ว: ไม่อ่านตัวเลขจาก request เลย ดาวน์โหลดได้จากค่าที่บันทึกไว้เท่านั้น"""
     if not forms.post_action.PostActionForm().validate_on_submit():
         abort(400)
     action = request.form.get("action")
-    if action == "save" or saved is None:
+    if doc is None or action == "save" or finance.saved_claim(reservation) is None:
         flash(reimbursement.LOCKED, "error")
-        return redirect(claim_url(reservation, doc))
-    return send_finance_document(reservation, doc, saved, action)
+        return redirect(claim_url(reservation))
+    return send_finance_document(reservation, doc, action)
+
+
+@module.route("/<request_id>/finance", methods=["GET", "POST"])
+@acl.organization_roles_required(*finance.FINANCE_ROLES)
+def finance_page(request_id):
+    """หน้าเบิก: สรุปเที่ยว ใบเบิก (ฟอร์มเดียวออกได้ทุกเอกสาร) และปุ่มเบิกแล้ว/แก้กลับ"""
+    return claim_page(claim_request_or_abort(request_id))
 
 
 @module.route("/<request_id>/finance/<doc>", methods=["GET", "POST"])
 @acl.organization_roles_required(*finance.FINANCE_ROLES)
 def finance_document(request_id, doc):
-    """หน้าเบิก: สรุปเที่ยว ฟอร์มของเอกสาร doc (แต่ละเอกสารเป็นแท็บ) และปุ่มเบิกแล้ว/แก้กลับ"""
+    """POST: บันทึกใบเบิกแล้วดาวน์โหลดเอกสาร doc ส่วน GET (ลิงก์เดิมที่แยกหน้าตามเอกสาร) พาไปหน้าเบิก"""
     reservation = claim_request_or_abort(request_id)
     if doc not in finance.documents_for(reservation.request_type):
         abort(404)
-    saved = finance.saved_document(reservation, doc)
+    if request.method == "GET":
+        return redirect(claim_url(reservation))
+    return claim_page(reservation, doc)
+
+
+def claim_page(reservation, doc=None):
+    """แสดงหรือบันทึกใบเบิก doc = เอกสารที่ขอดาวน์โหลดหลังบันทึก"""
     if request.method == "POST" and reservation.reimbursed_at is not None:
-        return post_locked_claim(reservation, doc, saved)
-    form = forms.car_reservation_finance.FinanceForm(obj=saved)
+        return post_locked_claim(reservation, doc)
+    saved = finance.saved_claim(reservation)
+    form = forms.car_reservation_finance.FinanceForm.for_claim(saved)
     if form.validate_on_submit():
         try:
-            saved = reimbursement.save_document(
-                reservation, doc, form, current_user._get_current_object()
-            )
+            reimbursement.save_document(reservation, form, current_user._get_current_object())
         except flow.FlowError as error:
             flash(str(error), "error")
-            return redirect(claim_url(reservation, doc))
+            return redirect(claim_url(reservation))
         action = request.form.get("action")
-        if action != "save":
-            return send_finance_document(reservation, doc, saved, action)
-        flash(f"บันทึก{finance.DOCUMENT_LABELS[doc]}แล้ว", "success")
-        return redirect(claim_url(reservation, doc))
-    documents = finance.documents_for_reservation(reservation)
-    saved_docs = finance.saved_docs(reservation)
+        if doc and action != "save":
+            return send_finance_document(reservation, doc, action)
+        flash("บันทึกใบเบิกแล้ว", "success")
+        return redirect(claim_url(reservation))
+    data = finance.FinanceData.from_record(saved) if saved else None
+    documents = [
+        (key, label, data.only(key) if data else None)
+        for key, label in finance.documents_for_reservation(reservation)
+    ]
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,
         reservation=reservation,
-        doc=doc,
-        doc_label=finance.DOCUMENT_LABELS[doc],
         documents=documents,
-        tab_labels=finance.DOCUMENT_TABS,
-        saved_docs=saved_docs,
-        saved_labels=[label for key, label in documents if key in saved_docs],
         post_form=forms.post_action.PostActionForm(),
         trip_period=finance.trip_period(reservation),
         trip_duration=finance.trip_duration(reservation),

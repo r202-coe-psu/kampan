@@ -1,25 +1,35 @@
-"""เอกสารเบิกค่าใช้จ่ายของพนักงานขับรถ (ระบบจองรถ): จำนวนเงินตัวอักษรไทยและการพิมพ์ทับแบบฟอร์ม PDF
+"""เอกสารเบิกค่าใช้จ่ายของพนักงานขับรถ (ระบบจองรถ): จำนวนเงินตัวอักษรไทย ข้อมูลที่บันทึก และ PDF
 
-แบบฟอร์มเปล่าอยู่ที่ kampan/web/static/data/car_reservation_finance/*.pdf (สร้างจาก .docx ของกองกายภาพด้วย
-scripts/prepare_car_finance_forms.py) ฟังก์ชัน render พิมพ์ข้อมูลทับลงบนเส้นประ/ช่องตาราง
+แบบฟอร์มเปล่าวาดโดย car_reservation_finance_forms แล้ว render พิมพ์ข้อมูลลงบนเส้นประ/ช่องตารางในหน้าเดียวกัน
 """
 
 import dataclasses
 import datetime
 import io
-import pathlib
 from decimal import ROUND_HALF_EVEN, Decimal
 
 import mongoengine as me
 
-from PyPDF2 import PdfReader, PdfWriter
 from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from kampan import models
 from kampan.utils import template_filters
+from kampan.utils.car_reservation_finance_forms import (
+    BOX_OFFICE_X,
+    BOX_SELF_X,
+    FONT_NAME,
+    LINE_STEP,
+    PAGE1_SHIFT,
+    PAGE2_SHIFT,
+    PAGE_HEIGHT,
+    PAGE_WIDTH,
+    PAGES,
+    draw_page,
+    register_fonts,
+)
 from kampan.utils.car_reservation_paper_layouts import CHAR_EM
+from kampan.utils.thai_pdf import draw_text
 
 DIGITS = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
 PLACES = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"]
@@ -87,9 +97,6 @@ DOCUMENTS_BY_REQUEST_TYPE = {
     "airport": ("travel", "allowance"),
 }
 DOCUMENT_LABELS = dict(models.car_reservation_finance.FINANCE_DOCUMENT_TYPES)
-# ชื่อสั้นบนแท็บของหน้าเบิก
-DOCUMENT_TABS = {"travel": "ค่าเดินทาง", "allowance": "เบี้ยเลี้ยง"}
-DOCUMENT_PDFS = {"travel": "travel_expense.pdf", "allowance": "allowance.pdf"}
 
 THAI_MONTHS = [
     "มกราคม",
@@ -140,11 +147,6 @@ def documents_for_reservation(reservation):
     return [(doc, DOCUMENT_LABELS[doc]) for doc in documents_for(reservation.request_type)]
 
 
-# เงินช่วยเหลือค่าอาหาร พขร. กรอกได้สูงสุดกี่รายการ: รวมอีก 3 รายการ (เบี้ยเลี้ยง ที่พัก พาหนะ) ต้องไม่ล้นตารางในใบสำคัญรับเงิน
-# เพิ่มแล้วต้องเพิ่มฟิลด์ meal_rate_N/meal_days_N ใน CarReservationFinanceDocument ด้วย
-MAX_MEALS = 6
-MEAL_FIELDS = tuple((f"meal_rate_{n}", f"meal_days_{n}") for n in range(1, MAX_MEALS + 1))
-
 # ช่องของฟอร์มที่บันทึกลง CarReservationFinanceDocument (ชื่อเดียวกันทั้งสองฝั่ง)
 SAVED_FIELDS = (
     "memo_number",
@@ -155,30 +157,19 @@ SAVED_FIELDS = (
     "lodging_days",
     "lodging_amount",
     "vehicle_cost",
-    *(name for pair in MEAL_FIELDS for name in pair),
     "evidence_count",
 )
 
 
-def saved_document(reservation, doc):
-    """ค่าที่บันทึกไว้ของเอกสารนี้ ไม่เคยบันทึกคืน None"""
+def saved_claim(reservation):
+    """ใบเบิกที่บันทึกไว้ของคำขอ ไม่เคยบันทึกคืน None"""
     return models.CarReservationFinanceDocument.objects(
-        organization=reservation.organization, reservation=reservation, doc=doc
+        organization=reservation.organization, reservation=reservation
     ).first()
 
 
-def saved_docs(reservation):
-    """ประเภทเอกสารที่บันทึกไว้แล้วของคำขอนี้ {doc: เอกสาร}"""
-    return {
-        record.doc: record
-        for record in models.CarReservationFinanceDocument.objects(
-            organization=reservation.organization, reservation=reservation
-        )
-    }
-
-
 def ids_with_saved_document(organization, reservations):
-    """id ของคำขอใน reservations ที่บันทึกเอกสารไว้อย่างน้อยหนึ่งใบ (query เดียวสำหรับหน้ารายการ)"""
+    """id ของคำขอใน reservations ที่บันทึกใบเบิกไว้แล้ว (query เดียวสำหรับหน้ารายการ)"""
     records = (
         models.CarReservationFinanceDocument.objects(
             organization=organization, reservation__in=list(reservations)
@@ -189,14 +180,13 @@ def ids_with_saved_document(organization, reservations):
     return {record.reservation.id for record in records}
 
 
-def save_document(reservation, doc, form, user):
-    """บันทึกค่าจากฟอร์มลงเอกสารของคำขอ/ประเภทนี้ (สร้างใหม่ถ้ายังไม่มี)"""
+def save_document(reservation, form, user):
+    """บันทึกใบเบิกของคำขอจากฟอร์ม (สร้างใหม่ถ้ายังไม่มี)"""
     now = datetime.datetime.now()
     now = now.replace(microsecond=now.microsecond // 1000 * 1000)  # MongoDB เก็บแค่มิลลิวินาที
-    record = saved_document(reservation, doc) or models.CarReservationFinanceDocument(
+    record = saved_claim(reservation) or models.CarReservationFinanceDocument(
         organization=reservation.organization,
         reservation=reservation,
-        doc=doc,
         created_by=user,
         created_date=now,
     )
@@ -204,13 +194,25 @@ def save_document(reservation, doc, form, user):
         return _fill(record, form, user, now).save()
     except me.NotUniqueError:
         # อีก request (ดับเบิลคลิก หรือกดบันทึกกับดาวน์โหลดพร้อมกัน) สร้างเอกสารนี้ไปก่อน: เขียนลงฉบับนั้นแทน
-        return _fill(saved_document(reservation, doc), form, user, now).save()
+        return _fill(saved_claim(reservation), form, user, now).save()
 
 
 def _fill(record, form, user, now):
     for name in SAVED_FIELDS:
         value = form[name].data
         setattr(record, name, "" if value is None and name in ("memo_number", "allowance_type") else value)
+    finance_models = models.car_reservation_finance
+    record.other_expenses = (
+        finance_models.OtherExpenses(
+            heading=form.other_heading.data,
+            items=[
+                finance_models.ClaimItem(name=item["name"], rate=item["rate"], days=item["days"])
+                for item in form.other_items.data
+            ],
+        )
+        if form.has_other.data
+        else None
+    )
     record.updated_by = user
     record.updated_date = now
     return record
@@ -249,18 +251,14 @@ class FinanceData:
     lodging_days: Decimal = Decimal(0)
     lodging_amount: Decimal = Decimal(0)
     vehicle_cost: Decimal = Decimal(0)
-    # เงินช่วยเหลือค่าอาหาร พขร.: (อัตราต่อวัน, จำนวนวัน) สูงสุด MAX_MEALS รายการ
-    meal_rows: tuple = ()
+    other_heading: str = ""
+    other_items: tuple = ()  # (ชื่อรายการ, อัตราต่อวัน, จำนวนวัน)
     evidence_count: int = 0
 
     @classmethod
     def from_record(cls, record):
         """จากค่าที่บันทึกไว้ (CarReservationFinanceDocument) ไม่ใช่จากฟอร์ม: ดาวน์โหลดซ้ำจึงได้ยอดเดิมเสมอ"""
-        meal_rows = tuple(
-            (cents(rate), _decimal(days))
-            for rate, days in ((record[rate], record[days]) for rate, days in MEAL_FIELDS)
-            if _decimal(rate) and _decimal(days)
-        )
+        other = record.other_expenses
         return cls(
             memo_number=record.memo_number or "",
             memo_date=record.memo_date,
@@ -270,18 +268,36 @@ class FinanceData:
             lodging_days=_decimal(record.lodging_days),
             lodging_amount=cents(record.lodging_amount),
             vehicle_cost=cents(record.vehicle_cost),
-            meal_rows=meal_rows,
+            other_heading=other.heading if other else "",
+            other_items=tuple(
+                (item.name, cents(item.rate), _decimal(item.days)) for item in (other.items if other else ())
+            ),
             evidence_count=record.evidence_count or 0,
         )
 
-    @property
-    def meal_amounts(self):
-        """จำนวนเงินของแต่ละแถวค่าอาหาร ปัดเป็นสตางค์แล้ว ผลรวมจึงเท่ายอดรวมที่พิมพ์"""
-        return tuple(cents(rate * days) for rate, days in self.meal_rows)
+    def only(self, doc):
+        """เฉพาะยอดที่ลงเอกสาร doc: แต่ละยอดลงเอกสารเดียว (เบี้ยเลี้ยงลงใบเบี้ยเลี้ยง ที่เหลือลงใบค่าเดินทาง) ไม่ให้เบิกซ้ำ"""
+        if doc == "allowance":
+            return dataclasses.replace(
+                self,
+                lodging_days=Decimal(0),
+                lodging_amount=Decimal(0),
+                vehicle_cost=Decimal(0),
+                other_heading="",
+                other_items=(),
+            )
+        return dataclasses.replace(
+            self, allowance_type="", allowance_days=Decimal(0), allowance_amount=Decimal(0)
+        )
 
     @property
-    def meal_total(self):
-        return sum(self.meal_amounts, Decimal(0))
+    def other_amounts(self):
+        """จำนวนเงินของแต่ละรายการ ปัดเป็นสตางค์แล้ว ผลรวมจึงเท่ายอดรวมที่พิมพ์"""
+        return tuple(cents(rate * days) for _, rate, days in self.other_items)
+
+    @property
+    def other_total(self):
+        return sum(self.other_amounts, Decimal(0))
 
     @property
     def total(self):
@@ -289,7 +305,7 @@ class FinanceData:
             self.allowance_amount
             + self.lodging_amount
             + self.vehicle_cost
-            + self.meal_total
+            + self.other_total
         )
 
     @property
@@ -304,11 +320,23 @@ class FinanceData:
             (with_days("ค่าเช่าที่พัก", self.lodging_days), self.lodging_amount),
             ("ค่าพาหนะ", self.vehicle_cost),
             *(
-                (f"เงินช่วยเหลือค่าอาหาร พขร. ({money(rate)} บาท x {_count(days)} วัน)", amount)
-                for (rate, days), amount in zip(self.meal_rows, self.meal_amounts)
+                (f"{name} ({money(rate)} บาท x {_count(days)} วัน)", amount)
+                for (name, rate, days), amount in zip(self.other_items, self.other_amounts)
             ),
         )
         return tuple((label, amount) for label, amount in items if amount)
+
+    @property
+    def receipt_lines(self):
+        """บรรทัดในตารางของใบสำคัญรับเงิน: receipt_items ที่มีหัวข้อค่าใช้จ่ายอื่นๆ (ไม่มียอด = None) คั่นก่อนรายการของมัน
+
+        ทุกรายการชื่อเดียวกับหัวข้ออยู่แล้วไม่ต้องพิมพ์หัวข้อซ้ำ
+        """
+        count = sum(1 for amount in self.other_amounts if amount)
+        if not count or all(name == self.other_heading for name, _, _ in self.other_items):
+            return self.receipt_items
+        before, others = self.receipt_items[:-count], self.receipt_items[-count:]
+        return (*before, (self.other_heading, None), *((f"- {label}", amount) for label, amount in others))
 
 
 def payee_assignment(reservation):
@@ -349,21 +377,14 @@ def trip_duration(reservation):
 
 
 # ---------------------------------------------------------------------------
-# พิมพ์ทับแบบฟอร์ม PDF เปล่า
+# พิมพ์ข้อมูลลงแบบฟอร์ม
 #
-# พิกัดวัดจากแบบฟอร์มเปล่าเป็น pt: x จากซ้าย, y จากบนของเส้นประ/เส้นกรอบของบรรทัด ถ้าสร้างฟอร์มเปล่าใหม่
-# (scripts/prepare_car_finance_forms.py) ต้องวัดพิกัดด้านล่างใหม่
+# พิกัดเป็น pt: x จากซ้าย, y จากบนของเส้นประ/เส้นกรอบของบรรทัดใน car_reservation_finance_forms
 # ---------------------------------------------------------------------------
 
-STATIC = pathlib.Path(__file__).resolve().parent.parent / "web/static"
-FORMS_DIR = STATIC / "data/car_reservation_finance"
-FONT_NAME = "THSarabunNew"
-FONT_PATH = STATIC / "fonts/THSarabunNew.ttf"
 FONT_SIZE = 16
 MIN_FONT_SIZE = 11
-PAGE_WIDTH, PAGE_HEIGHT = 612, 792
 BASELINE_RAISE = 4.5  # ตัวอักษรอยู่เหนือเส้นประเท่านี้
-LINE_STEP = 21.8
 
 # ช่วงแนวนอน (x0, x1) ของช่องที่ซ้ำกันทั้งสองฟอร์ม
 MEMO_NUMBER = (203, 380)
@@ -382,8 +403,6 @@ AMOUNT_CELL = (444, 521)
 WORDS_CELL = (176, 378)
 EVIDENCE_CELL = (111, 175)
 SIGNER_CELL = (279, 434)
-BOX_OFFICE_X = 284.4  # กลางช่องสี่เหลี่ยม "สำนักงาน"
-BOX_SELF_X = 393.9  # กลางช่องสี่เหลี่ยม "ข้าพเจ้า"
 BOX_HALF = 6
 BOX_RISE = 12.8
 
@@ -407,33 +426,27 @@ PAGE1_ROWS = {
     "evidence": 633.7,
     "signer": 707.3,
 }
-PAGE1_SHIFT = {"travel": 0, "allowance": LINE_STEP}
-  # ไม่เลื่อนตามฟอร์ม
 
 # หน้า 2 (ส่วนรับเงิน): y ของบรรทัด
-PAGE2_ROWS = {
-    "travel": {"received": 342.9, "words": 364.7, "payee": 426.3},
-    "allowance": {"received": 364.2, "words": 386.0, "payee": 447.6},
-}
+PAGE2_ROWS = {"received": 342.9, "words": 364.7, "payee": 426.3}
 PAGE2_RECEIVED_CELL = (437, 516)
 PAGE2_WORDS_CELL = (74, 360)
 PAGE2_PAYEE_CELL = (121, 267)
+
+OTHER_HEADING = (142, 414)  # หน้า 1 ช่อง "ค่าใช้จ่ายอื่น"
 
 # หน้า 3: ใบสำคัญรับเงิน (เฉพาะฟอร์ม travel)
 RECEIPT_NAME = (177, 334)
 RECEIPT_NAME_LINE = 139.0  # บรรทัดจุดไข่ปลาที่เป็นตัวอักษร: ยกตัวหนังสือให้อยู่เหนือจุดเล็กน้อย
 RECEIPT_ITEM = (95, 417)
+# ตัวอักษรที่เหลือให้ชื่อรายการ เมื่อต่อท้ายด้วยอัตราและจำนวนวันที่ยาวที่สุดที่คาดไว้
+RECEIPT_NAME_MAX = int((322 - 4) / (CHAR_EM * MIN_FONT_SIZE)) - len("- (99,999.99 บาท x 99.5 วัน)")
 RECEIPT_FIRST_ROW = 285.0
 RECEIPT_AMOUNT_RIGHT = 490
 RECEIPT_SATANG_CENTER = 507.5
 RECEIPT_TOTAL_LINE = 546.0
 RECEIPT_WORDS = (149, 432)
 RECEIPT_WORDS_LINE = 613.0
-
-
-def _register_font():
-    if FONT_NAME not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(FONT_NAME, str(FONT_PATH)))
 
 
 def _fitted_size(text, width):
@@ -458,14 +471,8 @@ def put(pdf, text, cell, line, align="center"):
     x0, x1 = cell
     width = x1 - x0 - 4
     size = _fitted_size(text, width)
-    pdf.setFont(FONT_NAME, size)
-    y = PAGE_HEIGHT - line + BASELINE_RAISE
-    if align == "right":
-        pdf.drawRightString(x1 - 2, y, text)
-    elif align == "left":
-        pdf.drawString(x0 + 2, y, text)
-    else:
-        pdf.drawCentredString((x0 + x1) / 2, y, text)
+    x = {"left": x0 + 2, "right": x1 - 2, "center": (x0 + x1) / 2}[align]
+    draw_text(pdf, x, PAGE_HEIGHT - line + BASELINE_RAISE, text, FONT_NAME, size, align)
 
 
 def check(pdf, center_x, row_line):
@@ -558,8 +565,9 @@ def _reservation_page1(pdf, doc, reservation, data):
         put(pdf, money(data.lodging_amount), AMOUNT_CELL, rows["lodging"], "right")
     if data.vehicle_cost:
         put(pdf, money(data.vehicle_cost), AMOUNT_CELL, rows["vehicle"], "right")
-    if data.meal_total:
-        put(pdf, money(data.meal_total), AMOUNT_CELL, rows["other"], "right")
+    if data.other_total:
+        put(pdf, data.other_heading, OTHER_HEADING, rows["other"], "left")
+        put(pdf, money(data.other_total), AMOUNT_CELL, rows["other"], "right")
     put(pdf, thai_baht_text(data.total), WORDS_CELL, rows["total"])
     put(pdf, money(data.total), AMOUNT_CELL, rows["total"], "right")
     if data.evidence_count:
@@ -568,18 +576,19 @@ def _reservation_page1(pdf, doc, reservation, data):
 
 
 def _reservation_page2(pdf, doc, reservation, data):
-    rows = PAGE2_ROWS[doc]
+    rows = {key: line + PAGE2_SHIFT[doc] for key, line in PAGE2_ROWS.items()}
     put(pdf, money(data.total), PAGE2_RECEIVED_CELL, rows["received"], "right")
     put(pdf, f"({thai_baht_text(data.total)})", PAGE2_WORDS_CELL, rows["words"])
     put(pdf, payee_name(reservation), PAGE2_PAYEE_CELL, rows["payee"])
 
 
-def _receipt_page(pdf, reservation, data):
+def _receipt_page(pdf, doc, reservation, data):
     put(pdf, payee_name(reservation), RECEIPT_NAME, RECEIPT_NAME_LINE)
-    for index, (description, amount) in enumerate(data.receipt_items):
+    for index, (description, amount) in enumerate(data.receipt_lines):
         line = RECEIPT_FIRST_ROW + LINE_STEP * index
         put(pdf, description, RECEIPT_ITEM, line, "left")
-        _amount_with_satang(pdf, amount, line)
+        if amount is not None:
+            _amount_with_satang(pdf, amount, line)
     _amount_with_satang(pdf, data.total, RECEIPT_TOTAL_LINE)
     put(pdf, f"{thai_baht_text(data.total)}", RECEIPT_WORDS, RECEIPT_WORDS_LINE)
 
@@ -597,26 +606,12 @@ def _amount_with_satang(pdf, amount, line):
 
 def render(doc, reservation, data):
     """PDF (bytes) ของเอกสาร doc ("travel" | "allowance") ของใบขอที่เสร็จสิ้นแล้ว"""
-    _register_font()
-    base = PdfReader(str(FORMS_DIR / DOCUMENT_PDFS[doc]))
-    overlays = {}
-    for page_number in range(len(base.pages)):
-        buffer = io.BytesIO()
-        pdf = canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
-        if page_number == 0:
-            _reservation_page1(pdf, doc, reservation, data)
-        elif page_number == 1:
-            _reservation_page2(pdf, doc, reservation, data)
-        else:
-            _receipt_page(pdf, reservation, data)
-        pdf.save()
-        buffer.seek(0)
-        overlays[page_number] = PdfReader(buffer).pages[0]
-
-    writer = PdfWriter()
-    for page_number, page in enumerate(base.pages):
-        page.merge_page(overlays[page_number])
-        writer.add_page(page)
-    output = io.BytesIO()
-    writer.write(output)
-    return output.getvalue()
+    register_fonts()
+    buffer = io.BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=(PAGE_WIDTH, PAGE_HEIGHT))
+    for index, fill in enumerate((_reservation_page1, _reservation_page2, _receipt_page)[: len(PAGES[doc])]):
+        draw_page(pdf, doc, index)
+        fill(pdf, doc, reservation, data)
+        pdf.showPage()
+    pdf.save()
+    return buffer.getvalue()

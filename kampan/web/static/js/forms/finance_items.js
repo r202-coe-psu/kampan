@@ -1,4 +1,4 @@
-// หน้าเบิก: เพิ่ม/ลบรายการค่าอาหาร พขร. และสรุปยอดที่กรอกไว้ด้านขวา
+// หน้าเบิก: เปิด/ปิดและเพิ่ม/ลบรายการค่าใช้จ่ายอื่นๆ และสรุปยอดที่กรอกไว้ด้านขวา
 // ยอดในเอกสารคำนวณที่ server (FinanceData) เสมอ สรุปนี้ปัดเศษแบบเดียวกันเพื่อให้ตัวเลขตรงกัน
 document.addEventListener("DOMContentLoaded", () => {
   const form = document.querySelector("[data-role='finance-form']");
@@ -6,44 +6,56 @@ document.addEventListener("DOMContentLoaded", () => {
   const field = (name) => form.querySelector(`[name='${name}']`);
   if (!form || !field("allowance_amount")) return; // ใบที่ล็อกโดยไม่เคยบันทึกไม่มีช่องให้สรุป
 
-  // ---- รายการค่าอาหาร ----
-  const meals = [...form.querySelectorAll("[data-role='meal-item']")];
-  const inputsOf = (meal) => [...meal.querySelectorAll("input")];
-  const addButton = form.querySelector("[data-role='add-meal']");
-  const shown = () => meals.filter((meal) => !meal.hidden);
+  // ---- ค่าใช้จ่ายอื่นๆ ----
+  const changed = () => form.dispatchEvent(new Event("input"));
+  const hasOther = field("has_other");
+  const others = form.querySelector("[data-role='other-expenses']");
+  const list = form.querySelector("[data-role='other-items']");
+  const addButton = form.querySelector("[data-role='add-other']");
+  const template = form.querySelector("[data-role='other-item-template']");
+  const input = (item, name) => item.querySelector(`[name$='-${name}']`);
 
-  const refreshMeals = () => {
+  hasOther.addEventListener("change", () => {
+    // ส่วนที่ซ่อนต้อง disabled ด้วย: ไม่ถูกส่งและไม่ถูกบังคับกรอก
+    others.hidden = others.disabled = !hasOther.checked;
+    changed();
+    if (hasOther.checked) field("other_heading").focus();
+  });
+
+  const refreshItems = () => {
     if (!addButton) return;
-    addButton.disabled = shown().length === meals.length;
-    shown().forEach((meal, _, all) => {
-      meal.querySelector("[data-role='remove-meal']").classList.toggle("invisible", all.length === 1);
+    const items = [...list.children];
+    addButton.disabled = items.length >= Number(list.dataset.max);
+    items.forEach((item, index) => {
+      item.setAttribute("aria-label", `รายการที่ ${index + 1}`);
+      item.querySelector("[data-role='other-number']").textContent = `${index + 1}.`;
+      const remove = item.querySelector("[data-role='remove-other']");
+      remove.setAttribute("aria-label", `ลบรายการที่ ${index + 1}`);
+      remove.classList.toggle("invisible", items.length === 1);
     });
   };
 
+  let nextIndex = list.children.length; // ชื่อช่องต้องไม่ซ้ำ server เรียงตามเลขนี้ เว้นช่วงได้
   addButton?.addEventListener("click", () => {
-    const next = meals.find((meal) => meal.hidden);
-    next.hidden = false;
-    refreshMeals();
-    inputsOf(next)[0].focus();
+    list.insertAdjacentHTML("beforeend", template.innerHTML.replaceAll("__index__", nextIndex++));
+    refreshItems();
+    changed();
+    input(list.lastElementChild, "name").focus();
   });
 
-  meals.forEach((meal, index) => {
-    meal.querySelector("[data-role='remove-meal']")?.addEventListener("click", () => {
-      // เลื่อนค่ารายการถัดไปขึ้นมาแทน เลขรายการจึงเรียงต่อกันเสมอ
-      const visible = shown();
-      for (let i = index; i < visible.length; i++) {
-        const following = visible[i + 1] ? inputsOf(visible[i + 1]) : [];
-        inputsOf(visible[i]).forEach((input, n) => (input.value = following[n]?.value ?? ""));
-      }
-      visible.at(-1).hidden = true;
-      refreshMeals();
-      form.dispatchEvent(new Event("input"));
-      inputsOf(shown()[Math.min(index, shown().length - 1)])[0].focus();
-    });
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-role='remove-other']")?.closest("[data-role='other-item']");
+    if (!item) return;
+    const neighbour = item.nextElementSibling || item.previousElementSibling;
+    item.remove();
+    refreshItems();
+    changed();
+    input(neighbour, "name").focus();
   });
 
   // ---- สรุปยอด ---- (เก็บเป็นจำนวนเต็มหน่วย 1/100 กันเศษทศนิยมเพี้ยน)
-  const hundredths = (name) => Math.round(Number(field(name).value || 0) * 100);
+  const toHundredths = (element) => Math.round(Number(element.value || 0) * 100);
+  const hundredths = (name) => toHundredths(field(name));
   const halfEven = (n) => {
     const quotient = Math.floor(n / 100);
     const rest = n % 100;
@@ -53,6 +65,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const baht = (cents) =>
     (cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 });
   const withDays = (label, days) => (days ? `${label} (${number(days / 100)} วัน)` : label);
+
+  const otherItems = () =>
+    [...list.children].map((item) => {
+      const name = input(item, "name").value.trim();
+      const rate = toHundredths(input(item, "rate"));
+      const days = toHundredths(input(item, "days"));
+      return {
+        label: `${name || "(ยังไม่ระบุรายการ)"} (${rate ? baht(rate) : "-"} บาท x ${days ? number(days / 100) : "-"} วัน)`,
+        cents: halfEven(rate * days),
+        started: name || rate || days,
+        group: field("other_heading").value.trim() || "ค่าใช้จ่ายอื่นๆ",
+      };
+    });
 
   const claimItems = () => {
     const allowanceDays = hundredths("allowance_days");
@@ -66,16 +91,15 @@ document.addEventListener("DOMContentLoaded", () => {
       },
       { label: withDays("ค่าเช่าที่พัก", lodgingDays), cents: hundredths("lodging_amount"), started: lodgingDays },
       { label: "ค่าพาหนะ", cents: hundredths("vehicle_cost"), started: false },
-      ...meals.map((_, index) => {
-        const rate = hundredths(`meal_rate_${index + 1}`);
-        const days = hundredths(`meal_days_${index + 1}`);
-        return {
-          label: `ค่าอาหาร พขร. (${rate ? baht(rate) : "-"} บาท x ${days ? number(days / 100) : "-"} วัน)`,
-          cents: halfEven(rate * days),
-          started: rate || days,
-        };
-      }),
+      ...(hasOther.checked ? otherItems() : []),
     ].filter((item) => item.cents || item.started);
+  };
+
+  const groupHeading = (text) => {
+    const row = document.createElement("div");
+    row.className = "break-words pt-1 font-medium";
+    row.textContent = text;
+    return row;
   };
 
   const line = ({ label, cents }) => {
@@ -92,15 +116,17 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   const refreshSummary = () => {
-    const items = claimItems();
-    summary.querySelector("[data-role='summary-items']").replaceChildren(...items.map(line));
-    summary.querySelector("[data-role='summary-empty']").hidden = items.length > 0;
-    const total = items.reduce((sum, item) => sum + item.cents, 0);
+    const claimed = claimItems();
+    const firstOther = claimed.find((item) => item.group);
+    const rows = claimed.flatMap((item) => (item === firstOther ? [groupHeading(item.group), line(item)] : [line(item)]));
+    summary.querySelector("[data-role='summary-items']").replaceChildren(...rows);
+    summary.querySelector("[data-role='summary-empty']").hidden = claimed.length > 0;
+    const total = claimed.reduce((sum, item) => sum + item.cents, 0);
     summary.querySelector("[data-role='summary-total']").textContent = `${baht(total)} บาท`;
   };
 
   form.addEventListener("input", refreshSummary);
-  refreshMeals();
+  refreshItems();
   refreshSummary();
   summary.hidden = false;
 });
