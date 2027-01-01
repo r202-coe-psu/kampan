@@ -85,6 +85,11 @@ class FinanceForm(ThaiFlaskForm):
     )
     allowance_days = days_field("ค่าเบี้ยเลี้ยง จำนวน (วัน)")
     allowance_amount = money_field("ค่าเบี้ยเลี้ยง รวม (บาท)")
+    lodging_type = fields.StringField(
+        "ประเภทค่าเช่าที่พัก",
+        render_kw={"placeholder": "เช่น โรงแรม"},
+        validators=[validators.Optional(), validators.Length(max=32)],
+    )
     lodging_days = days_field("ค่าเช่าที่พัก จำนวน (วัน)")
     lodging_amount = money_field("ค่าเช่าที่พัก รวม (บาท)")
     vehicle_cost = money_field("ค่าพาหนะ (บาท)")

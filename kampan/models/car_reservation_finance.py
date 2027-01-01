@@ -51,6 +51,7 @@ class CarReservationFinanceDocument(me.Document):
     allowance_type = me.StringField(default="", max_length=32)
     allowance_days = money()
     allowance_amount = money()
+    lodging_type = me.StringField(default="", max_length=32)
     lodging_days = money()
     lodging_amount = money()
     vehicle_cost = money()

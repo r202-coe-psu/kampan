@@ -83,13 +83,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const allowanceDays = hundredths("allowance_days");
     const lodgingDays = hundredths("lodging_days");
     const type = field("allowance_type").value.trim();
+    const lodgingType = field("lodging_type").value.trim();
     return [
       {
         label: withDays(`ค่าเบี้ยเลี้ยงเดินทาง ${type}`.trim(), allowanceDays),
         cents: hundredths("allowance_amount"),
         started: type || allowanceDays,
       },
-      { label: withDays("ค่าเช่าที่พัก", lodgingDays), cents: hundredths("lodging_amount"), started: lodgingDays },
+      {
+        label: withDays(`ค่าเช่าที่พัก ${lodgingType}`.trim(), lodgingDays),
+        cents: hundredths("lodging_amount"),
+        started: lodgingType || lodgingDays,
+      },
       { label: "ค่าพาหนะ", cents: hundredths("vehicle_cost"), started: false },
       ...(hasOther.checked ? otherItems() : []),
     ].filter((item) => item.cents || item.started);

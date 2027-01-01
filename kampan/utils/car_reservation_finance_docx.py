@@ -351,6 +351,7 @@ def _page1(form, reservation, data):
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "ค่าเบี้ยเลี้ยงเดินทาง"), data.allowance_type)
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "จำนวน"), count(data.allowance_days))
         fill(form.cell("ค่าเบี้ยเลี้ยงเดินทาง", "รวม"), money(data.allowance_amount))
+    fill(form.cell("ค่าเช่าที่พักประเภท", "ค่าเช่าที่พักประเภท"), data.printed_lodging_type)
     if data.lodging_amount:
         fill(form.cell("ค่าเช่าที่พักประเภท", "จำนวน"), count(data.lodging_days))
         fill(form.cell("ค่าเช่าที่พักประเภท", "รวม"), money(data.lodging_amount))

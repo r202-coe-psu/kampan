@@ -144,6 +144,7 @@ SAVED_FIELDS = (
     "allowance_type",
     "allowance_days",
     "allowance_amount",
+    "lodging_type",
     "lodging_days",
     "lodging_amount",
     "vehicle_cost",
@@ -190,7 +191,7 @@ def save_document(reservation, form, user):
 def _fill(record, form, user, now):
     for name in SAVED_FIELDS:
         value = form[name].data
-        setattr(record, name, "" if value is None and name in ("memo_number", "allowance_type") else value)
+        setattr(record, name, "" if value is None and name in ("memo_number", "allowance_type", "lodging_type") else value)
     finance_models = models.car_reservation_finance
     record.other_expenses = (
         finance_models.OtherExpenses(
@@ -208,12 +209,15 @@ def _fill(record, form, user, now):
     return record
 
 
+DEFAULT_LODGING_TYPE = "ค่าที่พัก"
+
 HISTORY_LABELS = {
     "memo_number": "ตามบันทึก ที่",
     "memo_date": "ลงวันที่",
     "allowance_type": "ประเภทค่าเบี้ยเลี้ยง",
     "allowance_days": "ค่าเบี้ยเลี้ยง จำนวน (วัน)",
     "allowance_amount": "ค่าเบี้ยเลี้ยง รวม (บาท)",
+    "lodging_type": "ประเภทค่าเช่าที่พัก",
     "lodging_days": "ค่าเช่าที่พัก จำนวน (วัน)",
     "lodging_amount": "ค่าเช่าที่พัก รวม (บาท)",
     "vehicle_cost": "ค่าพาหนะ (บาท)",
@@ -235,6 +239,7 @@ def history_snapshot(record):
         "allowance_type": data.allowance_type,
         "allowance_days": _count(data.allowance_days),
         "allowance_amount": money(data.allowance_amount) if data.allowance_amount else "",
+        "lodging_type": data.lodging_type,
         "lodging_days": _count(data.lodging_days),
         "lodging_amount": money(data.lodging_amount) if data.lodging_amount else "",
         "vehicle_cost": money(data.vehicle_cost) if data.vehicle_cost else "",
@@ -278,6 +283,7 @@ class FinanceData:
     allowance_type: str = ""
     allowance_days: Decimal = Decimal(0)
     allowance_amount: Decimal = Decimal(0)
+    lodging_type: str = ""
     lodging_days: Decimal = Decimal(0)
     lodging_amount: Decimal = Decimal(0)
     vehicle_cost: Decimal = Decimal(0)
@@ -295,6 +301,7 @@ class FinanceData:
             allowance_type=record.allowance_type or "",
             allowance_days=_decimal(record.allowance_days),
             allowance_amount=cents(record.allowance_amount),
+            lodging_type=record.lodging_type or "",
             lodging_days=_decimal(record.lodging_days),
             lodging_amount=cents(record.lodging_amount),
             vehicle_cost=cents(record.vehicle_cost),
@@ -324,6 +331,11 @@ class FinanceData:
         )
 
     @property
+    def printed_lodging_type(self):
+        """ช่องประเภทที่พักในใบเบิก: ไม่กรอก (หรือไม่มียอด) พิมพ์คำเดิมของแบบฟอร์ม"""
+        return (self.lodging_amount and self.lodging_type) or DEFAULT_LODGING_TYPE
+
+    @property
     def receipt_items(self):
         """(รายการ, จำนวนเงิน) ที่พิมพ์ในใบสำคัญรับเงิน: ครบทุกยอดที่เบิก ผลรวมจึงเท่า total เสมอ"""
 
@@ -332,7 +344,7 @@ class FinanceData:
 
         items = (
             (with_days(f"ค่าเบี้ยเลี้ยงเดินทาง {self.allowance_type}".strip(), self.allowance_days), self.allowance_amount),
-            (with_days("ค่าเช่าที่พัก", self.lodging_days), self.lodging_amount),
+            (with_days(f"ค่าเช่าที่พัก {self.lodging_type}".strip(), self.lodging_days), self.lodging_amount),
             ("ค่าพาหนะ", self.vehicle_cost),
             *(
                 (f"{name} ({money(rate)} บาท x {_count(days)} วัน)", amount)
@@ -413,6 +425,7 @@ TIME_CELL = (97, 138)
 TRIP_DAYS = (281, 324)
 TRIP_HOURS = (353, 402)
 ALLOWANCE_TYPE = (167, 310)
+LODGING_TYPE = (170.35, 310)
 DAYS_CELL = (351, 387)
 AMOUNT_CELL = (444, 521)
 WORDS_CELL = (176, 378)
@@ -571,6 +584,7 @@ def _reservation_page1(pdf, reservation, data):
         put(pdf, data.allowance_type, ALLOWANCE_TYPE, rows["allowance"])
         put(pdf, _count(data.allowance_days), DAYS_CELL, rows["allowance"])
         put(pdf, money(data.allowance_amount), AMOUNT_CELL, rows["allowance"], "right")
+    put(pdf, data.printed_lodging_type, LODGING_TYPE, rows["lodging"], "left")
     if data.lodging_amount:
         put(pdf, _count(data.lodging_days), DAYS_CELL, rows["lodging"])
         put(pdf, money(data.lodging_amount), AMOUNT_CELL, rows["lodging"], "right")

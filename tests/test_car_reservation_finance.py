@@ -1287,3 +1287,22 @@ def test_a_save_refused_by_the_lock_leaves_no_history(world, locked, monkeypatch
     complete_during_save(world, monkeypatch, pending)
     post_finance(world, pending, "travel", "save", vehicle_cost="1")
     assert [action for action, _ in claim_history(pending)].count("reimbursement_saved") == 1
+
+
+@pytest.mark.parametrize("typed, printed", [("โรงแรม", "โรงแรม"), ("", "ค่าที่พัก")])
+def test_the_lodging_type_finance_types_is_printed_in_place_of_the_form_wording(world, typed, printed):
+    reservation = world.reservation()
+    data = {**ALL_CLAIM_ITEMS, "lodging_type": typed}
+
+    rows = docx_rows(docx_root(download_docx(world, reservation, "travel", **data).data))
+    assert cell_after(rows, "ค่าเช่าที่พักประเภท", "ค่าเช่าที่พักประเภท").strip() == printed
+    pdf = post_finance(world, reservation, "travel", "download", **data)
+    claim = page_text(PdfReader(io.BytesIO(pdf.data)).pages[0])
+    assert [word for word in ("โรงแรม", "ค่าที่พัก") if word in claim] == [printed]
+    receipt = receipt_lines(docx_root(download_docx(world, reservation, "receipt", **data).data))[0]
+    assert f"ค่าเช่าที่พัก {typed}".strip() + " (1.5 วัน)" in receipt
+
+    (field,) = claim_page(world, reservation).xpath("//input[@name='lodging_type']")
+    assert (field.get("value") or "") == typed
+    changed = [c for log in reservation.reload().audit_logs for c in log.changes if c.field == "lodging_type"]
+    assert [(c.old, c.new) for c in changed] == ([("-", typed)] if typed else [])

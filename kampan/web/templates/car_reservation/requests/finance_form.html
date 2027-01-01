@@ -92,10 +92,17 @@
     </section>
 
     <section class="flex flex-col gap-2">
-      <h3 class="font-semibold">ค่าเช่าที่พักและค่าพาหนะ</h3>
+      <h3 class="font-semibold">ค่าเช่าที่พัก</h3>
       <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
+        {{ renderer.render_field(form.lodging_type) }}
         {{ renderer.render_number_field(form.lodging_days) }}
         {{ renderer.render_number_field(form.lodging_amount) }}
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-2">
+      <h3 class="font-semibold">ค่าพาหนะ</h3>
+      <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
         {{ renderer.render_number_field(form.vehicle_cost) }}
       </div>
     </section>
