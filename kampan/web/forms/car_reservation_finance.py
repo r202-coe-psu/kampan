@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from wtforms import fields, validators, widgets
 
 from kampan.utils import car_reservation_finance as finance
@@ -5,6 +7,10 @@ from kampan.web.forms.thai_messages import ThaiFlaskForm, ThaiForm
 
 # จำนวนรายการค่าใช้จ่ายอื่นๆ สูงสุด: มากกว่านี้ต้องดูว่าตารางในใบสำคัญรับเงินยังพอไหม
 MAX_OTHER_ITEMS = 6
+# เพดานของแต่ละช่อง: กันเลขที่พิมพ์เกินและเลขที่ใหญ่จนคำนวณหรือเก็บไม่ได้
+MAX_MONEY = Decimal("9999999.99")
+MAX_DAYS = 366
+MAX_EVIDENCE = 9999
 TOO_LONG = "ยาวเกินช่องในเอกสาร (ไม่เกิน %(max)d ตัวอักษร)"
 
 
@@ -28,6 +34,12 @@ class VersionField(fields.HiddenField):
         self.data = valuelist[0] if valuelist else ""
 
 
+def more_than_zero(maximum):
+    return validators.NumberRange(
+        min=Decimal("0.01"), max=maximum, message=f"ต้องมากกว่า 0 และไม่เกิน {maximum:,}"
+    )
+
+
 class OtherItemForm(ThaiForm):
     """ค่าใช้จ่ายอื่นๆ หนึ่งรายการ"""
 
@@ -43,12 +55,12 @@ class OtherItemForm(ThaiForm):
     rate = fields.DecimalField(
         "อัตรา (บาท/วัน)",
         places=2,
-        validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
+        validators=[validators.InputRequired(), more_than_zero(MAX_MONEY)],
         widget=widgets.NumberInput(step="0.01", min="0.01"),
     )
     days = DaysField(
         "จำนวน (วัน)",
-        validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
+        validators=[validators.InputRequired(), more_than_zero(MAX_DAYS)],
         widget=widgets.NumberInput(step="0.5", min="0.5"),
     )
 
@@ -56,7 +68,7 @@ class OtherItemForm(ThaiForm):
 def days_field(label):
     return DaysField(
         label,
-        validators=[validators.Optional(), validators.NumberRange(min=0)],
+        validators=[validators.Optional(), validators.NumberRange(min=0, max=MAX_DAYS)],
         widget=widgets.NumberInput(step="0.5", min=0),
     )
 
@@ -65,7 +77,7 @@ def money_field(label):
     return fields.DecimalField(
         label,
         places=2,
-        validators=[validators.Optional(), validators.NumberRange(min=0)],
+        validators=[validators.Optional(), validators.NumberRange(min=0, max=MAX_MONEY)],
         widget=widgets.NumberInput(step="0.01", min=0),
     )
 
@@ -116,7 +128,7 @@ class FinanceForm(ThaiFlaskForm):
     )
     evidence_count = fields.IntegerField(
         "จำนวนเอกสารหลักฐาน (ฉบับ)",
-        validators=[validators.Optional(), validators.NumberRange(min=0)],
+        validators=[validators.Optional(), validators.NumberRange(min=0, max=MAX_EVIDENCE)],
         widget=widgets.NumberInput(min=0),
     )
 

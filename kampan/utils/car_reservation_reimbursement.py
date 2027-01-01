@@ -17,6 +17,7 @@ NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเ�
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
 DOCUMENT_REQUIRED = "ต้องบันทึกใบเบิกก่อนกดเบิกแล้ว"
+AMOUNT_REQUIRED = "ยอดรวมในใบเบิกเป็น 0 บาท กรอกยอดเงินแล้วบันทึกก่อนกดเบิกแล้ว"
 LOCKED = "ใบนี้เบิกแล้ว แก้ไขไม่ได้ ถ้าต้องแก้ตัวเลขให้แก้กลับเป็นรอเบิกก่อน"
 STALE = "มีการบันทึกใบเบิกนี้หลังจากที่คุณเปิดหน้า รายการที่เพิ่งทำจึงไม่สำเร็จ กรุณาตรวจค่าล่าสุดแล้วทำใหม่"
 
@@ -201,13 +202,33 @@ def complete(app, user, version):
             raise flow.FlowError(DOCUMENT_REQUIRED)
         if finance.version_of(record) != version:
             raise flow.ConcurrentChangeError(STALE)
+        if not finance.FinanceData.from_record(record).total:
+            raise flow.FlowError(AMOUNT_REQUIRED)
+    now = finance.stored_now()
     _change(
         app,
         user,
         "reimbursement_completed",
         expected=WAITING,
-        values={"reimbursed_at": datetime.datetime.now(), "reimbursed_by": user.to_dbref()},
+        values={"reimbursed_at": now, "reimbursed_by": user.to_dbref()},
     )
+    if finance.version_of(finance.saved_claim(app)) != version:
+        _undo_complete(app, now)
+        raise flow.ConcurrentChangeError(STALE)
+
+
+def _undo_complete(app, completed_at):
+    """มีคนบันทึกใบเบิกระหว่างที่ complete() ตรวจรุ่นกับล็อกใบ: ถอนเฉพาะการกดครั้งนี้พร้อมประวัติของมัน"""
+    models.CarReservation._get_collection().update_one(
+        {"_id": app.id, "reimbursed_at": completed_at},
+        {
+            "$set": {"reimbursed_at": None, "reimbursed_by": None},
+            "$pull": {
+                "audit_logs": {"action": "reimbursement_completed", "created_date": {"$gte": completed_at}}
+            },
+        },
+    )
+    app.reload()
 
 
 def save_document(app, form, user, log_unchanged=True):

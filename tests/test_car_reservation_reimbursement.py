@@ -93,7 +93,7 @@ def fill(app_):
     """ใบเบิกที่การเงินบันทึกไว้แล้ว (เบิกแล้วต้องมี)"""
     if utils.car_reservation_finance.saved_claim(app_) is None:
         models.CarReservationFinanceDocument(
-            organization=app_.organization, reservation=app_
+            organization=app_.organization, reservation=app_, vehicle_cost=100
         ).save()
 
 

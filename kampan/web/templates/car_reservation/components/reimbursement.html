@@ -26,15 +26,15 @@
     </form>
     {% else %}
     <div class="text-sm text-base-content/70" id="complete-reason" aria-live="polite">
-      <p data-role="complete-reason">{{ 'เมื่อจ่ายเงินเรียบร้อยแล้ว กด "เบิกแล้ว" ใบเบิกจะถูกล็อกและระบบจะแจ้งผู้ส่งเบิก' if saved else 'ต้องบันทึกใบเบิกก่อนจึงจะกดเบิกแล้วได้' }}</p>
+      <p data-role="complete-reason">{{ 'เมื่อจ่ายเงินเรียบร้อยแล้ว กด "เบิกแล้ว" ใบเบิกจะถูกล็อกและระบบจะแจ้งผู้ส่งเบิก' if saved_total else 'ยอดรวมในใบเบิกเป็น 0 บาท กรอกยอดเงินแล้วบันทึกก่อน' if saved else 'ต้องบันทึกใบเบิกก่อนจึงจะกดเบิกแล้วได้' }}</p>
       <p class="hidden" data-role="unsaved-reason">มีค่าที่ยังไม่บันทึก กรุณาบันทึกก่อนกดเบิกแล้ว</p>
     </div>
     <button type="button" class="btn btn-success tone-deep-success border-0 shadow-none shrink-0" data-role="open-complete" aria-describedby="complete-reason"
-            {% if saved %}onclick="{{ open_modal('complete-claim') }}"{% else %}disabled{% endif %}><i class="ph ph-check" aria-hidden="true"></i> เบิกแล้ว</button>
+            {% if saved_total %}onclick="{{ open_modal('complete-claim') }}"{% else %}disabled{% endif %}><i class="ph ph-check" aria-hidden="true"></i> เบิกแล้ว</button>
     {% endif %}
   </div>
 </section>
-{% if saved and not reservation.reimbursed_at %}
+{% if saved_total and not reservation.reimbursed_at %}
 {% set sender = reservation.reimbursement_sent_by %}
 {% set hidden %}{{ csrf_token }}<input type="hidden" name="version" value="{{ saved_version }}">{% endset %}
 {% call ConfirmModal('complete-claim', 'ยืนยันเบิกแล้ว',

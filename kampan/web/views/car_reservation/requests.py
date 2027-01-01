@@ -1390,6 +1390,9 @@ def claim_page(reservation, doc=None):
             return send_finance_document(reservation, doc, action)
         flash("บันทึกใบเบิกแล้ว", "success")
         return redirect(claim_url(reservation))
+    if "csrf_token" in form.errors:
+        # ค่าที่พิมพ์ยังอยู่ในฟอร์มที่แสดงกลับไป พร้อม token ใหม่
+        flash("ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป กรุณาตรวจค่าแล้วกดบันทึกอีกครั้ง", "error")
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,

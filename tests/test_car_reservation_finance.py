@@ -4,10 +4,12 @@ import datetime
 import io
 import re
 import urllib.parse
+import zipfile
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+from lxml import etree as lxml_etree
 from lxml import html as lxml_html
 from PyPDF2 import PdfReader
 
@@ -595,7 +597,6 @@ CHECKED_BOX = "F052"
 
 
 def docx_root(data):
-    import zipfile
 
     from lxml import etree
 
@@ -1387,3 +1388,138 @@ def test_the_lodging_type_finance_types_is_printed_in_place_of_the_form_wording(
     assert (field.get("value") or "") == typed
     changed = [c for log in reservation.reload().audit_logs for c in log.changes if c.field == "lodging_type"]
     assert [(c.old, c.new) for c in changed] == ([("-", typed)] if typed else [])
+
+
+# --- ตัวเลขเกินเพดาน ยอด 0 และหน้าที่หมดอายุ ---------------------------------------------
+
+NO_OTHERS = {
+    "has_other": None,
+    "other_heading": None,
+    **{f"other_items-{n}-{name}": None for n in (0, 1) for name in ("name", "rate", "days")},
+}
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"vehicle_cost": "10000000"},
+        {"vehicle_cost": "1e30"},
+        {"vehicle_cost": "Infinity"},
+        {"vehicle_cost": "NaN"},
+        {"allowance_days": "367"},
+        {"evidence_count": "9" * 20},
+        {"other_items-0-rate": "1e13", "other_items-0-days": "1e14"},
+        {"other_items-0-rate": "0"},
+    ],
+)
+def test_numbers_beyond_the_limits_are_rejected_and_nothing_is_saved(world, overrides):
+    reservation = world.reservation()
+    response = post_finance(world, reservation, "travel", "save", **overrides)
+    assert response.status_code == 200
+    assert stored(world, reservation) == []
+
+
+def test_the_largest_allowed_numbers_are_saved_and_printed(world):
+    reservation = world.reservation()
+    largest = {"vehicle_cost": "9999999.99", "other_items-0-rate": "9999999.99", "other_items-0-days": "366"}
+    for doc in ("travel", "receipt"):
+        for action in ("download", "download_docx"):
+            assert post_finance(world, reservation, doc, action, **largest).status_code == 200
+    assert claim_page(world, reservation) is not None
+
+
+def test_the_smallest_rate_the_field_offers_is_accepted(world):
+    reservation = world.reservation()
+    save(world, reservation, **{"other_items-0-rate": "0.01"})
+    assert len(stored(world, reservation)) == 1
+
+
+def test_a_claim_of_zero_baht_cannot_be_completed(world):
+    reservation = world.reservation()
+    save(world, reservation, **NO_OTHERS, allowance_days="2")
+    page = claim_page(world, reservation)
+    (button,) = by_role(page, "open-complete")
+    assert button.get("disabled") is not None and "0 บาท" in text_at(page, "complete-reason")
+    assert page.xpath("//dialog[@id='complete-claim']") == []
+
+    with pytest.raises(utils.car_reservation_flow.FlowError, match="0 บาท"):
+        complete(reservation, world.finance)
+    assert reservation.reload().reimbursed_at is None
+
+
+def test_an_expired_page_says_that_nothing_was_saved_and_keeps_the_typed_values(world, app, monkeypatch):
+    reservation = world.reservation()
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
+    page = post_finance(world, reservation, "travel", "save", vehicle_cost="321").get_data(as_text=True)
+    assert "ยังไม่ได้บันทึก เพราะเปิดหน้านี้ไว้นานเกินไป" in page
+    assert lxml_html.fromstring(page).xpath("//input[@name='vehicle_cost']/@value") == ["321"]
+    assert stored(world, reservation) == []
+
+
+def test_a_save_between_the_check_and_the_lock_undoes_the_completion(world, monkeypatch):
+    reservation = world.reservation()
+    save(world, reservation, vehicle_cost="100")
+    lock = reimbursement._change
+
+    def saved_just_before(*args, **kwargs):
+        monkeypatch.setattr(reimbursement, "_change", lock)
+        save(world, reservation, vehicle_cost="900")
+        return lock(*args, **kwargs)
+
+    monkeypatch.setattr(reimbursement, "_change", saved_just_before)
+    with pytest.raises(utils.car_reservation_flow.ConcurrentChangeError):
+        complete(models.CarReservation.objects.get(id=reservation.id), world.finance)
+
+    assert reservation.reload().reimbursed_at is None and reservation.reimbursed_by is None
+    assert [action for action, _ in claim_history(reservation)] == ["reimbursement_saved"] * 2
+    complete(reservation, world.finance)
+    assert reservation.reload().reimbursed_at is not None
+
+
+# --- ข้อความที่พิมพ์ลงเอกสาร ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("doc", ["travel", "receipt"])
+@pytest.mark.parametrize("action", ["download", "download_docx"])
+@pytest.mark.parametrize("char", ["\x0b", "\x00", "\n"])
+def test_control_characters_in_any_text_do_not_break_the_documents(world, doc, action, char):
+    reservation = world.reservation()
+    reservation.request_reason = f"ประชุม{char}วิชาการ"
+    reservation.extra_travelers = f"สมหญิง{char}ใจดี"
+    reservation.save()
+    world.driver.first_name = f"สม{char}ชาย"
+    world.driver.save()
+    texts = {"memo_number": f"ศธ{char}1", "other_heading": f"หัว{char}ข้อ", "other_items-0-name": f"ค่า{char}อาหาร"}
+    assert post_finance(world, reservation, doc, action, **texts).status_code == 200
+
+
+def test_long_names_are_fitted_inside_their_cells(world):
+    finance = utils.car_reservation_finance
+    finance.register_fonts()
+
+    def width(text, size):
+        return finance.pdfmetrics.stringWidth(text, finance.FONT_NAME, size)
+
+    name = "เฉลิมพระเกียรติวรวัฒน์ ศิริวัฒนกุลชัยพัฒนพงศ์ไพศาล"
+    text, size = finance.fit(name, 125)
+    assert text == name and width(text, size) <= 125
+    text, size = finance.fit(name * 5, 125)
+    assert text.endswith("...") and width(text, size) <= 125
+
+    reservation = world.reservation()
+    people = ", ".join(f"นายสมชาย ใจดี{n}" for n in range(12))
+    reservation.extra_travelers = people
+    lines = finance.traveler_lines(reservation, [202, 476])
+    assert len(lines) == 2 and " ".join(lines).replace(" ", "") == people.replace(" ", "")
+    reservation.extra_travelers = ""
+    assert finance.traveler_lines(reservation, [202, 476]) == []
+
+
+def test_receipt_rows_of_the_word_file_have_one_fixed_height(world):
+    """ชื่อรายการที่ยาวถูกย่อตัวอักษร จำนวนเงินต้องยังอยู่บรรทัดเดียวกัน"""
+    reservation = world.reservation()
+    data = post_finance(world, reservation, "receipt", "download_docx", **{"other_items-0-name": "ค่าอาหาร" * 6}).data
+    root = lxml_etree.fromstring(zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml"))
+    W = utils.car_reservation_finance_docx.W
+    row = utils.car_reservation_finance_docx.Form(root).row("รายการ", after=1)
+    assert {(s.get(W + "line"), s.get(W + "lineRule")) for s in row.iter(W + "spacing") if s.get(W + "line")} == {("426", "exact")}
