@@ -19,8 +19,8 @@
 {% block page_actions %}
 <div class="flex flex-wrap items-center gap-2" data-role="action-bar">
   {% if can_act %}
-  <button type="button" class="btn btn-sm btn-success" data-role="open-approve"
-          onclick="document.getElementById('approve-modal').showModal()">อนุมัติ</button>
+  <button type="button" class="btn btn-sm btn-success tone-deep-success border-0 shadow-none" data-role="open-approve"
+          onclick="document.getElementById('approve-modal').showModal()"><i class="ph ph-check" aria-hidden="true"></i> อนุมัติ</button>
   <button type="button" class="btn btn-sm btn-error btn-soft" data-role="open-deny"
           onclick="document.getElementById('deny-modal').showModal()">ไม่อนุมัติ</button>
   {% endif %}
@@ -278,7 +278,7 @@
       {{ renderer.render_field(form.comment) }}
       <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" class="btn btn-ghost" onclick="this.closest('dialog').close()">ปิด</button>
-        <button type="submit" class="btn btn-success"{% if no_approver %} disabled{% endif %}>อนุมัติ</button>
+        <button type="submit" class="btn btn-success tone-deep-success border-0 shadow-none"{% if no_approver %} disabled{% endif %}><i class="ph ph-check" aria-hidden="true"></i> อนุมัติ</button>
       </div>
     </form>
   </div>
