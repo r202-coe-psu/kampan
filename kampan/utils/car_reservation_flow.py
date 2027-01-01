@@ -6,6 +6,7 @@
 
 import dataclasses
 import datetime
+import itertools
 
 import bson
 import mongoengine as me
@@ -905,6 +906,19 @@ def insert_job(app, dispatcher, assignment, location, reason, *, times=None, see
 
 # จำนวนงานสูงสุดที่ช่องค้นหางานหลักแสดงต่อครั้ง
 MAIN_JOB_LIMIT = 30
+# จำนวนคำค้นสูงสุด (หนึ่งคำ = ค้นชื่อคนและทะเบียนหนึ่งรอบ)
+MAIN_JOB_MAX_WORDS = 8
+# ฟิลด์ที่รายการงานหลักใช้ ไม่โหลดลายเซ็นและประวัติซึ่งใหญ่
+MAIN_JOB_FIELDS = (
+    "request_type",
+    "request_reason",
+    "location",
+    "creator",
+    "departure_datetime",
+    "return_datetime",
+    "pickup_time",
+    "assignments",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -926,6 +940,8 @@ class MainJob:
 def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN_JOB_LIMIT):
     """(งานหลักที่แทรกได้ไม่เกิน limit รายการ เรียงตามวันออกเดินทาง, มีมากกว่านั้นไหม)
 
+    งานที่ยังไม่ถึงเวลากลับมาก่อน เรียงตามวันออกเดินทาง แล้วตามด้วยงานที่เลยเวลาแต่ยังไม่ปิด ล่าสุดก่อน
+    (ไม่งั้นงานเก่าที่ลืมปิดจะกินที่จนไม่เห็นงานที่กำลังจะถึง)
     ทุกคำใน text ต้องพบในวัตถุประสงค์ สถานที่ ชื่อผู้ขอ พขร. หรือทะเบียนของรายการนั้น
     date = วันที่งานคาบเกี่ยว
     """
@@ -935,11 +951,11 @@ def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN
     if date:
         day_start = datetime.datetime.combine(date, datetime.time.min)
         query &= me.Q(
-            departure_datetime__lt=day_start + datetime.timedelta(days=1),
+            departure_datetime__lte=datetime.datetime.combine(date, datetime.time.max),
             return_datetime__gte=day_start,
         )
     words = []
-    for word in text.split():
+    for word in list(dict.fromkeys(text.replace("\0", " ").split()))[:MAIN_JOB_MAX_WORDS]:
         people = {user.id for user in _users_named(word)}
         cars = {
             car.id
@@ -955,7 +971,13 @@ def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN
         )
 
     jobs = []
-    for reservation in models.CarReservation.objects(query).order_by("departure_datetime", "id"):
+    now = datetime.datetime.now()
+    found = models.CarReservation.objects(query).only(*MAIN_JOB_FIELDS)
+    reservations = itertools.chain(
+        _in_batches(found.filter(return_datetime__gte=now).order_by("departure_datetime", "id"), limit + 1),
+        _in_batches(found.filter(return_datetime__not__gte=now).order_by("-departure_datetime", "id"), limit + 1),
+    )
+    for reservation in reservations:
         for assignment in open_assignments(reservation):
             if not all(_job_has_word(reservation, assignment, *word) for word in words):
                 continue
@@ -963,6 +985,15 @@ def find_main_jobs(organization, text="", request_type="", date=None, limit=MAIN
                 return jobs, True
             jobs.append(MainJob(reservation, assignment))
     return jobs, False
+
+
+def _in_batches(queryset, size):
+    """วนเอกสารทีละ size ใบ โดยโหลดรถและคนที่อ้างถึงของทั้งชุดพร้อมกัน แทนการ query ทีละใบ"""
+    for start in itertools.count(0, size):
+        batch = queryset.skip(start).limit(size).select_related()
+        yield from batch
+        if len(batch) < size:
+            return
 
 
 def _users_named(word):
