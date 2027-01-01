@@ -70,7 +70,6 @@ class TripTimesMixin:
 
     RETURN_DATE_MESSAGE = "วันกลับต้องไม่ก่อนวันออกเดินทาง"
     RETURN_TIME_MESSAGE = "เวลากลับต้องไม่ก่อนเวลาออกเดินทาง"
-    RETURN_MAY_EQUAL_DEPARTURE = True
 
     def validate_return_date(self, field):
         departure = self.departure_date.data
@@ -86,9 +85,7 @@ class TripTimesMixin:
             or field.data is None
         ):
             return
-        if field.data < departure or (
-            field.data == departure and not self.RETURN_MAY_EQUAL_DEPARTURE
-        ):
+        if field.data < departure:
             raise validators.ValidationError(self.RETURN_TIME_MESSAGE)
 
 
@@ -484,34 +481,14 @@ class MainJobFilterForm(ThaiForm):
     date = fields.DateField("วันที่")
 
 
-class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
-    """ผู้จัดรถเพิ่มคำขอแทรกเข้างานหลัก (ใช้รถและ พขร. ของงานหลัก) และแก้เวลางานหลักได้พร้อมกัน
+class InsertJobForm(ThaiFlaskForm):
+    """ผู้จัดรถแทรกงานเข้างานหลัก (ใช้เวลา รถ และ พขร. ของงานหลัก) และแก้เวลางานหลักได้พร้อมกัน
 
     สิทธิ์ งานหลักที่เลือกได้ และเวลาชนกันตรวจที่ engine
     """
 
-    RETURN_DATE_MESSAGE = "วันสิ้นสุดงานต้องไม่ก่อนวันเริ่มงาน"
-    RETURN_MAY_EQUAL_DEPARTURE = False
-
-    @property
-    def RETURN_TIME_MESSAGE(self):
-        # อ่านตอนใช้งาน: utils กับ forms import วนกัน ตอนสร้าง class นี้ flow อาจยังโหลดไม่เสร็จ
-        return utils.car_reservation_flow.INSERT_END_NOT_AFTER_START
-
     main_job = fields.HiddenField("งานหลัก")  # flow.MainJob.key
     new = fields.FormField(TripTimeForm, "เวลาใหม่ของงานหลัก")
-    departure_date = fields.DateField(
-        "วันเริ่มงาน", validators=[validators.InputRequired()]
-    )
-    departure_time = fields.TimeField(
-        "เวลาเริ่มงาน", validators=[validators.InputRequired()]
-    )
-    return_date = fields.DateField(
-        "วันสิ้นสุดงาน", validators=[validators.InputRequired()]
-    )
-    return_time = fields.TimeField(
-        "เวลาสิ้นสุดงาน", validators=[validators.InputRequired()]
-    )
     location = fields.StringField(
         "สถานที่",
         render_kw={"placeholder": "เช่น สนามบินหาดใหญ่"},
@@ -522,26 +499,6 @@ class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
         render_kw={"placeholder": "เช่น รับเอกสารด่วน"},
         validators=[validators.DataRequired(), validators.Length(max=516)],
     )
-    insert_scope = fields.SelectField(
-        "พื้นที่",
-        choices=models.car_reservations.INSERT_SCOPES,
-        validators=[validators.DataRequired()],
-    )
-    contact_name = fields.StringField(
-        "ชื่อผู้ติดต่อรับแจ้งสถานะ",
-        render_kw={"placeholder": "ชื่อ-นามสกุลผู้ใช้รถจริง"},
-        validators=[validators.Optional(), validators.Length(max=256)],
-    )
-    contact_email = fields.EmailField(
-        "อีเมลผู้ติดต่อรับแจ้งสถานะ",
-        render_kw={"placeholder": "เช่น name@psu.ac.th"},
-        validators=[
-            validators.Optional(),
-            validators.Length(max=256),
-            validators.Regexp(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", message="รูปแบบอีเมลไม่ถูกต้อง"),
-        ],
-    )
-    is_overtime = fields.BooleanField("งานนอกเวลา (OT)")
 
 
 class PassengerRowForm(ThaiForm):

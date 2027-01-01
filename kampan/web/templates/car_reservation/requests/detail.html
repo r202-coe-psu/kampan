@@ -160,17 +160,13 @@
 {% endcall %}
 {% endif %}
 
-{% if parent_job %}
-{% call InfoCard('งานหลัก', role='parent-job') %}
-  {% call Item('แทรกอยู่ในงาน', wide=True) %}<a class="link link-primary" href="{{ url_for('car_reservation.requests.detail', request_id=parent_job.id, organization_id=organization.id) }}">{{ parent_job.request_reason or parent_job.location }}</a> · {{ trip_window(parent_job) }} น.{% endcall %}
-{% endcall %}
-{% endif %}
-{% if insert_jobs %}
-{% call InfoCard('งานแทรก', role='insert-jobs') %}
-  {% for job in insert_jobs %}
-  <div class="md:col-span-2" data-role="insert-job">
-    <dt class="text-sm text-base-content/60">{{ trip_window(job) }} น.{% for car in job.cars %} · {{ car.license_plate }}{% endfor %}</dt>
-    <dd class="flex flex-wrap items-center gap-2 break-words font-medium"><a class="link link-primary" href="{{ url_for('car_reservation.requests.detail', request_id=job.id, organization_id=organization.id) }}">{{ job.request_reason or job.location }}</a>{{ status_badge.render(job) }}</dd>
+{% if reservation.inserted_jobs %}
+{% call InfoCard('งานแทรก', role='inserted-jobs') %}
+  {% for job in reservation.inserted_jobs %}
+  {% set assignment = reservation.get_assignment(job.assignment_id) if shows_assignment else None %}
+  <div class="md:col-span-2" data-role="inserted-job">
+    <dt class="text-sm text-base-content/60">เพิ่มเมื่อ {{ job.created_date.strftime('%d/%m/%Y %H:%M') }} น.{% if assignment and assignment.car %} · {{ assignment.car.license_plate }}{% endif %}</dt>
+    <dd class="break-words"><span class="font-medium">{{ job.location }}</span> <span class="text-base-content/70">เหตุผล: {{ job.reason }}</span></dd>
   </div>
   {% endfor %}
 {% endcall %}

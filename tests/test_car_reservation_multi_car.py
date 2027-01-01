@@ -15,18 +15,12 @@ from tests.test_car_reservation import (  # noqa: F401
     CONFIRM_ENDED_AT,
     DAY,
     approve_url,
-    assignment_id_of,
     confirmation_url,
     detail_url,
     dispatch_data,
     email_jobs,
-    insert_data,
-    insert_jobs,
-    insert_world,
     mock_redis_queue,
     overtime_url,
-    post_insert,
-    set_job_fields,
     slot_data,
     world,
 )
@@ -287,21 +281,6 @@ def test_the_reduced_count_email_mentions_both_counts_and_the_reason(fleet):
     assert "จำนวนรถที่ขอ: 2 คัน" in body
     assert "จำนวนรถที่จัดให้: 1 คัน" in body
     assert "รถอีกคันเข้าซ่อม" in body
-
-
-# ---- งานด่วนและงานแทรก ------------------------------------------------------
-
-
-@pytest.mark.usefixtures("assignments_revealed")
-def test_insert_job_tells_its_driver_in_the_app_and_by_email(insert_world, mock_redis_queue):
-    response = post_insert(insert_world)
-
-    assert response.status_code == 302, response.get_data(as_text=True)
-    [job] = insert_jobs(insert_world)
-    assert "driver_assigned" in events_of(insert_world.driver, insert_world.org)
-    [email] = email_jobs(mock_redis_queue, "active")
-    assert email[0] == str(job.id)
-    assert insert_world.driver.email in email[2]
 
 
 # ---- OT รายชุด -------------------------------------------------------------

@@ -384,35 +384,6 @@ def test_requests_without_a_vehicle_count_need_exactly_one_car(world):
         )
 
 
-# --- งานด่วน / งานแทรก ---
-
-
-def make_insert(world, **fields):
-    values = dict(
-        organization=world.org,
-        creator=world.dispatcher,
-        request_type="domestic",
-        province_scope="in_province",
-        location="ในมหาวิทยาลัย",
-        request_reason="งานแทรก",
-        departure_datetime=DAY + datetime.timedelta(hours=1),
-        return_datetime=DAY + datetime.timedelta(hours=2),
-    )
-    values.update(fields)
-    return models.CarReservation(**values)
-
-
-def test_an_insert_job_takes_the_car_and_driver_of_the_chosen_assignment(world):
-    main = world.active_request(departure_datetime=DAY)  # (car1, A) และ (car2, B)
-    insert = make_insert(world)
-
-    flow.submit_insert(insert, world.dispatcher, main, main.assignments[1])
-
-    saved = fresh(insert)
-    assert saved.status == "active" and saved.is_insert and saved.insert_parent == main
-    assert saved.cars == [world.cars[1]] and saved.drivers == [world.b]
-
-
 # --- ภาระงานรายชุด ---
 
 

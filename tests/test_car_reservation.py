@@ -3339,19 +3339,11 @@ def time_data(reservation, **overrides):
 
 def insert_data(world, **overrides):
     main_job = world.main_job
-    day = DAY.date().isoformat()
     data = {
         "main_job": str(assignment_id_of(main_job)),
         **time_data(main_job),
-        "departure_date": day,
-        "departure_time": "10:00",
-        "return_date": day,
-        "return_time": "11:30",
         "location": "สนามบินหาดใหญ่",
         "request_reason": "ไปรับพัสดุด่วน",
-        "insert_scope": "in_province",
-        "contact_name": "ผู้ใช้รถ ตัวจริง",
-        "contact_email": "actual.user@example.com",
     }
     data.update(overrides)
     return data
@@ -3364,30 +3356,37 @@ def post_insert(world, **overrides):
 
 
 def insert_jobs(world):
-    return models.CarReservation.objects(organization=world.org, is_insert=True)
-
-
-def test_dispatcher_adds_an_insert_job_that_is_active_at_once_and_logged(insert_world):
-    response = post_insert(insert_world, is_overtime="y")
-    assert response.status_code == 302, response.get_data(as_text=True)
-
-    [job] = insert_jobs(insert_world)
-    assert job.status == "active"
-    assert job.request_type == "domestic"
-    assert job.province_scope == "in_province"
-    assert job.insert_scope == "in_province"
-    assert job.creator == insert_world.dispatcher
-    assert job.insert_parent == insert_world.main_job
-    assert job.cars == [insert_world.car]
-    assert job.drivers == [insert_world.driver]
-    assert job.has_overtime is True
-    assert job.location == "สนามบินหาดใหญ่"
-    assert job.contact_email == "actual.user@example.com"
-    assert job.departure_datetime == DAY + datetime.timedelta(hours=2)
-    assert job.return_datetime == DAY + datetime.timedelta(hours=3, minutes=30)
-    assert [(log.action, log.comment) for log in job.audit_logs] == [
-        ("submitted", "คำขอแทรก")
+    """งานแทรกทั้งหมดของหน่วยงาน (ฝังอยู่ในใบงานหลัก)"""
+    return [
+        job
+        for reservation in models.CarReservation.objects(organization=world.org)
+        for job in reservation.inserted_jobs
     ]
+
+
+def test_dispatcher_inserts_a_job_into_the_main_request(insert_world):
+    main = insert_world.main_job
+    before = models.CarReservation.objects.count()
+
+    response = post_insert(insert_world)
+
+    assert response.status_code == 302, response.get_data(as_text=True)
+    assert response.location.endswith(detail_url(insert_world, main))
+    assert models.CarReservation.objects.count() == before
+    [job] = insert_jobs(insert_world)
+    assert (job.location, job.reason) == ("สนามบินหาดใหญ่", "ไปรับพัสดุด่วน")
+    assert job.assignment_id == assignment_id_of(main)
+    assert job.created_by == insert_world.dispatcher
+    main.reload()
+    log = main.audit_logs[-1]
+    assert (log.action, log.actor, log.changes) == ("inserted", insert_world.dispatcher, [])
+    assert log.comment == "สนามบินหาดใหญ่ (เหตุผล: ไปรับพัสดุด่วน)"
+
+
+@pytest.mark.parametrize("missing", ["location", "request_reason"])
+def test_an_inserted_job_needs_a_place_and_a_reason(insert_world, missing):
+    assert post_insert(insert_world, **{missing: " "}).status_code == 200
+    assert insert_jobs(insert_world) == []
 
 
 TASKS_BASE = "/car_reservation/tasks"
@@ -3401,23 +3400,32 @@ def drivers_task_list(world):
     return page.get_data(as_text=True)
 
 
-def test_insert_job_shows_up_in_the_drivers_task_list_with_an_insert_badge(
-    insert_world,
-):
-    post_insert(insert_world, location="สนามบินหาดใหญ่")
+def test_the_driver_sees_the_inserted_job_on_the_card_of_the_main_job(insert_world):
+    assert 'data-role="inserted-jobs"' not in drivers_task_list(insert_world)
 
-    html = drivers_task_list(insert_world)
+    post_insert(insert_world, location="ท่าเรือ")
 
-    cards = html.split('data-role="task-card"')[1:]
-    [insert_card] = [card for card in cards if "สนามบินหาดใหญ่" in card]
-    assert 'data-role="insert-badge"' in insert_card
-    assert "คำขอแทรก" in insert_card
-    assert "คำขอแทรก" not in [card for card in cards if "ที่อื่น" in card][0]
+    cards = drivers_task_list(insert_world).split('data-role="task-card"')[1:]
+    [card] = [card for card in cards if 'data-role="inserted-jobs"' in card]
+    assert "ที่อื่น" in card and "ท่าเรือ" in card and "ไปรับพัสดุด่วน" in card
 
 
-def test_driver_starts_and_closes_an_insert_job_with_its_own_mileage(insert_world):
-    post_insert(insert_world)
-    [job] = insert_jobs(insert_world)
+def old_insert(world):
+    """ใบแทรกแบบเก่าที่เป็นคำขอแยก (ไม่สร้างใหม่แล้ว)"""
+    job = assigned_request(
+        world,
+        DAY + datetime.timedelta(hours=2),
+        DAY + datetime.timedelta(hours=3),
+        car=world.car,
+        driver=world.driver,
+    )
+    job.is_insert = True
+    job.insert_scope = "in_campus"
+    return job.save()
+
+
+def test_driver_starts_and_closes_an_old_insert_with_its_own_mileage(insert_world):
+    job = old_insert(insert_world)
     client = insert_world.client_for(insert_world.driver)
 
     started = client.post(
@@ -3444,69 +3452,6 @@ def test_driver_starts_and_closes_an_insert_job_with_its_own_mileage(insert_worl
     assert insert_world.main_job.first_assignment.last_mileage is None
 
 
-@pytest.mark.parametrize("scope", ["out_of_province", "abroad", ""])
-def test_insert_job_scope_must_be_in_campus_or_in_province(insert_world, scope):
-    response = post_insert(insert_world, insert_scope=scope)
-
-    assert response.status_code == 200
-    assert insert_jobs(insert_world).count() == 0
-
-
-def test_insert_job_in_campus_scope_is_accepted(insert_world):
-    assert post_insert(insert_world, insert_scope="in_campus").status_code == 302
-
-    [job] = insert_jobs(insert_world)
-    assert job.insert_scope == "in_campus"
-    assert job.province_scope == "in_province"
-
-
-def test_insert_job_must_end_after_it_starts(insert_world):
-    response = post_insert(insert_world, return_time="10:00")
-
-    assert response.status_code == 200
-    assert "เวลาสิ้นสุดต้องหลังเวลาเริ่ม" in response.get_data(as_text=True)
-    assert insert_jobs(insert_world).count() == 0
-
-
-def test_insert_job_is_refused_when_a_different_driver_holds_the_car(insert_world):
-    blocking = assigned_request(
-        insert_world,
-        DAY + datetime.timedelta(hours=1),
-        DAY + datetime.timedelta(hours=4),
-        car=insert_world.car,
-        driver=insert_world.add_driver("Other", "Driver"),
-    )
-
-    response = post_insert(insert_world)
-
-    html = response.get_data(as_text=True)
-    assert response.status_code == 200
-    assert insert_jobs(insert_world).count() == 0
-    assert "รถ กก 1234 ชนกับงาน งานเดิม" in html
-    assert f'href="{detail_url(insert_world, blocking)}"'.replace("&", "&amp;") in html
-
-
-def test_insert_job_is_refused_when_the_car_is_lent_through_diis(insert_world):
-    models.vehicle_applications.CarApplication(
-        organization=insert_world.org,
-        car=insert_world.car,
-        location="สนามบินหาดใหญ่",
-        status="active",
-        using_type="general",
-        request_reason="ไปราชการ",
-        departure_datetime=DAY + datetime.timedelta(hours=1),
-        return_datetime=DAY + datetime.timedelta(hours=4),
-    ).save()
-
-    response = post_insert(insert_world)
-
-    html = response.get_data(as_text=True)
-    assert response.status_code == 200
-    assert insert_jobs(insert_world).count() == 0
-    assert "รถ กก 1234 ชนกับงาน ใบยืมรถในระบบยืมรถเดิม" in html
-    assert "ดูคำขอที่ชน" not in html
-
-
 @pytest.mark.parametrize("who", ["requester", "supervisor", "stranger"])
 def test_only_a_dispatcher_can_open_or_submit_the_insert_form(insert_world, who):
     client = insert_world.client_for(getattr(insert_world, who))
@@ -3516,12 +3461,11 @@ def test_only_a_dispatcher_can_open_or_submit_the_insert_form(insert_world, who)
 
     assert got.status_code in (302, 403)
     assert posted.status_code in (302, 403)
-    assert insert_jobs(insert_world).count() == 0
+    assert insert_jobs(insert_world) == []
 
 
-def test_insert_job_page_shows_the_insert_badge_on_the_detail(insert_world):
-    post_insert(insert_world)
-    [job] = insert_jobs(insert_world)
+def test_an_old_insert_still_opens_with_its_badge(insert_world):
+    job = old_insert(insert_world)
 
     page = insert_world.client_for(insert_world.dispatcher).get(
         detail_url(insert_world, job)

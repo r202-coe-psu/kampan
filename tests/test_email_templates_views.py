@@ -242,6 +242,7 @@ CAR_RESERVATION_TYPES = [
     "car_reservation_close_disputed",
     "car_reservation_vehicle_count_reduced",
     "car_reservation_time_changed",
+    "car_reservation_inserted",
     "car_reservation_reimbursement_sent",
     "car_reservation_reimbursement_completed",
 ]

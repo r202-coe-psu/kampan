@@ -16,7 +16,7 @@ PROVINCE_SCOPES = [
     ("out_of_province", "ต่างจังหวัด"),
 ]
 
-# พื้นที่ของคำขอแทรก (เลือกได้เฉพาะสองแบบนี้)
+# พื้นที่ของใบแทรกแบบเก่า (is_insert)
 INSERT_SCOPES = [
     ("in_campus", "ในมหาวิทยาลัย"),
     ("in_province", "ในจังหวัด"),
@@ -92,6 +92,7 @@ AUDIT_ACTIONS = [
     ("completed", "ปิดงาน"),
     ("overtime_changed", "เปลี่ยนสถานะงานนอกเวลา"),
     ("time_changed", "แก้เวลางาน"),
+    ("inserted", "แทรกงาน"),
     ("vehicle_count_reduced", "ลดจำนวนรถ"),
     ("close_confirmed", "ผู้ขอยืนยันเวลาปิดงาน"),
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
@@ -300,6 +301,21 @@ class CarAssignment(me.EmbeddedDocument):
         return self.last_mileage - self.last_mileage_before
 
 
+class InsertedJob(me.EmbeddedDocument):
+    """งานแทรก: ที่ที่ พขร. ต้องแวะเพิ่มระหว่างงานหลัก ใช้เวลา รถ และการปิดงานของงานหลัก"""
+
+    insert_id = me.ObjectIdField(required=True, default=bson.ObjectId)
+    assignment_id = me.ObjectIdField(required=True)  # CarAssignment ที่รับงานนี้
+    location = me.StringField(required=True, max_length=516)
+    reason = me.StringField(required=True, max_length=516)
+    created_by = me.ReferenceField("User", dbref=True)
+    created_date = me.DateTimeField(required=True, default=datetime.datetime.now)
+
+    @property
+    def summary(self):
+        return f"{self.location} (เหตุผล: {self.reason})"
+
+
 class CarReservation(me.Document):
     meta = {
         "collection": "car_reservations",
@@ -309,8 +325,6 @@ class CarReservation(me.Document):
             ("organization", "assignments.car", "status", "departure_datetime"),
             ("organization", "assignments.driver", "status", "departure_datetime"),
             ("organization", "creator", "-created_date"),
-            # งานแทรกของงานหลัก (หน้ารายละเอียด)
-            {"fields": ["insert_parent"], "sparse": True},
             # คำขอรอเบิกและ badge: reimbursed_at มาก่อน จึงไม่ต้องอ่านใบที่เบิกแล้วซึ่งสะสมขึ้นเรื่อย ๆ
             ("organization", "reimbursed_at", "-reimbursement_sent_at", "-id"),
         ],
@@ -352,11 +366,12 @@ class CarReservation(me.Document):
 
     is_urgent = me.BooleanField(default=False)  # ยื่นล่วงหน้าน้อยกว่าที่กำหนดและผู้ขอยืนยันแล้ว
 
-    # คำขอแทรก: ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น ไม่ผ่านการอนุมัติ
+    # งานแทรกของใบนี้ ผู้จัดรถเพิ่มหลังอนุมัติแล้ว (เขียนด้วย $push ใน flow.insert_job)
+    inserted_jobs = me.ListField(me.EmbeddedDocumentField(InsertedJob))
+
+    # ใบแทรกแบบเก่าที่เป็นคำขอแยก: ไม่สร้างใหม่แล้ว แต่ใบเดิมยังเปิดดูและปิดงานได้
     is_insert = me.BooleanField(default=False)
     insert_scope = me.StringField(choices=INSERT_SCOPES)
-    # งานหลักที่ใบแทรกนี้แทรกเข้าไป (ว่าง = ไม่ใช่ใบแทรก หรือใบแทรกเก่าก่อนมีฟิลด์นี้)
-    insert_parent = me.ReferenceField("CarReservation", dbref=True)
 
     status = me.StringField(default="pending", choices=RESERVATION_STATUS)
     route_snapshot = me.ListField(me.StringField())  # เส้นทางอนุมัติที่ตรึงไว้ตอนยื่น
@@ -388,6 +403,10 @@ class CarReservation(me.Document):
             if assignment.assignment_id == assignment_id:
                 return assignment
         return None
+
+    def inserted_jobs_of(self, assignment):
+        """งานแทรกของรถคันนี้ ตามลำดับที่เพิ่ม"""
+        return [job for job in self.inserted_jobs if job.assignment_id == assignment.assignment_id]
 
     @property
     def first_assignment(self):

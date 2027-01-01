@@ -17,7 +17,7 @@ from flask import (
 )
 from flask_login import current_user
 from flask_mongoengine import Pagination
-from markupsafe import Markup, escape
+from markupsafe import Markup
 
 from kampan import models, utils
 from kampan.web import acl, forms
@@ -542,7 +542,7 @@ def new_times_of(form, reservation):
 
 
 def time_check(reservation, form):
-    """ผลตรวจเวลาใหม่ที่แสดงใต้ช่องเวลา ใช้กฎเดียวกับตอนบันทึก: {state, message, off_day}"""
+    """ผลตรวจเวลาใหม่ที่แสดงใต้ช่องเวลา ใช้กฎเดียวกับตอนบันทึก: {state, message}"""
     if not form.validate():
         errors = [*form.return_date.errors, *form.return_time.errors]
         complete = all(
@@ -562,11 +562,7 @@ def time_check(reservation, form):
         flow.check_times(reservation, times)
     except flow.FlowError as error:
         return {"state": "error", "message": flow_error_message(error)}
-    return {
-        "state": "free",
-        "message": "ว่าง ปรับได้",
-        "off_day": len(flow.inserts_off_day(reservation, times)),
-    }
+    return {"state": "free", "message": "ว่าง ปรับได้"}
 
 
 def time_change_context(reservation, form):
@@ -576,12 +572,6 @@ def time_change_context(reservation, form):
         "current_times": flow.TripTimes.of(reservation),
         "time_check": time_check(reservation, form),
     }
-
-
-def warn_inserts_off_day(reservation):
-    count = len(flow.inserts_off_day(reservation, flow.TripTimes.of(reservation)))
-    if count:
-        flash(f"งานแทรก {count} ใบไม่ตรงวันกับงานหลักแล้ว กรุณาแก้เวลาใบแทรกด้วย", "warning")
 
 
 @module.route("/<request_id>/time_check")
@@ -629,7 +619,6 @@ def change_time(request_id):
             else:
                 utils.car_reservation_email.notify(reservation, "time_changed", previous_times=before)
                 flash("แก้เวลางานเรียบร้อยแล้ว", "success")
-                warn_inserts_off_day(reservation)
     return redirect(
         url_for(
             "car_reservation.requests.detail",
@@ -673,7 +662,7 @@ def insert_main_job(key):
 @module.route("/insert", methods=["GET", "POST"])
 @acl.organization_roles_required("dispatcher")
 def create_insert():
-    """ผู้จัดรถเพิ่มคำขอแทรกเข้างานหลักที่เลือก และแก้เวลางานหลักได้ในครั้งเดียว (active ทันที ไม่ต้องอนุมัติ)"""
+    """ผู้จัดรถแทรกงานเข้างานหลักที่เลือก และแก้เวลางานหลักได้ในครั้งเดียว"""
     organization = g.organization
     user = dispatcher_or_403()
     form = forms.car_reservation.InsertJobForm()
@@ -686,7 +675,6 @@ def create_insert():
             save_error = flow.TRIP_CHANGED_RELOAD
         if main:
             form.new.form.prefill(main.times)
-            form.departure_date.data = form.return_date.data = main.times.departure.date()
     else:
         submitted = form.validate_on_submit()
         main = flow.get_main_job(organization, form.main_job.data)
@@ -722,40 +710,19 @@ def create_insert():
 
 
 def save_insert(user, form, main, main_times):
-    """บันทึกใบแทรกและเวลางานหลัก แจ้งเตือน แล้วพาไปหน้าใบแทรก (ไม่ผ่านยก FlowError โดยไม่มีอะไรถูกบันทึก)"""
-    reservation = models.CarReservation(
-        organization=g.organization,
-        creator=user,
-        updater=user,
-        location=form.location.data,
-        request_reason=form.request_reason.data,
-        insert_scope=form.insert_scope.data,
-        contact_name=(form.contact_name.data or "").strip(),
-        contact_email=(form.contact_email.data or "").strip(),
-        departure_datetime=datetime.datetime.combine(
-            form.departure_date.data, form.departure_time.data
-        ),
-        return_datetime=datetime.datetime.combine(form.return_date.data, form.return_time.data),
-    )
-    parent = main.reservation
-    before = flow.submit_insert(
+    """บันทึกงานแทรกและเวลางานหลัก แจ้งเตือน แล้วพาไปหน้างานหลัก (ไม่ผ่านยก FlowError โดยไม่มีอะไรถูกบันทึก)"""
+    reservation = main.reservation
+    inserted, before = flow.insert_job(
         reservation,
         user,
-        parent,
         main.assignment,
-        parent_times=main_times,
-        is_overtime=form.is_overtime.data,
+        form.location.data,
+        form.request_reason.data,
+        times=main_times,
         seen=form.new.form.seen.data,
     )
-    # คำขอแทรก active ทันที: แจ้ง พขร. เหมือนคำขอที่อนุมัติครบ (อีเมลถึงผู้ขอและ พขร. + แจ้งเตือนในระบบ)
-    utils.car_reservation_email.notify(reservation, "active")
-    notify_drivers(reservation)
-    if before:
-        utils.car_reservation_email.notify(parent, "time_changed", previous_times=before)
-        flash("เพิ่มคำขอแทรกและแก้เวลางานหลักเรียบร้อยแล้ว", "success")
-        warn_inserts_off_day(parent)
-    else:
-        flash("เพิ่มคำขอแทรกเรียบร้อยแล้ว", "success")
+    utils.car_reservation_email.notify(reservation, "inserted", previous_times=before, inserted=inserted)
+    flash("แทรกงานและแก้เวลางานหลักเรียบร้อยแล้ว" if before else "แทรกงานเรียบร้อยแล้ว", "success")
     return redirect(
         url_for(
             "car_reservation.requests.detail",
@@ -850,17 +817,6 @@ def detail(request_id):
     return render_detail(reservation)
 
 
-def linked_jobs(reservation, user, shows_assignment):
-    """(งานหลักของใบแทรก, งานแทรกของงานหลัก) เฉพาะที่ user เห็นรถที่จัดแล้วทั้งสองฝั่ง"""
-    if not shows_assignment:
-        return None, []
-    parent = reservation.insert_parent
-    if not isinstance(parent, models.CarReservation) or not flow.can_see_assignment(parent, user):
-        parent = None
-    inserts = [] if reservation.is_insert else flow.inserts_of(reservation)
-    return parent, [job for job in inserts if flow.can_see_assignment(job, user)]
-
-
 def time_change_detail_context(reservation, user, form=None, error=None):
     """ปุ่มและหน้าต่าง "แก้เวลา" กับปุ่ม "แทรกงาน" form = ฟอร์มที่ส่งมาแล้วไม่ผ่าน (เปิดหน้าต่างค้างไว้)"""
     if not flow.can_change_time(reservation, user):
@@ -930,16 +886,13 @@ def render_detail(reservation, approve_error=None, time_change_form=None, time_c
     )
     if not shows_progress:
         # ผู้ที่ยังไม่เห็นความคืบหน้าเห็นเฉพาะสิ่งที่ตัวเองทำ (การอนุมัติ/จัดรถของคนอื่นบอกสถานะ)
-        # ยกเว้นการแก้เวลา ซึ่งผู้ขอได้รับแจ้งทันทีและไม่บอกสถานะหรือรถ
-        audit_logs = [log for log in audit_logs if log.actor == user or log.action == "time_changed"]
+        # ยกเว้นการแก้เวลาและแทรกงาน ซึ่งผู้ขอได้รับแจ้งทันทีและไม่บอกสถานะหรือรถ
+        audit_logs = [log for log in audit_logs if log.actor == user or log.action in ("time_changed", "inserted")]
     reimbursement_access = reimbursement.access_for(g.organization, user)
     if not reimbursement_access.can_view_status:
         audit_logs = reimbursement.without_reimbursement_logs(audit_logs)
-    parent_job, insert_jobs = linked_jobs(reservation, user, shows_assignment)
     return render_template(
         "/car_reservation/requests/detail.html",
-        parent_job=parent_job,
-        insert_jobs=insert_jobs,
         **time_change_detail_context(reservation, user, time_change_form, time_change_error),
         organization=g.organization,
         reservation=reservation,

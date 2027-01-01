@@ -1,4 +1,4 @@
-"""เพิ่มคำขอแทรกจากงานหลัก และแก้เวลางาน (#131): กติกาเวลาชน สิทธิ์ การแจ้งเตือน และการถอยกลับ"""
+"""แทรกงานเข้างานหลัก และแก้เวลางาน (#131): กติกาเวลาชน สิทธิ์ การแจ้งเตือน และการถอยกลับ"""
 
 import datetime
 from urllib.parse import urlencode
@@ -188,32 +188,11 @@ def test_an_existing_driver_clash_must_be_solved_before_a_new_time_is_saved(jobs
         flow.change_time(jobs.main, jobs.dispatcher, times(0, 8))
 
 
-def test_an_insert_with_the_same_car_and_driver_does_not_clash_with_its_main_job(jobs):
-    post_insert(jobs)
-    [insert] = insert_jobs(jobs)
+def test_an_old_insert_with_the_same_car_and_driver_does_not_clash(jobs):
+    insert = jobs.job(2, 3, is_insert=True)
 
     assert flow.change_time(jobs.main, jobs.dispatcher, times(1, 10)) == times(0, 9)
-    assert flow.change_time(insert, jobs.dispatcher, times(3, 5)) == times(2, 3.5)
-
-
-def test_an_insert_must_keep_a_day_in_common_with_its_main_job(jobs):
-    post_insert(jobs)
-    [insert] = insert_jobs(jobs)
-
-    with pytest.raises(flow.FlowError, match=flow.INSERT_NOT_ON_MAIN_JOB_DAY):
-        flow.change_time(insert, jobs.dispatcher, times(24, 26))
-
-
-def test_moving_the_main_job_to_another_day_warns_about_its_inserts(jobs):
-    post_insert(jobs)
-    tomorrow = (DAY + 24 * HOUR).date().isoformat()
-
-    preview = jobs.check_time(jobs.main, departure_date=tomorrow, return_date=tomorrow)
-    response = jobs.post_time(jobs.main, departure_date=tomorrow, return_date=tomorrow)
-    page = jobs.dispatcher_client.get(response.location).get_data(as_text=True)
-
-    assert "มีงานแทรก 1 ใบที่จะไม่ตรงวัน" in preview
-    assert "งานแทรก 1 ใบไม่ตรงวันกับงานหลักแล้ว" in page
+    assert flow.change_time(insert, jobs.dispatcher, times(3, 5)) == times(2, 3)
 
 
 @pytest.mark.parametrize(
@@ -312,86 +291,115 @@ def test_a_clash_that_appears_while_saving_puts_the_old_time_back(jobs, monkeypa
     assert [log.action for log in saved.audit_logs if log.action == "time_changed"] == []
 
 
-# ---- เพิ่มใบแทรกพร้อมแก้เวลางานหลัก ----
+# ---- แทรกงานพร้อมแก้เวลางานหลัก ----
 
 
-def test_an_insert_saves_the_new_main_time_with_it(jobs, mock_redis_queue):
+def test_an_insert_saves_the_new_main_time_with_it_and_tells_it_in_one_email(jobs, mock_redis_queue):
     response = post_insert(jobs, **time_data(jobs.main, return_time="18:00"))
 
     assert response.status_code == 302, response.get_data(as_text=True)
-    [insert] = insert_jobs(jobs)
-    assert insert.insert_parent == jobs.main
-    assert (insert.cars, insert.drivers) == ([jobs.car], [jobs.driver])
-    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 10)
-    assert {job[0] for job in email_jobs(mock_redis_queue, "time_changed")} == {str(jobs.main.id)}
-    assert {job[0] for job in email_jobs(mock_redis_queue, "active")} == {str(insert.id)}
+    assert len(insert_jobs(jobs)) == 1
+    main = fresh(jobs.main)
+    assert flow.TripTimes.of(main) == times(0, 10)
+    assert [log.action for log in main.audit_logs].count("time_changed") == 0
+    assert [(c.field, c.new[-5:]) for c in main.audit_logs[-1].changes] == [("return_datetime", "18:00")]
+    assert email_jobs(mock_redis_queue, "time_changed") == []
+    sent = email_jobs(mock_redis_queue, "inserted")
+    told = [address for job in sent for address in job[2]]
+    assert sorted(told) == sorted([jobs.requester.email, jobs.driver.email])
+    for job in sent:
+        subject, body = car_reservation_email._render_file("inserted", job[4])
+        assert "มีงานแทรก และเวลาเดินทางเปลี่ยน" in subject
+        assert "สนามบินหาดใหญ่" in body and "ไปรับพัสดุด่วน" in body
+        assert "17:00" in body.split("เวลาใหม่")[0] and "18:00" in body.split("เวลาใหม่")[1]
+    for user in (jobs.requester, jobs.driver):
+        [notice] = [n for n in notifications.inbox(user, jobs.org) if n.event == "inserted"]
+        assert "สนามบินหาดใหญ่" in notice.message and "08:00 - 18:00" in notice.message
 
 
-def test_an_insert_without_a_new_main_time_sends_no_time_change(jobs, mock_redis_queue):
+def test_an_insert_without_a_new_time_says_the_time_is_the_same(jobs, mock_redis_queue):
     post_insert(jobs)
 
-    assert email_jobs(mock_redis_queue, "time_changed") == []
-    assert fresh(jobs.main).audit_logs == jobs.main.audit_logs
+    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
+    for job in email_jobs(mock_redis_queue, "inserted"):
+        subject, body = car_reservation_email._render_file("inserted", job[4])
+        assert "เวลาเดินทางเปลี่ยน" not in subject + body
+        assert "(ไม่เปลี่ยน)" in body
 
 
-def test_an_insert_needs_no_contact(jobs):
-    assert post_insert(jobs, contact_name="", contact_email="").status_code == 302
-    assert insert_jobs(jobs).count() == 1
+def test_before_the_reveal_date_an_insert_does_not_tell_the_requester_the_car(jobs, mock_redis_queue):
+    assert flow.assignment_hidden_from_requester(jobs.main)
+
+    post_insert(jobs)
+
+    for job in email_jobs(mock_redis_queue, "inserted"):
+        _, body = car_reservation_email._render_file("inserted", job[4])
+        secrets = ("กก 1234", jobs.driver.get_name(), "สถานะ: ")
+        if jobs.requester.email in job[2]:
+            assert not [secret for secret in secrets if secret in body]
+        else:
+            assert all(secret in body for secret in secrets)
 
 
-@pytest.mark.parametrize("blocked", ["main", "insert"])
-def test_a_clash_on_either_side_saves_neither(jobs, blocked):
-    jobs.job(*((10, 12) if blocked == "main" else (2, 3)), driver=jobs.other_driver)
+def test_a_clash_of_the_new_time_saves_neither(jobs):
+    jobs.job(10, 12, driver=jobs.other_driver)
 
-    response = post_insert(
-        jobs, **time_data(jobs.main, **({"return_time": "19:00"} if blocked == "main" else {"departure_time": "12:00"}))
-    )
+    response = post_insert(jobs, **time_data(jobs.main, return_time="19:00"))
 
     assert response.status_code == 200
     assert "ชนกับงาน งานเดิม" in response.get_data(as_text=True)
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
 
 
-def test_a_failed_insert_save_puts_the_main_time_back(jobs, monkeypatch):
-    insert = models.CarReservation(
-        organization=jobs.org,
-        creator=jobs.dispatcher,
-        location="ในมอ",
-        request_reason="ด่วน",
-        insert_scope="in_campus",
-        departure_datetime=DAY + HOUR,
-        return_datetime=DAY + 2 * HOUR,
-    )
+def test_a_clash_that_appears_while_inserting_undoes_everything(jobs, monkeypatch):
+    real = flow.check_times
 
-    def broken_save(*args, **kwargs):
-        raise RuntimeError("db down")
+    def then_another_job_is_saved(app, new):
+        real(app, new)
+        jobs.job(10, 12)
 
-    monkeypatch.setattr(insert, "save", broken_save)
-    with pytest.raises(RuntimeError):
-        flow.submit_insert(
-            insert, jobs.dispatcher, jobs.main, jobs.main.first_assignment, parent_times=times(0, 11)
+    monkeypatch.setattr(flow, "check_times", then_another_job_is_saved)
+
+    with pytest.raises(flow.ScheduleConflictError):
+        flow.insert_job(
+            jobs.main, jobs.dispatcher, jobs.main.first_assignment, "ในมอ", "ด่วน", times=times(0, 11)
         )
-
     saved = fresh(jobs.main)
     assert flow.TripTimes.of(saved) == times(0, 9)
-    assert "time_changed" not in [log.action for log in saved.audit_logs]
+    assert saved.inserted_jobs == []
+    assert "inserted" not in [log.action for log in saved.audit_logs]
 
 
-def test_an_insert_on_another_day_than_the_main_job_is_refused(jobs):
-    tomorrow = (DAY + 24 * HOUR).date().isoformat()
+def test_a_car_closed_while_inserting_gets_no_job(jobs, monkeypatch):
+    main = add_second_car(jobs, jobs.main)
+    real = flow._check_seen
 
-    response = post_insert(jobs, departure_date=tomorrow, return_date=tomorrow)
+    def then_the_driver_closes(app, seen):
+        real(app, seen)
+        models.CarReservation._get_collection().update_one(
+            {"_id": app.id}, {"$set": {"assignments.1.completed_at": DAY}}
+        )
 
-    assert flow.INSERT_NOT_ON_MAIN_JOB_DAY in response.get_data(as_text=True)
-    assert insert_jobs(jobs).count() == 0
+    monkeypatch.setattr(flow, "_check_seen", then_the_driver_closes)
+
+    with pytest.raises(flow.ConcurrentChangeError):
+        flow.insert_job(main, jobs.dispatcher, main.assignments[1], "ในมอ", "ด่วน")
+    assert insert_jobs(jobs) == []
+
+
+def test_two_inserts_stay_in_the_order_they_were_added(jobs):
+    post_insert(jobs, location="ที่หนึ่ง")
+    post_insert(jobs, location="ที่สอง")
+
+    assert [job.location for job in insert_jobs(jobs)] == ["ที่หนึ่ง", "ที่สอง"]
 
 
 def test_an_insert_without_a_main_job_is_refused(jobs):
     page = post_insert(jobs, main_job="").get_data(as_text=True)
 
     assert flow.INSERT_MAIN_JOB_REQUIRED in page
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
 
 
 @pytest.mark.parametrize("status", ["pending", "completed", "denied", "cancelled"])
@@ -400,19 +408,16 @@ def test_an_insert_into_a_job_that_is_not_active_is_refused(jobs, status):
     jobs.main.save()
 
     assert flow.TRIP_CHANGED_RELOAD in post_insert(jobs).get_data(as_text=True)
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
 
 
-def test_an_insert_cannot_be_put_into_another_insert(jobs):
-    post_insert(jobs)
-    [insert] = insert_jobs(jobs)
+def test_a_job_cannot_be_put_into_an_old_insert(jobs):
+    insert = jobs.job(2, 3, is_insert=True)
 
-    response = post_insert(
-        jobs, main_job=key_of(insert), **time_data(insert), departure_time="14:00", return_time="15:00"
-    )
+    response = post_insert(jobs, main_job=key_of(insert), **time_data(insert))
 
     assert response.status_code == 200
-    assert insert_jobs(jobs).count() == 1
+    assert insert_jobs(jobs) == []
 
 
 def test_a_stale_insert_page_shows_the_latest_main_time_and_keeps_the_insert_fields(jobs):
@@ -426,7 +431,7 @@ def test_a_stale_insert_page_shows_the_latest_main_time_and_keeps_the_insert_fie
     assert doc.xpath("//input[@name='new-return_time']/@value") == ["18:00"]
     assert doc.xpath("//input[@name='new-seen']/@value") == [times(0, 10).token]
     assert doc.xpath("//input[@name='location']/@value") == ["ท่าเรือ"]
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 10)
 
 
@@ -437,7 +442,10 @@ def test_one_car_of_a_two_car_job_is_chosen(jobs):
 
     assert response.status_code == 302, response.get_data(as_text=True)
     [insert] = insert_jobs(jobs)
-    assert (insert.cars, insert.drivers) == ([jobs.second_car], [jobs.other_driver])
+    assert insert.assignment_id == main.assignments[1].assignment_id
+    saved = fresh(main)
+    assert saved.inserted_jobs_of(saved.assignments[0]) == []
+    assert saved.inserted_jobs_of(saved.assignments[1]) == [insert]
 
 
 # ---- ค้นหางานหลัก ----
@@ -536,27 +544,29 @@ def test_the_live_check_uses_the_rules_of_saving(jobs, new, state):
 # ---- หน้ารายละเอียด ----
 
 
-def test_the_detail_page_links_the_main_job_and_its_inserts(jobs):
+def inserted_on(page):
+    return lxml_html.fromstring(page).xpath("//*[@data-role='inserted-job']")
+
+
+def test_the_detail_page_lists_the_inserted_jobs(jobs):
     post_insert(jobs)
-    [insert] = insert_jobs(jobs)
 
-    main_page = jobs.dispatcher_client.get(detail_url(jobs, jobs.main)).get_data(as_text=True)
-    insert_page = jobs.dispatcher_client.get(detail_url(jobs, insert)).get_data(as_text=True)
+    page = jobs.dispatcher_client.get(detail_url(jobs, jobs.main)).get_data(as_text=True)
 
-    listed = lxml_html.fromstring(main_page).xpath("//*[@data-role='insert-job']//a/@href")
-    parent = lxml_html.fromstring(insert_page).xpath("//*[@data-role='parent-job']//a/@href")
-    assert listed == [detail_url(jobs, insert)]
-    assert parent == [detail_url(jobs, jobs.main)]
-    assert 'data-role="insert-into"' not in insert_page
-    assert 'data-role="open-change-time"' in insert_page
+    [job] = inserted_on(page)
+    for text in ("สนามบินหาดใหญ่", "ไปรับพัสดุด่วน", "กก 1234"):
+        assert text in job.text_content()
 
 
-def test_the_requester_does_not_see_the_inserts_or_the_dispatcher_buttons(jobs):
+def test_the_requester_sees_the_inserted_job_but_not_the_car_or_the_buttons(jobs):
     post_insert(jobs)
 
     page = jobs.client_for(jobs.requester).get(detail_url(jobs, jobs.main)).get_data(as_text=True)
 
-    for role in ("insert-job", "insert-into", "open-change-time", "time-modal"):
+    [job] = inserted_on(page)
+    assert "สนามบินหาดใหญ่" in job.text_content()
+    assert "กก 1234" not in page
+    for role in ("insert-into", "open-change-time", "time-modal"):
         assert f'data-role="{role}"' not in page
 
 
@@ -637,7 +647,7 @@ def test_people_who_are_not_dispatchers_cannot_call_any_endpoint(jobs, who):
     for name, response in responses.items():
         assert response.status_code in (302, 403), name
         assert detail_url(jobs, jobs.main) not in (response.location or ""), name
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
 
 
@@ -651,7 +661,7 @@ def test_a_system_admin_without_the_role_cannot_call_any_endpoint(jobs, create_u
     for name, response in responses.items():
         assert response.status_code in (302, 403), name
         assert detail_url(jobs, jobs.main) not in (response.location or ""), name
-    assert insert_jobs(jobs).count() == 0
+    assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
 
 
@@ -675,6 +685,5 @@ def test_a_dispatcher_of_another_organization_cannot_reach_the_job(
     for name, response in call_endpoints(jobs, client, jobs.org).items():
         assert response.status_code in (302, 403, 404), name
         assert "กก 1234" not in response.get_data(as_text=True), name
-    assert insert_jobs(jobs).count() == 0
-    assert models.CarReservation.objects(is_insert=True).count() == 0
+    assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)

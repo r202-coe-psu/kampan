@@ -61,15 +61,8 @@ RESERVATION_ROUTES = {
 }
 
 
-# คำขอแทรก: ผู้จัดรถเพิ่มเอง ไม่ผ่านการอนุมัติ (ลงชื่อขั้นผู้จัดรถไว้ให้เห็นในหน้ารายละเอียด)
-INSERT_ROUTE = ["dispatcher"]
-INSERT_REQUEST_TYPE = "domestic"
-INSERT_PROVINCE_SCOPE = "in_province"
-INSERT_COMMENT = "คำขอแทรก"
-INSERT_END_NOT_AFTER_START = "เวลาสิ้นสุดต้องหลังเวลาเริ่ม"
 CLOSE_REPORTED_END_REQUIRED = "กรุณาระบุเวลาสิ้นสุดงานจริง"
 INSERT_MAIN_JOB_REQUIRED = "กรุณาเลือกงานหลักที่ยังไม่ปิดงาน"
-INSERT_NOT_ON_MAIN_JOB_DAY = "งานแทรกต้องอยู่ในวันเดียวกับงานหลักอย่างน้อยหนึ่งวัน"
 
 TRIP_END_NOT_AFTER_START = "เวลากลับต้องหลังเวลาออกเดินทาง"
 TRIP_CHANGED_RELOAD = "มีคนแก้เวลาหรือปิดงานนี้ไปก่อนแล้ว ระบบยังไม่ได้บันทึก กรุณาตรวจเวลาล่าสุดแล้วลองใหม่"
@@ -681,7 +674,7 @@ def audit_logs_without_assignment(app):
 
 
 def can_create_insert(organization, user):
-    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มคำขอแทรกได้"""
+    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org แทรกงานได้"""
     return has_role(organization, user, "dispatcher")
 
 
@@ -706,17 +699,17 @@ def can_change_time(app, user) -> bool:
 
 
 def can_insert_into(app, user) -> bool:
-    """งานนี้เป็นงานหลักของใบแทรกได้: เงื่อนไขเดียวกับแก้เวลา แต่แทรกซ้อนใบแทรกไม่ได้"""
+    """แทรกงานเข้าใบนี้ได้: เงื่อนไขเดียวกับแก้เวลา ยกเว้นใบแทรกแบบเก่า"""
     return not app.is_insert and can_change_time(app, user)
 
 
 def schedule_conflicts(
     organization, times, assignments, *, exclude_ids=(), is_insert=False
 ) -> list[ScheduleConflict]:
-    """งานที่ชนกับ assignments ในช่วง times เรียงตามวันออกเดินทาง (กติกาเดียวของแก้เวลาและใบแทรก)
+    """งานที่ชนกับ assignments ในช่วง times เรียงตามวันออกเดินทาง 
 
-    ชนเมื่อใช้รถหรือ พขร. คนเดียวกันและเวลาทับกัน ยกเว้นคู่ที่ฝ่ายหนึ่งเป็นใบแทรกและใช้ทั้งรถและ พขร. ชุดเดียวกัน
-    exclude_ids = คำขอที่ไม่นับ (ตัวเอง และงานหลักของใบแทรก) is_insert = ฝ่ายเราเป็นใบแทรก
+    ชนเมื่อใช้รถหรือ พขร. คนเดียวกันและเวลาทับกัน ยกเว้นคู่ที่ฝ่ายหนึ่งเป็นใบแทรกแบบเก่าและใช้ทั้งรถและ พขร. ชุดเดียวกัน
+    exclude_ids = คำขอที่ไม่นับ (ตัวเอง) is_insert = ฝ่ายเราเป็นใบแทรกแบบเก่า
     """
     conflicts = []
     for mine in assignments:
@@ -758,41 +751,10 @@ def time_change_conflicts(app, times) -> list[ScheduleConflict]:
     )
 
 
-def _shares_a_day(times, main_times) -> bool:
-    main_end = main_times.return_ or main_times.departure
-    return (
-        times.departure.date() <= main_end.date()
-        and times.return_.date() >= main_times.departure.date()
-    )
-
-
-def inserts_of(app):
-    """ใบแทรกของงานหลักนี้ เรียงตามเวลาเริ่ม"""
-    return models.CarReservation.objects(
-        organization=app.organization, insert_parent=app
-    ).order_by("departure_datetime")
-
-
-def inserts_off_day(app, main_times) -> list:
-    """ใบแทรกที่ยังไม่ปิดและจะไม่เหลือวันที่ตรงกับงานหลัก เมื่องานหลักใช้เวลา main_times
-
-    เตือนเท่านั้น ไม่บล็อก: ถ้าบล็อก จะเลื่อนทั้งงานหลักและใบแทรกไปวันอื่นไม่ได้เลย
-    """
-    return [
-        insert
-        for insert in inserts_of(app).filter(status="active")
-        if not _shares_a_day(TripTimes.of(insert), main_times)
-    ]
-
-
 def check_times(app, times):
-    """ตรวจเวลาใหม่ของคำขอ: ลำดับเวลา วันของใบแทรก และเวลาชน"""
+    """ตรวจเวลาใหม่ของคำขอ: ลำดับเวลา และเวลาชน"""
     if times.return_ is None or times.return_ <= times.departure:
-        raise FlowError(INSERT_END_NOT_AFTER_START if app.is_insert else TRIP_END_NOT_AFTER_START)
-    parent = app.insert_parent if app.is_insert else None
-    if isinstance(parent, models.CarReservation) and parent.status in ("active", "completed"):
-        if not _shares_a_day(times, TripTimes.of(parent)):
-            raise FlowError(INSERT_NOT_ON_MAIN_JOB_DAY)
+        raise FlowError(TRIP_END_NOT_AFTER_START)
     conflicts = time_change_conflicts(app, times)
     if conflicts:
         raise ScheduleConflictError(conflicts)
@@ -823,50 +785,47 @@ def _stored_times(app):
     }
 
 
-_HAS_OPEN_CAR = {"assignments": {"$elemMatch": {"completed_at": None}}}
-
-
 def _check_seen(app, seen):
     if seen is not None and seen != TripTimes.of(app).token:
         raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
 
 
-def _write_times(app, user, times):
-    """เขียนเวลาใหม่แบบ atomic แล้วตรวจชนซ้ำ คืนฟังก์ชันถอยกลับ
+def _write_change(app, log, times, *, assignment=None, inserted=None):
+    """เขียนเวลาใหม่ งานแทรก (ถ้ามี) และประวัติ ในคำสั่งเดียว แล้วตรวจชนซ้ำถ้าเวลาเปลี่ยน
 
-    เขียนเฉพาะเมื่อเวลาใน DB ยังเป็นค่าที่ app โหลดมาและงานยังไม่ปิด ผู้จัดรถสองคนเลื่อนงานมาชนกันพร้อมกัน
-    ต่างผ่านการตรวจก่อนเขียนได้ จึงต้องตรวจอีกครั้งหลังเขียน
+    เขียนเฉพาะเมื่อเวลาใน DB ยังเป็นค่าที่ app โหลดมาและรถ (คันของ assignment ถ้าระบุ) ยังไม่ปิดงาน
+    ผู้จัดรถสองคนเลื่อนงานมาชนกันพร้อมกันต่างผ่านการตรวจก่อนเขียนได้ จึงต้องตรวจอีกครั้งหลังเขียน แล้วถอยกลับถ้าชน
     """
     previous = {
         "departure_datetime": app.departure_datetime,
         "return_datetime": app.return_datetime,
         "pickup_time": app.pickup_time or "",
     }
-    log = _new_log(
-        "time_changed",
-        user,
-        changes=diff_fields(_time_texts(TripTimes.of(app)), _time_texts(times), TRIP_TIME_LABELS),
-    )
+    changed = times != TripTimes.of(app)
+    open_car = {"completed_at": None}
+    if assignment is not None:
+        open_car["assignment_id"] = assignment.assignment_id
     try:
         _update_if(
-            app, {"status": "active", **_stored_times(app), **_HAS_OPEN_CAR}, _time_values(times), log
+            app,
+            {"status": "active", **_stored_times(app), "assignments": {"$elemMatch": open_car}},
+            _time_values(times) if changed else {},
+            log,
+            push={"inserted_jobs": inserted.to_mongo()} if inserted else None,
         )
     except ConcurrentChangeError:
         raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
+    if not changed:
+        return
 
     def undo():
-        models.CarReservation._get_collection().update_one(
-            {"_id": app.id, **_time_values(times)},
-            {
-                "$set": previous,
-                "$pull": {
-                    "audit_logs": {
-                        "action": "time_changed",
-                        "created_date": _as_stored(log.created_date),
-                    }
-                },
-            },
-        )
+        collection = models.CarReservation._get_collection()
+        pull = {"audit_logs": {"action": log.action, "created_date": _as_stored(log.created_date)}}
+        if inserted:
+            pull["inserted_jobs"] = {"insert_id": inserted.insert_id}
+        collection.update_one({"_id": app.id}, {"$pull": pull})
+        # คืนเวลาเฉพาะเมื่อยังเป็นเวลาที่เราเขียน: คนอื่นอาจแก้ต่อไปแล้ว
+        collection.update_one({"_id": app.id, **_time_values(times)}, {"$set": previous})
         app.reload()
 
     try:
@@ -877,7 +836,10 @@ def _write_times(app, user, times):
     if conflicts:
         undo()
         raise ScheduleConflictError(conflicts)
-    return undo
+
+
+def _time_changes(app, times):
+    return diff_fields(_time_texts(TripTimes.of(app)), _time_texts(times), TRIP_TIME_LABELS)
 
 
 def _as_stored(value):
@@ -899,107 +861,46 @@ def change_time(app, user, times, seen=None) -> TripTimes | None:
     if times == before:
         return None
     check_times(app, times)
-    _write_times(app, user, times)
+    _write_change(app, _new_log("time_changed", user, changes=_time_changes(app, times)), times)
     return before
 
 
-def submit_insert(
-    app, dispatcher, parent, assignment, *, parent_times=None, is_overtime=False, seen=None
-) -> TripTimes | None:
-    """ผู้จัดรถเพิ่มใบแทรกเข้างานหลัก: active ทันที ใช้รถและ พขร. ของชุด assignment ในงานหลัก
+def insert_job(app, dispatcher, assignment, location, reason, *, times=None, seen=None):
+    """ผู้จัดรถแทรกงานให้ พขร. ของชุด assignment และแก้เวลางานหลักได้พร้อมกัน
 
-    parent_times = เวลาใหม่ของงานหลัก (ไม่ระบุหรือเท่าเดิม = ไม่แก้) คืนเวลาเดิมของงานหลักถ้าแก้
-    Mongo ของระบบไม่มี transaction: เขียนเวลางานหลักก่อน แล้วถอยกลับถ้าบันทึกใบแทรกไม่ได้
+    times = เวลาใหม่ของงานหลัก (ไม่ระบุหรือเท่าเดิม = ไม่แก้) คืน (งานแทรก, เวลาเดิม หรือ None ถ้าเวลาไม่เปลี่ยน)
     """
-    if not can_create_insert(app.organization, dispatcher) or parent.organization != app.organization:
-        raise FlowError("ไม่มีสิทธิ์เพิ่มคำขอแทรก")
+    if not can_create_insert(app.organization, dispatcher):
+        raise FlowError("ไม่มีสิทธิ์แทรกงาน")
     if (
-        not can_insert_into(parent, dispatcher)
+        not can_insert_into(app, dispatcher)
         or assignment is None
-        or assignment.assignment_id not in {a.assignment_id for a in open_assignments(parent)}
+        or assignment.assignment_id not in {a.assignment_id for a in open_assignments(app)}
     ):
         raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
-    _check_seen(parent, seen)
+    _check_seen(app, seen)
 
-    before = TripTimes.of(parent)
-    main_times = parent_times or before
-    times = TripTimes.of(app)
-    if times.return_ <= times.departure:
-        raise FlowError(INSERT_END_NOT_AFTER_START)
-    if main_times != before:
-        check_times(parent, main_times)
-    if main_times.return_ is None or not _shares_a_day(times, main_times):
-        raise FlowError(INSERT_NOT_ON_MAIN_JOB_DAY)
-
-    _fill_insert(app, dispatcher, parent, assignment, is_overtime)
-    app.validate()
-
-    def conflicts_of_insert():
-        return schedule_conflicts(
-            app.organization,
-            times,
-            app.assignments,
-            exclude_ids=(app.id, parent.id),
-            is_insert=True,
-        )
-
-    conflicts = conflicts_of_insert()
-    if conflicts:
-        raise ScheduleConflictError(conflicts)
-
-    undo_parent = _write_times(parent, dispatcher, main_times) if main_times != before else None
-    try:
-        app.save()
-        conflicts = conflicts_of_insert()
-        if conflicts:
-            raise ScheduleConflictError(conflicts)
-        parent.reload()
-        fresh = parent.get_assignment(assignment.assignment_id)
-        if parent.status != "active" or fresh is None or fresh.is_closed or TripTimes.of(parent) != main_times:
-            raise ConcurrentChangeError(TRIP_CHANGED_RELOAD)
-    except Exception:
-        if app.id is not None:
-            models.CarReservation.objects(id=app.id).delete()
-        if undo_parent:
-            undo_parent()
-        raise
-    return before if undo_parent else None
-
-
-def _fill_insert(app, dispatcher, parent, assignment, is_overtime):
-    app.is_insert = True
-    app.insert_parent = parent
-    app.request_type = INSERT_REQUEST_TYPE
-    app.province_scope = INSERT_PROVINCE_SCOPE
-    app.assignments = [
-        models.car_reservations.CarAssignment(
-            car=assignment.car, driver=assignment.driver, is_overtime=bool(is_overtime)
-        )
-    ]
-    app.route_snapshot = list(INSERT_ROUTE)
-    app.current_step = len(app.route_snapshot)
-    app.status = "active"
-    is_acting = is_acting_for_step(app, dispatcher, "dispatcher")
-    app.step_approvals = [
-        models.car_reservations.StepApproval(
-            step_key="dispatcher",
-            label=step_label("dispatcher"),
-            decision="approved",
-            decided_by=dispatcher,
-            decided_at=datetime.datetime.now(),
-            comment=INSERT_COMMENT,
-            is_acting=is_acting,
-        )
-    ]
-    app.audit_logs = [
-        _new_log(
-            "submitted",
-            dispatcher,
-            step_key="dispatcher",
-            comment=INSERT_COMMENT,
-            is_acting=is_acting,
-        )
-    ]
+    before = TripTimes.of(app)
+    times = times or before
+    if times != before:
+        check_times(app, times)
+    inserted = models.car_reservations.InsertedJob(
+        assignment_id=assignment.assignment_id,
+        location=location,
+        reason=reason,
+        created_by=dispatcher,
+    )
+    inserted.validate()
+    log = _new_log(
+        "inserted",
+        dispatcher,
+        step_key="dispatcher",
+        comment=inserted.summary,
+        changes=_time_changes(app, times),
+        is_acting=is_acting_for_step(app, dispatcher, "dispatcher"),
+    )
+    _write_change(app, log, times, assignment=assignment, inserted=inserted)
+    return inserted, before if times != before else None
 
 
 # จำนวนงานสูงสุดที่ช่องค้นหางานหลักแสดงต่อครั้ง
@@ -1790,14 +1691,16 @@ def _save_if(app, **expected):
         raise ConcurrentChangeError(ALREADY_HANDLED)
 
 
-def _update_if(app, expected, values, log):
-    """เหมือน _save_if แต่ $set เฉพาะ values และ $push log เดียว ไม่ save ทั้งเอกสาร
+def _update_if(app, expected, values, log, push=None):
+    """เหมือน _save_if แต่ $set เฉพาะ values และ $push log เดียว (กับ push ถ้ามี) ไม่ save ทั้งเอกสาร
 
     ประวัติที่คนอื่นเพิ่มหลังจากเราโหลดคำขอ (เช่นผู้จัดรถแก้ OT หรือเปลี่ยนผู้อนุมัติ) จึงไม่ถูกเขียนทับ
     """
+    update = {"$push": {"audit_logs": log.to_mongo(), **(push or {})}}
+    if values:
+        update["$set"] = values
     result = models.CarReservation._get_collection().update_one(
-        {"_id": app.id, **expected},
-        {"$set": values, "$push": {"audit_logs": log.to_mongo()}},
+        {"_id": app.id, **expected}, update
     )
     if not result.matched_count:
         raise ConcurrentChangeError(ALREADY_HANDLED)

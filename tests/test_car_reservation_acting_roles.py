@@ -1,7 +1,5 @@
 """รักษาการใน role: อนุมัติได้เหมือนตัวจริง และประวัติ/PDF จำสถานะ ณ ตอนตัดสิน"""
 
-import datetime
-
 import pytest
 
 from kampan import models
@@ -9,7 +7,6 @@ from kampan.utils import car_reservation_flow as flow
 from tests.test_car_reservation_paper import (  # noqa: F401 (fixtures)
     mock_redis_queue,
     pdf_text,
-    type_details,
     world,
 )
 
@@ -157,33 +154,15 @@ def test_acting_director_name_replaces_the_one_printed_on_the_domestic_form(worl
     assert "(นิติธร ผู้อนุมัติ)" in text
 
 
-def _own_request(world, departure_hour):
-    """คำขอที่ผู้จัดรถสร้างเอง วันเดียวกับคำขอปกติของ world"""
-    return models.CarReservation(
-        organization=world.org,
-        creator=world.dispatcher,
-        requester_unit="หน่วยยานพาหนะ",
-        phone="081-234-5678",
-        request_type="domestic",
-        province_scope="in_province",
-        location="หาดใหญ่",
-        request_reason="ส่งเอกสาร",
-        departure_datetime=datetime.datetime(2026, 12, 3, departure_hour, 0),
-        return_datetime=datetime.datetime(2026, 12, 3, departure_hour + 1, 0),
-        passenger_number=1,
-        details=type_details("domestic"),
-    )
-
-
 def test_inserted_job_by_an_acting_dispatcher_is_recorded(world):
     main = world.reservation()
     set_acting(world, "dispatcher")
-    inserted = _own_request(world, 10)
 
-    flow.submit_insert(inserted, world.dispatcher, main, main.first_assignment)
+    flow.insert_job(main, world.dispatcher, main.first_assignment, "ท่าเรือ", "ส่งเอกสาร")
 
-    assert [a.is_acting for a in inserted.step_approvals] == [True]
-    assert "(รักษาการแทนผู้จัดรถ)" in detail_html(world, inserted)
+    log = main.audit_logs[-1]
+    assert (log.action, log.is_acting) == ("inserted", True)
+    assert log.get_step_display() == "รักษาการแทนผู้จัดรถ"
 
 
 def test_every_dispatcher_entry_in_the_history_says_acting(world):
