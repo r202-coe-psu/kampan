@@ -852,3 +852,163 @@ def test_the_form_tells_the_page_script_when_it_shows_rejected_values(world):
 
     page = lxml_html.fromstring(response.get_data(as_text=True))
     assert by_role(page, "finance-form")[0].get("data-unsaved") == "true"
+
+
+# --- ล็อกหลังเบิกแล้ว -------------------------------------------------------------
+
+reimbursement = utils.car_reservation_reimbursement
+
+
+def stored(world, reservation):
+    """ค่าดิบในฐานข้อมูลของเอกสารทุกใบของคำขอ"""
+    return {raw["doc"]: raw for raw in saved_records(world, reservation).as_pymongo()}
+
+
+@pytest.fixture
+def locked(world):
+    reservation = world.reservation()
+    save(world, reservation)
+    reimbursement.complete(reservation, world.finance)
+    return reservation
+
+
+@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("action", ["save", "download", "download_docx", None])
+def test_a_reimbursed_claim_ignores_every_posted_number(world, locked, action, doc):
+    before = stored(world, locked)
+    assert set(before) == {"travel"}
+    data = finance_data(memo_number="ศธ 999", meal_rate_1="9999")
+
+    world.client_for(world.finance).post(
+        finance_url(world, locked, doc), data={**data, **({"action": action} if action else {})}
+    )
+
+    assert stored(world, locked) == before
+
+
+def test_saving_a_reimbursed_claim_says_why_it_was_refused(world, locked):
+    response = world.client_for(world.finance).post(
+        finance_url(world, locked, "travel"), data={**finance_data(), "action": "save"}, follow_redirects=True
+    )
+    assert reimbursement.LOCKED in response.get_data(as_text=True)
+
+
+def test_a_reimbursed_claim_downloads_the_saved_values_and_is_recorded(world, locked):
+    client, url = world.client_for(world.finance), finance_url(world, locked, "travel")
+
+    pdf = client.post(url, data={"meal_rate_1": "9999", "meal_days_1": "1", "action": "download"})
+    word = client.post(url, data={"memo_date": "not-a-date", "action": "download_docx"})
+
+    assert "แปดร้อยสามสิบบาทถ้วน" in pdf_text(pdf)
+    assert "แปดร้อยสามสิบบาทถ้วน" in text_of(docx_root(word.data))
+    assert [log.comment[-6:].strip() for log in issued_logs(locked)] == ["(PDF)", "(Word)"]
+
+
+def test_a_reimbursed_claim_has_nothing_to_download_for_an_unsaved_document(world, locked):
+    response = world.client_for(world.finance).post(
+        finance_url(world, locked, "allowance"), data={"action": "download"}
+    )
+    assert response.status_code == 302
+    assert issued_logs(locked) == []
+    page = claim_page(world, locked, "allowance")
+    assert "ไม่มีเอกสารที่บันทึกไว้" in text_at(page, "nothing-saved")
+    assert page.xpath("//button[@name='action']") == []
+
+
+def test_a_reimbursed_claim_is_read_only_until_it_is_reopened(world, locked):
+    page = claim_page(world, locked)
+    assert len(page.xpath("//fieldset[@disabled]//input[@name='memo_number']")) == 1
+    assert page.xpath("//button[@value='save']") == []
+    assert page.xpath("//button[@name='action']/@value") == ["download_docx", "download"]
+    # ปุ่มดาวน์โหลดและ csrf อยู่นอกกล่องที่ปิดไว้
+    assert page.xpath("//fieldset[@disabled]//button[@name='action']") == []
+
+    reimbursement.reopen(locked, world.finance)
+
+    page = claim_page(world, locked)
+    assert page.xpath("//fieldset[@disabled]") == []
+    save(world, locked, memo_number="ศธ 999")
+    assert stored(world, locked)["travel"]["memo_number"] == "ศธ 999"
+
+
+def test_an_old_reimbursed_request_without_documents_is_locked_too(world):
+    reservation = world.reservation()
+    reservation.update(set__reimbursed_at=datetime.datetime(2026, 12, 1, 9, 0))
+
+    save_attempt = world.client_for(world.finance).post(
+        finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"}
+    )
+
+    assert save_attempt.status_code == 302
+    assert stored(world, reservation) == {}
+    page = claim_page(world, reservation)
+    assert len(by_role(page, "nothing-saved")) == 1 and len(by_role(page, "reopen")) == 1
+
+
+def complete_during_save(world, monkeypatch, reservation):
+    """อีกคนกดเบิกแล้วหลังจากการบันทึกนี้ตรวจสถานะไปแล้ว แต่ก่อนที่ค่าจะลงฐานข้อมูล"""
+    finance = utils.car_reservation_finance
+    write = finance.save_document
+
+    def completed_first(*args):
+        reimbursement.complete(
+            models.CarReservation.objects.get(id=reservation.id), world.org_admin
+        )
+        return write(*args)
+
+    monkeypatch.setattr(finance, "save_document", completed_first)
+
+
+@pytest.mark.parametrize("doc", ["travel", "allowance"])
+@pytest.mark.parametrize("action", ["save", "download"])
+def test_a_save_that_loses_the_race_with_complete_leaves_the_claim_as_it_was(
+    world, monkeypatch, doc, action
+):
+    reservation = world.reservation()
+    save(world, reservation)
+    before = stored(world, reservation)
+    assert set(before) == {"travel"}
+    complete_during_save(world, monkeypatch, reservation)
+
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation, doc),
+        data={**finance_data(memo_number="ศธ 999"), "action": action},
+        follow_redirects=True,
+    )
+
+    assert reservation.reload().reimbursed_at is not None
+    assert stored(world, reservation) == before
+    assert response.mimetype == "text/html"
+    assert reimbursement.LOCKED in response.get_data(as_text=True)
+
+
+def test_a_first_save_that_complete_already_counted_is_kept(world, monkeypatch):
+    """เบิกแล้วสำเร็จเพราะเห็นเอกสารใบนี้ใบเดียว: ลบทิ้งจะเหลือใบที่เบิกแล้วโดยไม่มีเอกสาร"""
+    reservation = world.reservation()
+    finance = utils.car_reservation_finance
+    write = finance.save_document
+
+    def completed_after(*args):
+        record = write(*args)
+        reimbursement.complete(models.CarReservation.objects.get(id=reservation.id), world.org_admin)
+        return record
+
+    monkeypatch.setattr(finance, "save_document", completed_after)
+    save(world, reservation)
+
+    assert reservation.reload().reimbursed_at is not None
+    assert set(stored(world, reservation)) == {"travel"}
+
+
+def test_a_download_prints_exactly_what_was_saved(world):
+    """ดาวน์โหลดก่อนและหลังล็อกต้องได้ยอดเดียวกัน แม้กรอกทศนิยมเกินที่ฐานข้อมูลเก็บ"""
+    reservation = world.reservation()
+    data = finance_data(meal_rate_1="1000", meal_days_1="0.335", meal_rate_2="", meal_days_2="")
+    first = world.client_for(world.finance).post(
+        finance_url(world, reservation, "travel"), data={**data, "action": "download"}
+    )
+    reimbursement.complete(reservation, world.finance)
+    again = world.client_for(world.finance).post(
+        finance_url(world, reservation, "travel"), data={"action": "download"}
+    )
+    assert pdf_text(first) == pdf_text(again)

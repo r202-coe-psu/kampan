@@ -190,6 +190,7 @@ def ids_with_saved_document(organization, reservations):
 def save_document(reservation, doc, form, user):
     """บันทึกค่าจากฟอร์มลงเอกสารของคำขอ/ประเภทนี้ (สร้างใหม่ถ้ายังไม่มี)"""
     now = datetime.datetime.now()
+    now = now.replace(microsecond=now.microsecond // 1000 * 1000)  # MongoDB เก็บแค่มิลลิวินาที
     record = saved_document(reservation, doc) or models.CarReservationFinanceDocument(
         organization=reservation.organization,
         reservation=reservation,
@@ -251,25 +252,27 @@ class FinanceData:
     evidence_count: int = 0
 
     @classmethod
-    def from_form(cls, form):
-        meal_rows = []
-        for rate, days in (
-            (form.meal_rate_1.data, form.meal_days_1.data),
-            (form.meal_rate_2.data, form.meal_days_2.data),
-        ):
-            if _decimal(rate) and _decimal(days):
-                meal_rows.append((cents(rate), _decimal(days)))
+    def from_record(cls, record):
+        """จากค่าที่บันทึกไว้ (CarReservationFinanceDocument) ไม่ใช่จากฟอร์ม: ดาวน์โหลดซ้ำจึงได้ยอดเดิมเสมอ"""
+        meal_rows = tuple(
+            (cents(rate), _decimal(days))
+            for rate, days in (
+                (record.meal_rate_1, record.meal_days_1),
+                (record.meal_rate_2, record.meal_days_2),
+            )
+            if _decimal(rate) and _decimal(days)
+        )
         return cls(
-            memo_number=form.memo_number.data or "",
-            memo_date=form.memo_date.data,
-            allowance_type=form.allowance_type.data or "",
-            allowance_days=_decimal(form.allowance_days.data),
-            allowance_amount=cents(form.allowance_amount.data),
-            lodging_days=_decimal(form.lodging_days.data),
-            lodging_amount=cents(form.lodging_amount.data),
-            vehicle_cost=cents(form.vehicle_cost.data),
-            meal_rows=tuple(meal_rows),
-            evidence_count=form.evidence_count.data or 0,
+            memo_number=record.memo_number or "",
+            memo_date=record.memo_date,
+            allowance_type=record.allowance_type or "",
+            allowance_days=_decimal(record.allowance_days),
+            allowance_amount=cents(record.allowance_amount),
+            lodging_days=_decimal(record.lodging_days),
+            lodging_amount=cents(record.lodging_amount),
+            vehicle_cost=cents(record.vehicle_cost),
+            meal_rows=meal_rows,
+            evidence_count=record.evidence_count or 0,
         )
 
     @property

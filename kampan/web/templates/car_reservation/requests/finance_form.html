@@ -31,7 +31,14 @@
         action="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">
     <h2 class="card-title text-lg">{{ doc_label }}</h2>
     {{ form.csrf_token }}
+    {% if locked and not saved %}
+    <p class="text-base-content/70" data-role="nothing-saved">ไม่มีเอกสารที่บันทึกไว้ ถ้าต้องการกรอกให้แก้กลับเป็นรอเบิกก่อน</p>
+    {% else %}
+    {% if locked %}
+    <div role="status" class="alert alert-info alert-soft text-sm" data-role="claim-locked"><i class="ph ph-lock-simple text-lg" aria-hidden="true"></i><span>ใบนี้เบิกแล้ว แก้ไขไม่ได้ ดาวน์โหลดเอกสารจากค่าที่บันทึกไว้ได้</span></div>
+    {% else %}
     <p class="text-sm text-base-content/60">กรอกตัวเลขที่ต้องการให้ปรากฏในเอกสาร ช่องที่เว้นว่างถือเป็น 0 ระบบคำนวณยอดรวมและจำนวนเงินตัวอักษรให้</p>
+    {% endif %}
     {% if saved %}
     <p class="text-sm text-base-content/70" data-role="finance-saved-at">
       บันทึกล่าสุดเมื่อ {{ saved.updated_date.strftime('%d/%m/%Y %H:%M') }} น.
@@ -39,6 +46,8 @@
     </p>
     {% endif %}
 
+    {# ปุ่มและ csrf อยู่นอก fieldset: ใบที่เบิกแล้วยังดาวน์โหลดได้ #}
+    <fieldset class="flex min-w-0 flex-col gap-4"{% if locked %} disabled{% endif %}>
     <section class="flex flex-col gap-2">
       <h3 class="font-semibold">อ้างอิงบันทึกอนุมัติ</h3>
       <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
@@ -81,16 +90,20 @@
         {{ renderer.render_number_field(form.evidence_count) }}
       </div>
     </section>
+    </fieldset>
 
     <div class="card-actions justify-end">
+      {% if not locked %}
       <button type="submit" name="action" value="save" class="btn btn-outline">บันทึก</button>
+      {% endif %}
       <button type="submit" name="action" value="download_docx" class="btn btn-outline btn-primary">
-        <i class="ph ph-file-doc"></i> บันทึกและดาวน์โหลด Word
+        <i class="ph ph-file-doc" aria-hidden="true"></i> {{ 'ดาวน์โหลด Word' if locked else 'บันทึกและดาวน์โหลด Word' }}
       </button>
       <button type="submit" name="action" value="download" class="btn btn-primary">
-        <i class="ph ph-file-pdf"></i> บันทึกและดาวน์โหลด PDF
+        <i class="ph ph-file-pdf" aria-hidden="true"></i> {{ 'ดาวน์โหลด PDF' if locked else 'บันทึกและดาวน์โหลด PDF' }}
       </button>
     </div>
+    {% endif %}
   </form>
 </div>
 

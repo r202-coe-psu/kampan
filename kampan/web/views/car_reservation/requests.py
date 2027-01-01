@@ -1331,43 +1331,57 @@ def finance_page(request_id):
     return redirect(claim_url(claim_request_or_abort(request_id)))
 
 
+def send_finance_document(reservation, doc, record, action):
+    """ไฟล์ของเอกสารเบิกจากค่าที่บันทึกไว้ (action อื่นนอกจาก download_docx = PDF) และลงประวัติการออกเอกสาร"""
+    user = current_user._get_current_object()
+    data = finance.FinanceData.from_record(record)
+    filename = finance_filename(reservation, doc)
+    if action == "download_docx":
+        content = utils.car_reservation_finance_docx.render(doc, reservation, data)
+        kind, mimetype = "Word", DOCX_MIMETYPE
+        filename = filename.removesuffix(".pdf") + ".docx"
+    else:
+        content = finance.render(doc, reservation, data)
+        kind, mimetype = "PDF", "application/pdf"
+    flow.log_document_issued(reservation, user, f"{finance.DOCUMENT_LABELS[doc]} ({kind})")
+    return send_file(
+        io.BytesIO(content), mimetype=mimetype, as_attachment=True, download_name=filename
+    )
+
+
+def post_locked_claim(reservation, doc, saved):
+    """POST ของใบที่เบิกแล้ว: ไม่อ่านตัวเลขจาก request เลย ดาวน์โหลดได้จากค่าที่บันทึกไว้เท่านั้น"""
+    if not forms.post_action.PostActionForm().validate_on_submit():
+        abort(400)
+    action = request.form.get("action")
+    if action == "save" or saved is None:
+        flash(reimbursement.LOCKED, "error")
+        return redirect(claim_url(reservation, doc))
+    return send_finance_document(reservation, doc, saved, action)
+
+
 @module.route("/<request_id>/finance/<doc>", methods=["GET", "POST"])
 @acl.organization_roles_required(*finance.FINANCE_ROLES)
 def finance_document(request_id, doc):
+    """หน้าเบิก: สรุปเที่ยว ฟอร์มของเอกสาร doc (แต่ละเอกสารเป็นแท็บ) และปุ่มเบิกแล้ว/แก้กลับ"""
     reservation = claim_request_or_abort(request_id)
     if doc not in finance.documents_for(reservation.request_type):
         abort(404)
     saved = finance.saved_document(reservation, doc)
+    if request.method == "POST" and reservation.reimbursed_at is not None:
+        return post_locked_claim(reservation, doc, saved)
     form = forms.car_reservation_finance.FinanceForm(obj=saved)
     if form.validate_on_submit():
-        saved = finance.save_document(
-            reservation, doc, form, current_user._get_current_object()
-        )
+        try:
+            saved = reimbursement.save_document(
+                reservation, doc, form, current_user._get_current_object()
+            )
+        except flow.FlowError as error:
+            flash(str(error), "error")
+            return redirect(claim_url(reservation, doc))
         action = request.form.get("action")
-        user = current_user._get_current_object()
-        if action == "download_docx":
-            data = finance.FinanceData.from_form(form)
-            docx = utils.car_reservation_finance_docx.render(doc, reservation, data)
-            flow.log_document_issued(
-                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (Word)"
-            )
-            return send_file(
-                io.BytesIO(docx),
-                mimetype=DOCX_MIMETYPE,
-                as_attachment=True,
-                download_name=finance_filename(reservation, doc).removesuffix(".pdf") + ".docx",
-            )
         if action != "save":
-            pdf = finance.render(doc, reservation, finance.FinanceData.from_form(form))
-            flow.log_document_issued(
-                reservation, user, f"{finance.DOCUMENT_LABELS[doc]} (PDF)"
-            )
-            return send_file(
-                io.BytesIO(pdf),
-                mimetype="application/pdf",
-                as_attachment=True,
-                download_name=finance_filename(reservation, doc),
-            )
+            return send_finance_document(reservation, doc, saved, action)
         flash(f"บันทึก{finance.DOCUMENT_LABELS[doc]}แล้ว", "success")
         return redirect(claim_url(reservation, doc))
     documents = finance.documents_for_reservation(reservation)
@@ -1388,4 +1402,5 @@ def finance_document(request_id, doc):
         has_actual_times=finance.has_actual_times(reservation),
         form=form,
         saved=saved,
+        locked=reservation.reimbursed_at is not None,
     )

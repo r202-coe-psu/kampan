@@ -15,6 +15,7 @@ NOT_ALLOWED = "ไม่มีสิทธิ์ดำเนินการเ�
 MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
 DOCUMENT_REQUIRED = "ต้องบันทึกเอกสารอย่างน้อย 1 ใบก่อนกดเบิกแล้ว"
+LOCKED = "ใบนี้เบิกแล้ว แก้ไขไม่ได้ ถ้าต้องแก้ตัวเลขให้แก้กลับเป็นรอเบิกก่อน"
 
 CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
 CLOSE_DISPUTED_WARNING = "ผู้ขอแจ้งว่าเวลาปิดงานไม่ถูกต้อง"
@@ -190,6 +191,32 @@ def complete(app, user):
         expected=WAITING,
         values={"reimbursed_at": datetime.datetime.now(), "reimbursed_by": user.to_dbref()},
     )
+
+
+def save_document(app, doc, form, user):
+    """บันทึกเอกสารเบิกของใบที่ยังไม่ "เบิกแล้ว" คืนเอกสารตามที่ฐานข้อมูลเก็บ
+
+    ยอดอยู่คนละ collection กับสถานะ จึงเขียนแบบมีเงื่อนไขใน update เดียวไม่ได้: เขียนแล้วตรวจสถานะซ้ำ
+    ถ้ามีคนกดเบิกแล้วคั่นกลาง คืนค่าเดิมที่เขาเห็นตอนยืนยัน แล้วแจ้งว่าไม่ได้บันทึก
+    """
+    if app.reimbursed_at is not None:
+        raise flow.FlowError(LOCKED)
+    documents = models.CarReservationFinanceDocument._get_collection()
+    record = finance.saved_document(app, doc)
+    previous = documents.find_one({"_id": record.id}) if record else None
+    record = finance.save_document(app, doc, form, user)
+    app.reload()
+    if app.reimbursed_at is not None:
+        # updated_date: แตะเฉพาะฉบับที่การเรียกนี้เขียน
+        mine = {"_id": record.id, "updated_date": record.updated_date}
+        if previous:
+            documents.replace_one(mine, previous)
+            raise flow.FlowError(LOCKED)
+        if len(finance.saved_docs(app)) > 1:
+            documents.delete_one(mine)
+            raise flow.FlowError(LOCKED)
+        # เป็นเอกสารใบเดียวของคำขอ: complete() ผ่านได้เพราะเห็นใบนี้แล้ว การบันทึกนี้จึงมาก่อน เก็บไว้
+    return record.reload()
 
 
 def reopen(app, user):
