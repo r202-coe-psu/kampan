@@ -91,6 +91,7 @@ AUDIT_ACTIONS = [
     ("started", "เริ่มงาน"),
     ("completed", "ปิดงาน"),
     ("overtime_changed", "เปลี่ยนสถานะงานนอกเวลา"),
+    ("time_changed", "แก้เวลางาน"),
     ("vehicle_count_reduced", "ลดจำนวนรถ"),
     ("close_confirmed", "ผู้ขอยืนยันเวลาปิดงาน"),
     ("close_disputed", "ผู้ขอแจ้งเวลาปิดงานไม่ถูกต้อง"),
@@ -308,6 +309,8 @@ class CarReservation(me.Document):
             ("organization", "assignments.car", "status", "departure_datetime"),
             ("organization", "assignments.driver", "status", "departure_datetime"),
             ("organization", "creator", "-created_date"),
+            # งานแทรกของงานหลัก (หน้ารายละเอียด)
+            {"fields": ["insert_parent"], "sparse": True},
             # คำขอรอเบิกและ badge: reimbursed_at มาก่อน จึงไม่ต้องอ่านใบที่เบิกแล้วซึ่งสะสมขึ้นเรื่อย ๆ
             ("organization", "reimbursed_at", "-reimbursement_sent_at", "-id"),
         ],
@@ -352,6 +355,8 @@ class CarReservation(me.Document):
     # คำขอแทรก: ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น ไม่ผ่านการอนุมัติ
     is_insert = me.BooleanField(default=False)
     insert_scope = me.StringField(choices=INSERT_SCOPES)
+    # งานหลักที่ใบแทรกนี้แทรกเข้าไป (ว่าง = ไม่ใช่ใบแทรก หรือใบแทรกเก่าก่อนมีฟิลด์นี้)
+    insert_parent = me.ReferenceField("CarReservation", dbref=True)
 
     status = me.StringField(default="pending", choices=RESERVATION_STATUS)
     route_snapshot = me.ListField(me.StringField())  # เส้นทางอนุมัติที่ตรึงไว้ตอนยื่น
