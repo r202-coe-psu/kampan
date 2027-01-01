@@ -785,6 +785,25 @@ def test_all_jobs_lists_approved_and_completed_requests_newest_first(world, crea
     assert listed(open_page(world, world.dispatcher, "all", status="pending")) == expected
 
 
+def test_all_jobs_shows_the_type_of_each_request_as_a_coloured_badge(world):
+    for request_type in ("domestic", "airport", "welfare", "abroad"):
+        world.reservation(request_type=request_type)
+
+    doc = open_page(world, world.dispatcher, "all")
+
+    badges = {
+        badge.get("data-request-type"): (badge.text_content(), badge.get("class"))
+        for badge in doc.xpath("//table//*[@data-request-type]")
+    }
+    assert {key: text for key, (text, _) in badges.items()} == {
+        "domestic": "ในประเทศ",
+        "airport": "รับ-ส่งสนามบิน",
+        "welfare": "สวัสดิการ",
+        "abroad": "ต่างประเทศ",
+    }
+    assert all(f"request-type-{key}" in css for key, (_, css) in badges.items())
+
+
 @pytest.mark.parametrize(
     "sort, selected, expected",
     [

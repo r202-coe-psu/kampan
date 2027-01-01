@@ -82,6 +82,7 @@
         <thead>
           <tr>
             <th>วัตถุประสงค์</th>
+            <th class="text-center">ประเภท</th>
             <th class="text-center">ปลายทาง</th>
             <th class="text-center">วันออกเดินทาง</th>
             <th class="text-center">สถานะ</th>
@@ -97,9 +98,10 @@
                  href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">{{ reservation.request_reason }}</a>
               {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
               {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
-              <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+              <p class="text-sm text-base-content/60">{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}</p>
               <p class="text-sm text-base-content/60">ยื่นเมื่อ {{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</p>
             </td>
+            <td class="text-center">{{ status_badge.request_type(reservation) }}</td>
             <td class="text-center">{{ reservation.location }}</td>
             <td class="text-center whitespace-nowrap">{{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</td>
             <td class="text-center">{{ status_badge.render(reservation) }}</td>
@@ -128,18 +130,17 @@
             <span class="shrink-0">{{ status_badge.render(reservation) }}</span>
           </div>
           <div class="text-sm text-base-content/70">
-            <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }} · {{ reservation.get_request_type_display() }}</p>
+            <p>{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}</p>
             <p>ยื่นเมื่อ {{ reservation.created_date.strftime('%d/%m/%Y %H:%M') }} น.</p>
             <p class="break-words">ปลายทาง: {{ reservation.location }}</p>
             <p>วันออกเดินทาง: {{ reservation.departure_datetime.strftime('%d/%m/%Y %H:%M') }} น.</p>
           </div>
-          {% if reservation.is_urgent or reservation.is_insert or reservation.reimbursement_sent_at %}
           <div class="flex flex-wrap gap-2">
+            {{ status_badge.request_type(reservation) }}
             {% if reservation.is_urgent %}{{ status_badge.urgent() }}{% endif %}
             {% if reservation.is_insert %}{{ status_badge.insert() }}{% endif %}
             {{ ReimbursementStatus(reservation) }}
           </div>
-          {% endif %}
           {{ ManagerAction(reservation, class='btn-block', tooltip='tooltip-top') }}
           {# จอสัมผัสไม่มี hover จึงเขียนเหตุผลที่กดไม่ได้ไว้ใต้ปุ่มด้วย #}
           {% if reservation.status == 'active' %}<p class="text-center text-xs text-base-content/60">ต้องปิดงานก่อน</p>{% endif %}

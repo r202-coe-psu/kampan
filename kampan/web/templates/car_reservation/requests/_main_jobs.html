@@ -1,4 +1,5 @@
 {# ผลค้นหางานหลัก หนึ่งรายการต่อรถหนึ่งคัน ลิงก์เปิดหน้าเดิมพร้อมงานที่เลือก ถ้ามี JS จะโหลดเฉพาะส่วนงานหลัก #}
+{% import '/car_reservation/components/status_badge.html' as status_badge %}
 {% if main_jobs %}
 <ul class="divide-y divide-base-300" data-role="main-job-list">
   {% for job in main_jobs %}
@@ -11,7 +12,7 @@
        hx-target="#main-job" hx-swap="innerHTML">
       <span class="flex flex-wrap items-center gap-x-2">
         <span class="min-w-0 break-words font-medium">{{ reservation.request_reason or reservation.location }}</span>
-        <span class="badge badge-ghost badge-sm whitespace-nowrap">{{ job_type_labels[reservation.request_type] }}</span>
+        {{ status_badge.request_type(reservation) }}
       </span>
       <span class="text-sm text-base-content/70">{{ job.times.window }} · {{ job.assignment.car.license_plate }} · พขร. {{ job.assignment.driver.get_name() }}</span>
       <span class="break-words text-sm text-base-content/60">{{ reservation.location }} · ผู้ขอ {{ reservation.creator.get_name() if reservation.creator else '-' }}</span>

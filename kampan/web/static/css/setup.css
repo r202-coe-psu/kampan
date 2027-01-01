@@ -271,6 +271,24 @@ fieldset {
   }
 }
 
+/* สีป้ายประเภทใบขอใช้รถ: เลี่ยงเขียว/ส้ม/แดงซึ่งเป็นสีของป้ายสถานะ
+   ตั้งแค่ --badge-color แล้วให้ .vehicle-badges ด้านล่างผสมเป็นพื้นจาง ตัวอักษรเข้ม เหมือนป้ายอื่น */
+.request-type-domestic {
+  --badge-color: oklch(55% 0.18 262);
+}
+
+.request-type-airport {
+  --badge-color: oklch(62% 0.13 205);
+}
+
+.request-type-welfare {
+  --badge-color: oklch(62% 0.2 350);
+}
+
+.request-type-abroad {
+  --badge-color: oklch(55% 0.2 300);
+}
+
 /* เขียวโทนเข้ม (ใกล้ green-700) สำหรับ stepper / ป้ายสถานะ / timeline ของระบบรถ
    เขียวของธีม (72% lightness) สว่างจนแสบตาและตัวอักษรบนพื้นเขียวอ่านยาก */
 .tone-deep-success {

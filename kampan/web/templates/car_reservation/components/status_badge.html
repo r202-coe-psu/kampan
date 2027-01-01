@@ -1,5 +1,5 @@
 {# ป้ายสถานะคำขอของระบบจองรถออนไลน์ แยกจากของระบบ DIIS เพื่อปรับหน้าตาได้อิสระ
-   หลักสีของ badge ทั้งระบบจองรถ: ใช้ badge-sm เสมอ และใช้สีบอกสถานะเท่านั้น
+   หลักสีของ badge ทั้งระบบจองรถ: ใช้ badge-sm เสมอ และใช้สีบอกสถานะ (ยกเว้นป้ายประเภทใบขอ ซึ่งมีชุดสีของตัวเอง)
    warning = รอคนดำเนินการ, success = อนุมัติ/ใช้งานได้/ว่าง, error = ไม่อนุมัติ/เร่งด่วน,
    neutral = จบแล้ว, ghost = ข้อมูลประกอบ (บทบาท, OT, คำขอแทรก, จำนวน) และสถานะที่ไม่ใช้งานแล้ว #}
 {% macro render(reservation, compact=false) %}
@@ -17,6 +17,13 @@
         title="สถานะ: {{ reservation.get_status_display() }}">
     {{ reservation.get_status_display() }}
   </span>
+{% endmacro %}
+
+{# ป้ายประเภทใบขอ: ชื่อสั้น แยกสีตามประเภท (.request-type-* ใน setup.css) ชื่อเต็มอยู่ใน title #}
+{% macro request_type(reservation) %}
+  <span class="badge badge-sm request-type-{{ reservation.request_type }} whitespace-nowrap font-medium align-middle"
+        data-request-type="{{ reservation.request_type }}"
+        title="{{ reservation.get_request_type_display() }}">{{ job_type_labels[reservation.request_type] }}</span>
 {% endmacro %}
 
 {# ป้ายเร่งด่วน ใช้หน้าตาเดียวกันทุกหน้า (รายการ กล่องรับเรื่อง รายละเอียด ปฏิทิน) #}

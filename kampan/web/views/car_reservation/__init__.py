@@ -52,6 +52,14 @@ def register_assignment_reveal_business_days(state):
     )
 
 
+@module.record_once
+def register_job_type_labels(state):
+    """ชื่อสั้นของประเภทใบขอ: เป็น Jinja global ด้วยเหตุผลเดียวกับข้างบน (ใช้ใน status_badge.request_type)"""
+    state.app.jinja_env.globals["job_type_labels"] = dict(
+        utils.car_reservation_flow.JOB_TYPE_CHOICES
+    )
+
+
 @module.context_processor
 def inject_is_driver():
     """เห็นเมนูงานขับรถของฉันไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
@@ -160,10 +168,9 @@ def inject_feedback_link():
 
 @module.context_processor
 def inject_trip_labels():
-    """ชื่อสั้นของประเภทใบขอ และช่วงเวลาของคำขอแบบบรรทัดเดียว"""
+    """ช่วงเวลาของคำขอแบบบรรทัดเดียว"""
     flow = utils.car_reservation_flow
     return {
-        "job_type_labels": dict(flow.JOB_TYPE_CHOICES),
         "trip_window": lambda reservation: flow.TripTimes.of(reservation).window,
     }
 
