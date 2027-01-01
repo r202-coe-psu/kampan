@@ -750,7 +750,7 @@ def test_every_request_row_and_card_shows_when_it_was_requested(world, user_attr
     assert "วันที่ขอ: 25/12/2030 14:05 น." in words(find(doc, "*", data_role="request-card")[0])
 
 
-def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
+def test_unread_counters_use_the_same_soft_style_as_the_other_vehicle_badges():
     import pathlib
 
     templates = pathlib.Path(__file__).parent.parent / "kampan/web/templates/car_reservation"
@@ -760,9 +760,9 @@ def test_unread_counters_opt_out_of_the_soft_vehicle_badge_style():
         ("notifications/index.html", 'data-role="unread-tab-count"'),
     ]:
         line = next(l for l in (templates / name).read_text().splitlines() if marker in l)
-        assert "badge-solid" in line, name
+        assert "badge badge-error" in line and "badge-solid" not in line, name
     css = (templates.parent.parent / "static/css/setup.css").read_text()
-    assert ".vehicle-badges .badge:not(.role-badge, .module-badge, .badge-solid)" in css
+    assert ".vehicle-badges .badge:not(.role-badge, .module-badge) {" in css
 
 
 # ---- เตือนรถมินิบัสตอนเลือกประเภทรถ ----------------------------------------------
