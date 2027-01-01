@@ -20,6 +20,7 @@
     {{ renderer.render_field(time_form.return_time) }}
     {{ renderer.render_field(time_form.pickup_time) }}
   </div>
-  <div data-role="time-check" aria-live="polite">{% include "/car_reservation/requests/_time_check.html" %}</div>
+  {# ในหน้าต่างแก้เวลา ไม่บอกว่ายังไม่ได้แก้ แสดงเฉพาะผลตรวจของเวลาที่แก้แล้ว #}
+  <div {% if in_dialog %}class="has-data-[state=unchanged]:hidden"{% endif %} data-role="time-check" aria-live="polite">{% include "/car_reservation/requests/_time_check.html" %}</div>
 </div>
 <script>initDatePickersIn(document.querySelector('[data-role="time-change"]'));</script>
