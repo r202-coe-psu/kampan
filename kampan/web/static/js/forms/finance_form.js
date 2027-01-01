@@ -67,7 +67,8 @@ document.addEventListener("DOMContentLoaded", () => {
     buttons.forEach((item) => (item.disabled = false));
     if (done) {
       leaving = true;
-      setTimeout(() => window.location.reload(), 300); // ให้เบราว์เซอร์รับไฟล์ก่อน
+      // ไม่ใช้ reload(): หน้าที่แสดงค่าที่ไม่ผ่านการตรวจมาจาก POST จะถูกส่งซ้ำด้วยค่าเก่า
+      setTimeout(() => window.location.assign(form.getAttribute("action")), 300); // ให้เบราว์เซอร์รับไฟล์ก่อน
       return;
     }
     // ค่าไม่ผ่านการตรวจหรือเครือข่ายล่ม: ส่งแบบปกติเพื่อแสดงหน้าที่ server ตอบ
