@@ -27,7 +27,7 @@
     {% endfor %}
   </div>
   {# autocomplete=off: เบราว์เซอร์ต้องไม่เติมค่าที่เคยพิมพ์กลับมาเองตอนรีเฟรช สคริปต์จะคิดว่าเป็นค่าที่บันทึกแล้ว #}
-  <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if form.errors %} data-unsaved="true"{% endif %}
+  <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if not locked %} data-editable{% endif %}{% if form.errors %} data-unsaved="true"{% endif %}
         action="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">
     <h2 class="card-title text-lg">{{ doc_label }}</h2>
     {{ form.csrf_token }}
@@ -35,7 +35,7 @@
     <p class="text-base-content/70" data-role="nothing-saved">ไม่มีเอกสารที่บันทึกไว้ ถ้าต้องการกรอกให้แก้กลับเป็นรอเบิกก่อน</p>
     {% else %}
     {% if locked %}
-    <div role="status" class="alert alert-info alert-soft text-sm" data-role="claim-locked"><i class="ph ph-lock-simple text-lg" aria-hidden="true"></i><span>ใบนี้เบิกแล้ว แก้ไขไม่ได้ ดาวน์โหลดเอกสารจากค่าที่บันทึกไว้ได้</span></div>
+    <div role="status" class="alert text-sm" data-role="claim-locked"><i class="ph ph-lock-simple text-lg" aria-hidden="true"></i><span>ใบนี้เบิกแล้ว แก้ไขไม่ได้ ดาวน์โหลดเอกสารจากค่าที่บันทึกไว้ได้</span></div>
     {% else %}
     <p class="text-sm text-base-content/60">กรอกตัวเลขที่ต้องการให้ปรากฏในเอกสาร ช่องที่เว้นว่างถือเป็น 0 ระบบคำนวณยอดรวมและจำนวนเงินตัวอักษรให้</p>
     {% endif %}
@@ -46,13 +46,13 @@
     </p>
     {% endif %}
 
-    {# ปุ่มและ csrf อยู่นอก fieldset: ใบที่เบิกแล้วยังดาวน์โหลดได้ #}
-    <fieldset class="flex min-w-0 flex-col gap-4"{% if locked %} disabled{% endif %}>
+    {# ปุ่มและ csrf อยู่นอก fieldset: ใบที่เบิกแล้วยังดาวน์โหลดได้ ตัวเลขที่ล็อกต้องยังอ่านชัด ไม่จางแบบช่อง disabled ทั่วไป #}
+    <fieldset class="flex min-w-0 flex-col gap-4{% if locked %} [&_:disabled]:text-base-content [&_:disabled]:placeholder:text-transparent{% endif %}"{% if locked %} disabled{% endif %}>
     <section class="flex flex-col gap-2">
       <h3 class="font-semibold">อ้างอิงบันทึกอนุมัติ</h3>
       <div class="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
         {{ renderer.render_field(form.memo_number) }}
-        {{ renderer.date_field(form.memo_date) }}
+        {{ renderer.date_field(form.memo_date, placeholder_text='-' if locked else '') }}
       </div>
     </section>
 
@@ -109,4 +109,8 @@
 
 {{ ClaimActions(reservation, organization, post_form.csrf_token, doc, saved_labels) }}
 </div>
+{% endblock %}
+
+{% block additional_js %}
+<script src="{{ 'js/forms/finance_form.js' | static_url }}"></script>
 {% endblock %}
