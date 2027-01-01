@@ -38,12 +38,21 @@ class FinanceForm(ThaiFlaskForm):
     lodging_days = money_field("ค่าเช่าที่พัก จำนวน (วัน)", step="0.5")
     lodging_amount = money_field("ค่าเช่าที่พัก รวม (บาท)")
     vehicle_cost = money_field("ค่าพาหนะ (บาท)")
-    meal_rate_1 = money_field("เงินช่วยเหลือค่าอาหาร พขร. แถว 1 อัตรา (บาท/วัน)")
-    meal_days_1 = money_field("เงินช่วยเหลือค่าอาหาร พขร. แถว 1 จำนวน (วัน)", step="0.5")
-    meal_rate_2 = money_field("เงินช่วยเหลือค่าอาหาร พขร. แถว 2 อัตรา (บาท/วัน)")
-    meal_days_2 = money_field("เงินช่วยเหลือค่าอาหาร พขร. แถว 2 จำนวน (วัน)", step="0.5")
     evidence_count = fields.IntegerField(
         "จำนวนเอกสารหลักฐาน (ฉบับ)",
         validators=[validators.Optional(), validators.NumberRange(min=0)],
         widget=widgets.NumberInput(min=0),
     )
+
+    @property
+    def meals(self):
+        """[(ช่องอัตรา, ช่องจำนวนวัน, แสดงไหม)]: แสดงถึงรายการสุดท้ายที่มีค่า อย่างน้อยหนึ่งรายการ ที่เหลือรอกดเพิ่ม"""
+        pairs = [(self[rate], self[days]) for rate, days in finance.MEAL_FIELDS]
+        filled = [n for n, pair in enumerate(pairs) if any(f.data is not None or f.errors for f in pair)]
+        last = max(filled, default=0)
+        return [(rate, days, n <= last) for n, (rate, days) in enumerate(pairs)]
+
+
+for _rate, _days in finance.MEAL_FIELDS:
+    setattr(FinanceForm, _rate, money_field("อัตรา (บาท/วัน)"))
+    setattr(FinanceForm, _days, money_field("จำนวน (วัน)", step="0.5"))

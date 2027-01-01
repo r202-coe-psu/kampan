@@ -668,6 +668,53 @@ def test_the_receipt_page_is_centred_on_the_paper(world):
     assert text_of(title) == "ใบสำคัญรับเงิน"
 
 
+SIX_MEALS = {
+    f"meal_{part}_{n}": value
+    for n in range(1, 7)
+    for part, value in (("rate", str(100 * n)), ("days", "1"))
+}
+
+
+def test_six_meal_items_are_saved_shown_again_and_all_printed(world):
+    reservation = world.reservation()
+    data = finance_data(**ALL_CLAIM_ITEMS, **SIX_MEALS)
+    response = world.client_for(world.finance).post(finance_url(world, reservation, "travel"), data=data)
+
+    receipt = PdfReader(io.BytesIO(response.data)).pages[2].extract_text()
+    for amount in ("100", "200", "300", "400", "500", "600", "6,300"):
+        assert amount in receipt
+    page = claim_page(world, reservation, "travel")
+    assert [f.get("value") for f in page.xpath("//input[starts-with(@name, 'meal_rate_')]")] == [
+        "100.00", "200.00", "300.00", "400.00", "500.00", "600.00",
+    ]
+    assert not page.xpath("//*[@data-role='meal-item'][@hidden]")
+
+    root = docx_root(download_docx(world, reservation, "travel", **ALL_CLAIM_ITEMS, **SIX_MEALS).data)
+    (header,) = [row for row in root.iter(W + "tr") if text_of(row).startswith("รายการ")]
+    descriptions, amounts, _ = header.getnext().findall(W + "tc")
+    assert len([p for p in descriptions.findall(W + "p") if text_of(p).strip()]) == 9
+    assert [text_of(p) for p in amounts.findall(W + "p") if text_of(p).strip()] == [
+        "2,000", "1,500", "700", "100", "200", "300", "400", "500", "600",
+    ]
+
+
+def test_a_new_claim_shows_one_meal_item_and_hides_the_spare_ones(world):
+    page = claim_page(world, world.reservation(), "travel")
+    items = page.xpath("//*[@data-role='meal-item']")
+    assert [item.get("hidden") is None for item in items] == [True] + [False] * 5
+    assert page.xpath("//button[@data-role='add-meal']")
+    assert "แถว" not in page.xpath("string(//form[@data-role='finance-form'])")
+
+
+def test_meal_items_saved_apart_are_all_visible(world):
+    """ค่าที่บันทึกไว้ต้องไม่ถูกซ่อน แม้รายการก่อนหน้าจะว่าง"""
+    reservation = world.reservation()
+    save(world, reservation, "travel", meal_rate_1="", meal_days_1="", meal_rate_2="", meal_days_2="",
+         meal_rate_3="300", meal_days_3="1")
+    items = claim_page(world, reservation, "travel").xpath("//*[@data-role='meal-item']")
+    assert [item.get("hidden") is None for item in items] == [True] * 3 + [False] * 3
+
+
 def test_word_document_has_none_of_the_sample_values_of_the_original(world):
     for doc in ("travel", "allowance"):
         text = text_of(docx_root(download_docx(world, world.reservation(), doc).data))

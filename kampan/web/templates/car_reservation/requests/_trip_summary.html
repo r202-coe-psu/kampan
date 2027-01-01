@@ -11,7 +11,7 @@
       <a class="link link-primary text-sm" data-role="view-request"
          href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ดูใบขอฉบับเต็ม</a>
     </div>
-    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2 xl:grid-cols-1 xl:gap-y-2">
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2 xl:grid-cols-1 xl:gap-y-2 xl:[&>div]:flex xl:[&>div]:gap-3 xl:[&_dd]:min-w-0 xl:[&_dt]:w-24 xl:[&_dt]:shrink-0">
       {% call Item('ประเภทใบ') %}{{ reservation.get_request_type_display() }}{% endcall %}
       {% call Item('ผู้ขอ') %}{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}{% if reservation.requester_unit %} · {{ reservation.requester_unit }}{% endif %}{% endcall %}
       {% call Item('วัตถุประสงค์') %}{{ reservation.request_reason or '-' }}{% endcall %}

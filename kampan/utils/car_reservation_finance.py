@@ -140,6 +140,11 @@ def documents_for_reservation(reservation):
     return [(doc, DOCUMENT_LABELS[doc]) for doc in documents_for(reservation.request_type)]
 
 
+# เงินช่วยเหลือค่าอาหาร พขร. กรอกได้สูงสุดกี่รายการ: รวมอีก 3 รายการ (เบี้ยเลี้ยง ที่พัก พาหนะ) ต้องไม่ล้นตารางในใบสำคัญรับเงิน
+# เพิ่มแล้วต้องเพิ่มฟิลด์ meal_rate_N/meal_days_N ใน CarReservationFinanceDocument ด้วย
+MAX_MEALS = 6
+MEAL_FIELDS = tuple((f"meal_rate_{n}", f"meal_days_{n}") for n in range(1, MAX_MEALS + 1))
+
 # ช่องของฟอร์มที่บันทึกลง CarReservationFinanceDocument (ชื่อเดียวกันทั้งสองฝั่ง)
 SAVED_FIELDS = (
     "memo_number",
@@ -150,10 +155,7 @@ SAVED_FIELDS = (
     "lodging_days",
     "lodging_amount",
     "vehicle_cost",
-    "meal_rate_1",
-    "meal_days_1",
-    "meal_rate_2",
-    "meal_days_2",
+    *(name for pair in MEAL_FIELDS for name in pair),
     "evidence_count",
 )
 
@@ -247,7 +249,7 @@ class FinanceData:
     lodging_days: Decimal = Decimal(0)
     lodging_amount: Decimal = Decimal(0)
     vehicle_cost: Decimal = Decimal(0)
-    # เงินช่วยเหลือค่าอาหาร พขร.: (อัตราต่อวัน, จำนวนวัน) สูงสุด 2 แถว ตามใบสำคัญรับเงิน
+    # เงินช่วยเหลือค่าอาหาร พขร.: (อัตราต่อวัน, จำนวนวัน) สูงสุด MAX_MEALS รายการ
     meal_rows: tuple = ()
     evidence_count: int = 0
 
@@ -256,10 +258,7 @@ class FinanceData:
         """จากค่าที่บันทึกไว้ (CarReservationFinanceDocument) ไม่ใช่จากฟอร์ม: ดาวน์โหลดซ้ำจึงได้ยอดเดิมเสมอ"""
         meal_rows = tuple(
             (cents(rate), _decimal(days))
-            for rate, days in (
-                (record.meal_rate_1, record.meal_days_1),
-                (record.meal_rate_2, record.meal_days_2),
-            )
+            for rate, days in ((record[rate], record[days]) for rate, days in MEAL_FIELDS)
             if _decimal(rate) and _decimal(days)
         )
         return cls(

@@ -59,6 +59,7 @@ WORDS_EXTRA_DOTS = 55
 PAGE_BREAK_BEFORE = {"-2-", "ใบสำคัญรับเงิน"}
 PAGE_MARGIN_TOP = "700"
 PAGE_MARGIN_BOTTOM = "400"
+RECEIPT_LINES = 11  # บรรทัดในช่องรายการของใบสำคัญรับเงิน (บรรทัดแรกว่าง) สูงเท่าตารางในฟอร์ม PDF
 RECEIPT_TEXT_INDENT = 993  # ระยะเยื้องซ้าย (twip) ของย่อหน้าเหนือตารางในใบสำคัญรับเงินต้นฉบับ
 
 CHECKED_BOX = ("Wingdings 2", "F052")
@@ -379,11 +380,26 @@ def _satang(amount):
     return f"{baht:,}", f"{satang:02d}" if satang else "-"
 
 
-def _write_line(tc, index, text):
-    """เขียนย่อหน้าที่ index ของช่อง: ต้นฉบับมีย่อหน้าพอแค่สองรายการในช่องจำนวนเงิน ไม่พอจึงทำซ้ำย่อหน้าสุดท้าย"""
-    while len(paragraphs := tc.findall(W + "p")) <= index:
+def _ensure_lines(tc, count):
+    """เติมย่อหน้าว่างให้ครบ count (เรียกก่อนเขียนค่า เพราะทำซ้ำจากย่อหน้าสุดท้าย)"""
+    while len(paragraphs := tc.findall(W + "p")) < count:
         paragraphs[-1].addnext(copy.deepcopy(paragraphs[-1]))
-    fill(tc, text, index)
+
+
+def _single_spaced(tc):
+    for paragraph in tc.findall(W + "p"):
+        properties = paragraph.find(W + "pPr")
+        spacing = properties.find(W + "spacing")
+        if spacing is None:
+            spacing = etree.Element(W + "spacing")
+            # ลำดับใน pPr ตายตัวตาม schema: spacing อยู่ก่อน ind, jc และ rPr
+            following = next((e for e in properties if e.tag in (W + "ind", W + "jc", W + "rPr")), None)
+            if following is None:
+                properties.append(spacing)
+            else:
+                following.addprevious(spacing)
+        for name, value in (("before", "0"), ("after", "0"), ("line", "240"), ("lineRule", "auto")):
+            spacing.set(W + name, value)
 
 
 def _receipt(form, root, reservation, data):
@@ -395,10 +411,14 @@ def _receipt(form, root, reservation, data):
 
     # ทุกช่องของตารางรายการขึ้นต้นด้วยย่อหน้าว่างหนึ่งย่อหน้า ค่าจึงอยู่ตั้งแต่ย่อหน้าที่ 2 (ตำแหน่งเดียวกับตัวอย่างในต้นฉบับ)
     items = form.row("รายการ", after=1).findall(W + "tc")
+    # บรรทัดชิดกันแบบใน PDF ให้รายการมากสุดยังอยู่หน้าเดียว และตารางสูงเท่ากันทุกใบ
+    for cell in items:
+        _ensure_lines(cell, RECEIPT_LINES)
+        _single_spaced(cell)
     for index, (description, amount) in enumerate(data.receipt_items, start=1):
         baht, satang = _satang(amount)
         for cell, text in zip(items, (description, baht, satang)):
-            _write_line(cell, index, text)
+            fill(cell, text, index)
     total = form.row("รายการ", after=2).findall(W + "tc")
     baht, satang = _satang(data.total)
     set_paragraph(total[1].findall(W + "p")[1], baht)
