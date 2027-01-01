@@ -815,6 +815,18 @@ def test_the_summary_shows_the_flight_and_who_pays_only_when_the_request_says_so
     assert "เที่ยวบิน" not in other and "ผู้รับผิดชอบค่าใช้จ่าย" not in other
 
 
+@pytest.mark.parametrize("doc", ["travel", "allowance"])
+def test_a_new_claim_form_starts_empty_and_keeps_the_allowance_type_finance_typed(world, doc):
+    """ไม่เดาประเภทเบี้ยเลี้ยงให้: เอกสารจะออกไปผิดประเภทถ้าการเงินไม่ได้สังเกต"""
+    reservation = world.reservation()
+    fields = "//form[@data-role='finance-form']//input[not(@name='csrf_token')]"
+    assert [f.get("name") for f in claim_page(world, reservation, doc).xpath(fields) if f.get("value")] == []
+
+    save(world, reservation, doc, allowance_type="ประเภท ข")
+    (field,) = claim_page(world, reservation, doc).xpath("//input[@name='allowance_type']")
+    assert field.get("value") == "ประเภท ข"
+
+
 @pytest.mark.parametrize("request_type", ALL_TYPES)
 def test_the_claim_page_has_a_tab_per_document_and_marks_the_saved_one(world, request_type):
     reservation = world.reservation(request_type)

@@ -30,7 +30,7 @@ class FinanceForm(ThaiFlaskForm):
     memo_date = fields.DateField("ลงวันที่", validators=[validators.Optional()])
     allowance_type = fields.StringField(
         "ประเภทค่าเบี้ยเลี้ยง",
-        default="ประเภท ก",
+        render_kw={"placeholder": "เช่น ประเภท ก"},
         validators=[validators.Optional(), validators.Length(max=32)],
     )
     allowance_days = money_field("ค่าเบี้ยเลี้ยง จำนวน (วัน)", step="0.5")
