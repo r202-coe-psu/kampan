@@ -33,10 +33,11 @@ EVENTS = (
     "close_disputed",
     "vehicle_count_reduced",
     "reimbursement_sent",
+    "reimbursement_completed",
 )
 
-# เรื่องภายในระหว่างผู้จัดรถกับการเงิน: ผู้ติดต่อของคำขอไม่ได้อีเมล แม้ผู้ขอเป็นผู้รับในฐานะการเงิน
-INTERNAL_EVENTS = ("reimbursement_sent",)
+# เรื่องภายในระหว่างผู้จัดรถกับการเงิน: ผู้ติดต่อของคำขอไม่ได้อีเมล แม้ผู้ขอเป็นผู้รับในฐานะการเงินหรือผู้ส่งเบิก
+INTERNAL_EVENTS = ("reimbursement_sent", "reimbursement_completed")
 
 # template ของระบบ (fallback) อยู่ในไฟล์ ส่วน template ที่แอดมินองค์กรแก้ได้
 # ต้อง render ด้วย sandbox เท่านั้น กัน SSTI
@@ -276,7 +277,7 @@ def _notice_of(reservation, event, reason=""):
 
 
 def notify_in_app(reservation, event, actor=None, reason=""):
-    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed, reimbursement_cancelled/completed ไม่มีอีเมล)"""
+    """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed, reimbursement_cancelled ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
     common = _notice_of(reservation, event, reason)

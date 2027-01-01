@@ -291,11 +291,11 @@ def test_sending_works_when_nobody_holds_the_finance_role(world, mail_queue):
     assert emails(mail_queue) == []
 
 
-def sent_mail(app_, recipients):
+def sent_mail(app_, recipients, event="reimbursement_sent"):
     """(หัวข้อ, เนื้อหา) ที่ worker ส่งจริงผ่าน SMTP (ขอบระบบ)"""
     with patch.object(utils.car_reservation_email.email_utils, "PSUSMTP") as smtp:
         utils.car_reservation_email.send_car_reservation_email(
-            str(app_.id), "reimbursement_sent", recipients, "https://x.test"
+            str(app_.id), event, recipients, "https://x.test"
         )
         _, subject, body = smtp.return_value.send_email.call_args.args
     return subject, body
@@ -407,7 +407,34 @@ def test_finance_marks_a_request_reimbursed_and_only_the_sender_is_told(world, m
     assert notices(world, world.dispatcher) == [("reimbursement_completed", "กรุงเทพฯ")]
     for other in (world.requester, world.driver, world.admin, world.finance):
         assert notices(world, other) == []
-    assert emails(mail_queue) == []
+    assert emails(mail_queue) == [("reimbursement_completed", [world.dispatcher.email])]
+
+
+def test_the_contact_person_is_not_emailed_when_the_requester_sent_the_claim(world, mail_queue):
+    app_ = world.reservation(creator=world.dispatcher, contact_email="contact@example.com")
+    reimbursement.send(app_, world.dispatcher)
+    fill(app_)
+
+    world.post(world.finance, app_, "complete")
+
+    assert emails(mail_queue) == [("reimbursement_completed", [world.dispatcher.email])]
+
+
+def test_the_reimbursed_email_describes_the_request_and_can_be_rewritten(world):
+    app_ = world.sent()
+
+    subject, body = sent_mail(app_, [world.dispatcher.email], "reimbursement_completed")
+    assert "เบิกแล้ว" in subject
+    assert "กรุงเทพฯ" in body
+    assert f"https://x.test/car_reservation/requests/{app_.id}" in body
+
+    models.EmailTemplate(
+        name="เบิกแล้ว", type="car_reservation_reimbursement_completed", organization=world.org,
+        is_default=True, subject="จ่ายแล้ว {{ destination }}", body="จาก {{ requester_name }}",
+    ).save()
+    subject, body = sent_mail(app_.reload(), [world.dispatcher.email], "reimbursement_completed")
+    assert subject == "จ่ายแล้ว กรุงเทพฯ"
+    assert body.startswith("จาก Requester")
 
 
 def test_a_reimbursed_request_can_no_longer_be_cancelled_or_sent(world):
@@ -426,6 +453,7 @@ def test_finance_reopens_a_reimbursed_request_without_telling_anyone(world, mail
     app_ = world.sent()
     world.post(world.finance, app_, "complete")
     before = len(notices(world, world.dispatcher))
+    mail_queue.reset_mock()
 
     response = world.post(world.finance, app_, "reopen", follow=True)
 
@@ -435,6 +463,10 @@ def test_finance_reopens_a_reimbursed_request_without_telling_anyone(world, mail
     assert app_.reimbursement_sent_at is not None
     assert len(notices(world, world.dispatcher)) == before
     assert emails(mail_queue) == []
+    # เบิกแล้วรอบใหม่แจ้งอีกครั้ง
+    world.post(world.finance, app_, "complete")
+    assert emails(mail_queue) == [("reimbursement_completed", [world.dispatcher.email])]
+    world.post(world.finance, app_, "reopen")
     # แก้กลับแล้วผู้จัดรถดึงใบกลับได้อีก
     world.post(world.dispatcher, app_, "cancel", reason="ส่งผิดใบ")
     assert app_.reload().reimbursement_sent_at is None

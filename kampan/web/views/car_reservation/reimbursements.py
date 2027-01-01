@@ -181,7 +181,7 @@ def complete(request_id):
     if not forms.post_action.PostActionForm().validate_on_submit():
         abort(400)
     if change(lambda: reimbursement.complete(reservation, user)):
-        email.notify_in_app(reservation, "reimbursement_completed")
+        email.notify(reservation, "reimbursement_completed")
         flash("บันทึกว่าเบิกแล้ว", "success")
     return back_to_claim(reservation)
 
