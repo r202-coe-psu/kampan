@@ -21,6 +21,13 @@ class DaysField(fields.DecimalField):
         return f"{self.data.normalize():f}"
 
 
+class VersionField(fields.HiddenField):
+    """รุ่นของใบเบิกตอนเปิดหน้า กันเขียนทับการบันทึกของคนอื่น (ไม่ส่งมา = "" ไม่ใช่รุ่นล่าสุด)"""
+
+    def process_formdata(self, valuelist):
+        self.data = valuelist[0] if valuelist else ""
+
+
 class OtherItemForm(ThaiForm):
     """ค่าใช้จ่ายอื่นๆ หนึ่งรายการ"""
 
@@ -66,6 +73,7 @@ def money_field(label):
 class FinanceForm(ThaiFlaskForm):
     """การเงินกรอกตัวเลขของใบเบิกค่าใช้จ่ายของ พขร. (ช่องที่ไม่กรอกถือเป็น 0)"""
 
+    version = VersionField()
     memo_number = fields.StringField(
         "ตามบันทึก ที่",
         render_kw={"placeholder": "เช่น มอ 123/2569"},
@@ -118,6 +126,7 @@ class FinanceForm(ThaiFlaskForm):
         other = claim.other_expenses if claim else None
         return cls(
             obj=claim,
+            version=finance.version_of(claim),
             has_other=other is not None,
             other_heading=other.heading if other else None,
             other_items=other.items if other else (),

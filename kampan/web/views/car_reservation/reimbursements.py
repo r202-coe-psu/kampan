@@ -180,7 +180,8 @@ def complete(request_id):
     reservation = request_views.get_request_or_404(request_id)
     if not forms.post_action.PostActionForm().validate_on_submit():
         abort(400)
-    if change(lambda: reimbursement.complete(reservation, user)):
+    version = request.form.get("version", "")
+    if change(lambda: reimbursement.complete(reservation, user, version)):
         email.notify(reservation, "reimbursement_completed")
         flash("บันทึกว่าเบิกแล้ว", "success")
     return back_to_claim(reservation)

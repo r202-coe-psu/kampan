@@ -8,8 +8,6 @@ import datetime
 import io
 from decimal import ROUND_HALF_EVEN, Decimal
 
-import mongoengine as me
-
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas
 
@@ -171,21 +169,36 @@ def ids_with_saved_document(organization, reservations):
     return {record.reservation.id for record in records}
 
 
-def save_document(reservation, form, user):
-    """บันทึกใบเบิกของคำขอจากฟอร์ม (สร้างใหม่ถ้ายังไม่มี)"""
+def version_of(record):
+    """รุ่นของใบเบิกที่หน้าเบิกแสดงอยู่ ส่งกลับมาตอนบันทึกหรือกดเบิกแล้ว ("" = ยังไม่มีใบเบิก)"""
+    return record.updated_date.isoformat() if record else ""
+
+
+def save_document(reservation, form, user, record):
+    """เขียนฟอร์มลงใบเบิก record ที่อ่านมา (None = สร้างใหม่)
+
+    มีคนอื่นเขียนหลังจากที่อ่าน record: ไม่เขียนทับ แต่ raise SaveConditionError หรือ NotUniqueError
+    """
     now = datetime.datetime.now()
     now = now.replace(microsecond=now.microsecond // 1000 * 1000)  # MongoDB เก็บแค่มิลลิวินาที
-    record = saved_claim(reservation) or models.CarReservationFinanceDocument(
+    if record is not None:
+        unchanged = {"updated_date": record.updated_date}
+        return _fill(record, form, user, now).save(save_condition=unchanged)
+    record = models.CarReservationFinanceDocument(
         organization=reservation.organization,
         reservation=reservation,
         created_by=user,
         created_date=now,
     )
-    try:
-        return _fill(record, form, user, now).save()
-    except me.NotUniqueError:
-        # อีก request (ดับเบิลคลิก หรือกดบันทึกกับดาวน์โหลดพร้อมกัน) สร้างเอกสารนี้ไปก่อน: เขียนลงฉบับนั้นแทน
-        return _fill(saved_claim(reservation), form, user, now).save()
+    return _fill(record, form, user, now).save()
+
+
+def has_same_values(record, form):
+    """ฟอร์มมีค่าตรงกับใบเบิกที่บันทึกไว้แล้ว (เช่น กดบันทึกซ้ำสองครั้ง)"""
+    if record is None:
+        return False
+    posted = _fill(models.CarReservationFinanceDocument(), form, None, record.updated_date)
+    return history_snapshot(posted) == history_snapshot(record)
 
 
 def _fill(record, form, user, now):

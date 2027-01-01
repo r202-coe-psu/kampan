@@ -7,6 +7,8 @@
 import dataclasses
 import datetime
 
+import mongoengine as me
+
 from kampan import models
 from kampan.utils import car_reservation_finance as finance
 from kampan.utils import car_reservation_flow as flow
@@ -16,6 +18,7 @@ MUST_CLOSE_FIRST = "ต้องปิดงานก่อน"
 REASON_REQUIRED = "กรุณาระบุเหตุผลที่ยกเลิกการส่งเบิก"
 DOCUMENT_REQUIRED = "ต้องบันทึกใบเบิกก่อนกดเบิกแล้ว"
 LOCKED = "ใบนี้เบิกแล้ว แก้ไขไม่ได้ ถ้าต้องแก้ตัวเลขให้แก้กลับเป็นรอเบิกก่อน"
+STALE = "มีการบันทึกใบเบิกนี้หลังจากที่คุณเปิดหน้า รายการที่เพิ่งทำจึงไม่สำเร็จ กรุณาตรวจค่าล่าสุดแล้วทำใหม่"
 
 CLOSE_PENDING_WARNING = "ผู้ขอยังไม่ยืนยันเวลาปิดงานครบทุกคัน"
 CLOSE_DISPUTED_WARNING = "ผู้ขอแจ้งว่าเวลาปิดงานไม่ถูกต้อง"
@@ -185,12 +188,19 @@ def cancel_send(app, user, reason):
     )
 
 
-def complete(app, user):
-    """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้ และเอกสารเบิกล็อกจนกว่าจะแก้กลับ"""
+def complete(app, user, version):
+    """การเงินเบิกแล้ว: หลังจากนี้ผู้จัดรถยกเลิกการส่งไม่ได้ และเอกสารเบิกล็อกจนกว่าจะแก้กลับ
+
+    version: รุ่นของใบเบิก (finance.version_of) ที่ผู้กดเห็นยอดตอนยืนยัน
+    """
     if not can_view_queue(app.organization, user):
         raise flow.FlowError(NOT_ALLOWED)
-    if is_waiting(app) and finance.saved_claim(app) is None:
-        raise flow.FlowError(DOCUMENT_REQUIRED)
+    if is_waiting(app):
+        record = finance.saved_claim(app)
+        if record is None:
+            raise flow.FlowError(DOCUMENT_REQUIRED)
+        if finance.version_of(record) != version:
+            raise flow.ConcurrentChangeError(STALE)
     _change(
         app,
         user,
@@ -207,14 +217,24 @@ def save_document(app, form, user, log_unchanged=True):
 
     ยอดอยู่คนละ collection กับสถานะ จึงเขียนแบบมีเงื่อนไขใน update เดียวไม่ได้: เขียนแล้วตรวจสถานะซ้ำ
     ถ้ามีคนกดเบิกแล้วคั่นกลาง คืนค่าเดิมที่เขาเห็นตอนยืนยัน แล้วแจ้งว่าไม่ได้บันทึก
+
+    ฟอร์มที่เปิดไว้ก่อนการบันทึกของคนอื่นไม่ถูกเขียนทับลงไป ยกเว้นค่าตรงกันอยู่แล้ว (กดซ้ำสองครั้ง)
     """
     if app.reimbursed_at is not None:
         raise flow.FlowError(LOCKED)
     documents = models.CarReservationFinanceDocument._get_collection()
     record = finance.saved_claim(app)
+    if finance.version_of(record) != form.version.data and not finance.has_same_values(record, form):
+        raise flow.ConcurrentChangeError(STALE)
     previous = documents.find_one({"_id": record.id}) if record else None
     before = finance.history_snapshot(record)
-    record = finance.save_document(app, form, user)
+    try:
+        record = finance.save_document(app, form, user, record)
+    except (me.NotUniqueError, me.errors.SaveConditionError):
+        record = finance.saved_claim(app)
+        if finance.has_same_values(record, form):
+            return record
+        raise flow.ConcurrentChangeError(STALE)
     app.reload()
     if app.reimbursed_at is not None:
         # updated_date: แตะเฉพาะฉบับที่การเรียกนี้เขียน

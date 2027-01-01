@@ -1402,6 +1402,7 @@ def claim_page(reservation, doc=None):
         has_actual_times=finance.has_actual_times(reservation),
         form=form,
         saved=saved,
+        saved_version=finance.version_of(saved),
         locked=reservation.reimbursed_at is not None,
         audit_logs=reimbursement.reimbursement_logs(reservation.audit_logs),
     )

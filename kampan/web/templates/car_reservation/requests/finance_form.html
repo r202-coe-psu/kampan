@@ -59,6 +59,7 @@
         action="{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}">
     <h2 class="card-title text-lg">ใบเบิกค่าใช้จ่าย</h2>
     {{ form.csrf_token }}
+    {{ form.version }}
     {% if locked and not saved %}
     <p class="text-base-content/70" data-role="nothing-saved">ไม่มีเอกสารที่บันทึกไว้ ถ้าต้องการกรอกให้แก้กลับเป็นรอเบิกก่อน</p>
     {% else %}
@@ -160,7 +161,7 @@
 </div>
 
 <div class="order-4 min-w-0" data-claim-panel="claim">
-{{ ClaimActions(reservation, organization, post_form.csrf_token, saved, saved_total) }}
+{{ ClaimActions(reservation, organization, post_form.csrf_token, saved, saved_total, saved_version) }}
 </div>
 {% if audit_logs %}<div class="order-2 min-w-0" id="history-panel" role="tabpanel" aria-labelledby="history-tab" data-claim-panel="history" hidden>{{ AuditLog(audit_logs) }}</div>{% endif %}
 </div>

@@ -132,6 +132,17 @@ def finance_url(world, reservation, doc=None):
     return f"{BASE}/{reservation.id}/finance{path}?organization_id={world.org.id}"
 
 
+def shown_version(reservation):
+    """รุ่นของใบเบิกที่หน้าเบิกแสดงอยู่ตอนนี้ (ส่งกลับมากับฟอร์ม)"""
+    finance = utils.car_reservation_finance
+    return finance.version_of(finance.saved_claim(reservation))
+
+
+def complete(reservation, user):
+    """user เปิดหน้าเบิกล่าสุดแล้วกดเบิกแล้ว"""
+    utils.car_reservation_reimbursement.complete(reservation, user, shown_version(reservation))
+
+
 MEALS = "เงินช่วยเหลือค่าอาหาร พขร."
 
 
@@ -281,7 +292,7 @@ def test_the_documents_open_only_after_the_request_is_sent_and_keep_the_old_numb
     utils.car_reservation_reimbursement.send(reservation.reload(), world.dispatcher)
     page = client.get(finance_url(world, reservation)).get_data(as_text=True)
     assert 'value="ศธ 0521.1/123"' in page
-    utils.car_reservation_reimbursement.complete(reservation, world.finance)
+    complete(reservation, world.finance)
     assert client.get(finance_url(world, reservation)).status_code == 200
 
 
@@ -459,28 +470,97 @@ def test_saving_keeps_the_numbers_in_their_own_collection_and_reopens_the_form_w
     assert 'data-role="finance-saved-at"' in page
 
 
-def test_two_saves_racing_to_create_the_same_document_end_in_one_record(world, monkeypatch):
-    reservation = world.reservation()
-    client = world.client_for(world.finance)
-    client.post(finance_url(world, reservation, "travel"), data={**finance_data(), "action": "save"})
+def other_officer_writes_first(world, monkeypatch, reservation, **values):
+    """อีกคนบันทึกหลังจากการบันทึกนี้ตรวจรุ่นไปแล้ว แต่ก่อนที่ค่าจะลงฐานข้อมูล"""
     finance = utils.car_reservation_finance
-    real_lookup = finance.saved_claim
-    lookups = []
+    write = finance.save_document
 
-    def lookup_misses_once(reservation):
-        # คำขอที่สองค้นตอนที่คำขอแรกยังไม่บันทึก จึงไม่เจอ แล้วพยายามสร้างซ้ำ
-        lookups.append(reservation)
-        return None if len(lookups) == 1 else real_lookup(reservation)
+    def written_first(*args):
+        monkeypatch.setattr(finance, "save_document", write)
+        save(world, reservation, **values)
+        return write(*args)
 
-    monkeypatch.setattr(finance, "saved_claim", lookup_misses_once)
-    response = client.post(
-        finance_url(world, reservation, "travel"),
-        data={**finance_data(), "memo_number": "ศธ 999", "action": "save"},
-    )
+    monkeypatch.setattr(finance, "save_document", written_first)
+
+
+@pytest.mark.parametrize("already_saved", [False, True])
+def test_two_saves_racing_keep_the_first_and_refuse_the_other(world, monkeypatch, already_saved):
+    models.CarReservationFinanceDocument.ensure_indexes()
+    reservation = world.reservation()
+    if already_saved:
+        save(world, reservation)
+    other_officer_writes_first(world, monkeypatch, reservation, memo_number="ศธ 1")
+
+    response = post_finance(world, reservation, "travel", "save", memo_number="ศธ 2")
 
     assert response.status_code == 302
     (record,) = saved_records(world, reservation)
-    assert record.memo_number == "ศธ 999"
+    assert record.memo_number == "ศธ 1"
+    assert refusal(world, reservation, memo_number="ศธ 3", version="") == reimbursement.STALE
+
+
+def test_pressing_save_twice_is_not_reported_as_a_conflict(world, monkeypatch):
+    models.CarReservationFinanceDocument.ensure_indexes()
+    reservation = world.reservation()
+    other_officer_writes_first(world, monkeypatch, reservation)
+    post_finance(world, reservation, "travel", "save")
+    page = claim_page(world, reservation)
+    assert reimbursement.STALE not in page.text_content()
+    assert refusal(world, reservation, version="") is None
+    assert len(saved_records(world, reservation)) == 1
+
+
+def refusal(world, reservation, action="save", **values):
+    """ข้อความ STALE ถ้าการส่งฟอร์มถูกปฏิเสธ ไม่ถูกปฏิเสธคืน None"""
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation, "travel"),
+        data={"version": shown_version(reservation), **finance_data(**values), "action": action},
+        follow_redirects=True,
+    )
+    return reimbursement.STALE if reimbursement.STALE in response.get_data(as_text=True) else None
+
+
+@pytest.mark.parametrize("action", ["save", "download", "download_docx"])
+def test_a_form_opened_before_someone_else_saved_does_not_overwrite_them(world, action):
+    reservation = world.reservation()
+    save(world, reservation, vehicle_cost="100")
+    opened = shown_version(reservation)
+    save(world, reservation, vehicle_cost="500")
+    before, history = stored(world, reservation), claim_history(reservation)
+
+    assert refusal(world, reservation, action, vehicle_cost="100", version=opened) == reimbursement.STALE
+
+    assert stored(world, reservation) == before
+    assert claim_history(reservation) == history
+
+
+def test_completing_needs_the_total_shown_in_the_modal_to_be_the_saved_one(world):
+    reservation = world.reservation()
+    save(world, reservation, vehicle_cost="100")
+    page = claim_page(world, reservation)
+    (version,) = page.xpath("//dialog[@id='complete-claim']//input[@name='version']/@value")
+    assert page.xpath("//form[@data-role='finance-form']//input[@name='version']/@value") == [version]
+    save(world, reservation, vehicle_cost="900")
+    url = f"{BASE}/{reservation.id}/reimbursement/complete?organization_id={world.org.id}"
+    client = world.client_for(world.finance)
+
+    response = client.post(url, data={"version": version}, follow_redirects=True)
+    assert reimbursement.STALE in response.get_data(as_text=True)
+    assert reservation.reload().reimbursed_at is None
+
+    client.post(url, data={"version": shown_version(reservation)})
+    assert reservation.reload().reimbursed_at is not None
+
+
+def test_a_rejected_form_keeps_the_version_it_was_opened_with(world):
+    reservation = world.reservation()
+    save(world, reservation)
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation),
+        data={**finance_data(vehicle_cost="-1"), "version": "opened-earlier", "action": "save"},
+    )
+    page = lxml_html.fromstring(response.get_data(as_text=True))
+    assert page.xpath("//form[@data-role='finance-form']//input[@name='version']/@value") == ["opened-earlier"]
 
 
 def test_one_claim_is_updated_in_place_and_holds_every_amount(world):
@@ -767,7 +847,8 @@ def test_a_new_claim_hides_and_disables_the_other_expenses_until_ticked(world):
 def test_ticked_other_expenses_need_a_heading_and_complete_items(world, overrides, wrong):
     reservation = world.reservation()
     response = world.client_for(world.finance).post(
-        finance_url(world, reservation), data={**finance_data(**overrides), "action": "save"}
+        finance_url(world, reservation),
+        data={"version": shown_version(reservation), **finance_data(**overrides), "action": "save"},
     )
     assert response.status_code == 200
     assert saved_records(world, reservation).count() == 0
@@ -844,7 +925,8 @@ def issued_logs(reservation):
 
 def post_finance(world, reservation, doc, action, **overrides):
     return world.client_for(world.finance).post(
-        finance_url(world, reservation, doc), data={**finance_data(**overrides), "action": action}
+        finance_url(world, reservation, doc),
+        data={"version": shown_version(reservation), **finance_data(**overrides), "action": action},
     )
 
 
@@ -943,7 +1025,8 @@ def text_at(node, role):
 
 def save(world, reservation, **overrides):
     response = world.client_for(world.finance).post(
-        finance_url(world, reservation), data={**finance_data(**overrides), "action": "save"}
+        finance_url(world, reservation),
+        data={"version": shown_version(reservation), **finance_data(**overrides), "action": "save"},
     )
     assert response.status_code == 302
 
@@ -1107,7 +1190,7 @@ def stored(world, reservation):
 def locked(world):
     reservation = world.reservation()
     save(world, reservation)
-    reimbursement.complete(reservation, world.finance)
+    complete(reservation, world.finance)
     return reservation
 
 
@@ -1179,9 +1262,7 @@ def complete_during_save(world, monkeypatch, reservation):
     write = finance.save_document
 
     def completed_first(*args):
-        reimbursement.complete(
-            models.CarReservation.objects.get(id=reservation.id), world.org_admin
-        )
+        complete(models.CarReservation.objects.get(id=reservation.id), world.org_admin)
         return write(*args)
 
     monkeypatch.setattr(finance, "save_document", completed_first)
@@ -1200,7 +1281,7 @@ def test_a_save_that_loses_the_race_with_complete_leaves_the_claim_as_it_was(
 
     response = world.client_for(world.finance).post(
         finance_url(world, reservation, doc),
-        data={**finance_data(memo_number="ศธ 999"), "action": action},
+        data={"version": shown_version(reservation), **finance_data(memo_number="ศธ 999"), "action": action},
         follow_redirects=True,
     )
 
@@ -1218,7 +1299,7 @@ def test_a_first_save_that_complete_already_counted_is_kept(world, monkeypatch):
 
     def completed_after(*args):
         record = write(*args)
-        reimbursement.complete(models.CarReservation.objects.get(id=reservation.id), world.org_admin)
+        complete(models.CarReservation.objects.get(id=reservation.id), world.org_admin)
         return record
 
     monkeypatch.setattr(finance, "save_document", completed_after)
@@ -1235,7 +1316,7 @@ def test_a_download_prints_exactly_what_was_saved(world):
     first = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data={**data, "action": "download"}
     )
-    reimbursement.complete(reservation, world.finance)
+    complete(reservation, world.finance)
     again = world.client_for(world.finance).post(
         finance_url(world, reservation, "travel"), data={"action": "download"}
     )

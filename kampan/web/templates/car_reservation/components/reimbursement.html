@@ -13,8 +13,8 @@
 {% endmacro %}
 
 {# ส่วนท้ายของหน้าเบิก: ใบที่รอเบิกกด "เบิกแล้ว" (ต้องมีเอกสารที่บันทึกแล้ว) ใบที่เบิกแล้วแก้กลับได้
-   saved: มีใบเบิกที่บันทึกแล้ว · saved_total: ยอดรวมของใบเบิกนั้น #}
-{% macro ClaimActions(reservation, organization, csrf_token, saved, saved_total) %}
+   saved: มีใบเบิกที่บันทึกแล้ว · saved_total: ยอดรวมของใบเบิกนั้น · saved_version: รุ่นที่ผู้กดเห็นยอดนี้ #}
+{% macro ClaimActions(reservation, organization, csrf_token, saved, saved_total, saved_version) %}
 <section class="card bg-base-100 border border-base-300 shadow-sm" data-role="claim-actions">
   <div class="card-body gap-3 sm:flex-row sm:items-center sm:justify-between">
     {% if reservation.reimbursed_at %}
@@ -36,9 +36,10 @@
 </section>
 {% if saved and not reservation.reimbursed_at %}
 {% set sender = reservation.reimbursement_sent_by %}
+{% set hidden %}{{ csrf_token }}<input type="hidden" name="version" value="{{ saved_version }}">{% endset %}
 {% call ConfirmModal('complete-claim', 'ยืนยันเบิกแล้ว',
                      url_for('car_reservation.reimbursements.complete', request_id=reservation.id, organization_id=organization.id),
-                     confirm_label='ยืนยันเบิกแล้ว', tone='success', hidden=csrf_token) %}
+                     confirm_label='ยืนยันเบิกแล้ว', tone='success', hidden=hidden) %}
   <p data-role="saved-total">ยอดเบิกที่บันทึกไว้ <strong>{{ saved_total | format_amount }} บาท</strong></p>
   <div role="alert" class="alert alert-warning alert-soft mt-3 text-sm"><i class="ph ph-warning text-lg" aria-hidden="true"></i>
     <span>

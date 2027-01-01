@@ -68,6 +68,8 @@ def world(app, create_org, create_user, assign_user_to_org, login_as, create_car
     w.reservation = reservation
 
     def post(user, app_, action, follow=False, **data):
+        if action == "complete":
+            data.setdefault("version", shown_version(app_))
         return w.client(user).post(
             f"{BASE}/{app_.id}/reimbursement/{action}?organization_id={w.org.id}",
             data=data,
@@ -95,9 +97,15 @@ def fill(app_):
         ).save()
 
 
+def shown_version(app_):
+    """รุ่นของใบเบิกที่หน้าเบิกแสดงอยู่ตอนนี้"""
+    finance = utils.car_reservation_finance
+    return finance.version_of(finance.saved_claim(app_))
+
+
 def complete(app_, user):
     fill(app_)
-    reimbursement.complete(app_, user)
+    reimbursement.complete(app_, user, shown_version(app_))
 
 
 def history(app_):
@@ -534,7 +542,7 @@ def test_a_document_of_another_request_does_not_count(world):
     app_ = world.sent(filled=False)
 
     with pytest.raises(flow.FlowError, match=reimbursement.DOCUMENT_REQUIRED):
-        reimbursement.complete(app_, world.finance)
+        reimbursement.complete(app_, world.finance, "")
 
 
 def test_the_complete_modal_says_who_is_emailed_what_is_saved_and_that_it_locks(world):
