@@ -289,9 +289,10 @@ file_input -->
 #}
 {# DaisyUI dropdown แทน <select> ของเบราว์เซอร์: hidden input เก็บ name / value เดิม (WTForms รับค่าเหมือนเดิม)
    ปุ่ม select แสดงข้อความที่เลือก เมนู (menu) เลือกด้วยคลิกหรือคีย์บอร์ด · เริ่มทำงานด้วย initDropdownSelectsIn(root)
-   (js/forms/dropdown_select.js) ใช้ใน <template> ได้ id ทั้งหมดอิงจาก id ที่ส่งมา #}
+   (js/forms/dropdown_select.js) ใช้ใน <template> ได้ id ทั้งหมดอิงจาก id ที่ส่งมา
+   notes: {ค่า: ข้อความ} บรรทัดรองใต้ตัวเลือกในเมนู ไม่ขึ้นในปุ่มและไม่ถูกค้นหา #}
 {% macro dropdown_select_control(name, id, choices, value="", disabled=False, invalid=False, aria_label="",
-  size="", placeholder="เลือก...", submit_on_change=False, class_="", searchable=False, block_empty=False) %}
+  size="", placeholder="เลือก...", submit_on_change=False, class_="", searchable=False, block_empty=False, notes=None) %}
   {% set value = (value if value is not none else "") | string %}
   {% set ns = namespace(label="") %}
   {% for option_value, option_label in choices %}
@@ -322,7 +323,11 @@ file_input -->
           {% set is_selected = option_value | string == value %}
           <li class="w-full" style="width: 100%;">
             <button type="button" role="option" data-value="{{ option_value }}" aria-selected="{{ 'true' if is_selected else 'false' }}"
-                    class="w-full text-left justify-start {{ 'menu-active' if is_selected else '' }}" style="width: 100%;">{{ option_label }}</button>
+                    class="w-full text-left justify-start {{ 'menu-active' if is_selected else '' }}" style="width: 100%;">
+              {%- if notes and notes[option_value] -%}
+              <span class="block"><span class="block" data-dd-text>{{ option_label }}</span><span class="block text-xs" data-dd-note>{{ notes[option_value] }}</span></span>
+              {%- else %}{{ option_label }}{% endif -%}
+            </button>
           </li>
         {% endfor %}
       </ul>
@@ -333,17 +338,17 @@ file_input -->
 {# ช่อง WTForms SelectField (choices ของ field) พร้อม legend และข้อความ error
    block_empty: ส่งฟอร์มไม่ได้ถ้ายังไม่เลือก (แทน required ของ <select>) · choices: ใช้แทน choices ของ field #}
 {% macro dropdown_select(field, required=False, wrapper_class="", size="", hide_label=False, aria_label="",
-  submit_on_change=False, disabled=False, show_errors=True, placeholder="เลือก...", searchable=False, block_empty=False, choices=None) %}
+  submit_on_change=False, disabled=False, show_errors=True, placeholder="เลือก...", searchable=False, block_empty=False, choices=None, notes=None) %}
   {% set invalid = field.errors | count > 0 %}
   {% if hide_label %}<div class="w-full {{ wrapper_class }}">{% else %}
-  <fieldset class="fieldset w-full {{ wrapper_class }}">
+  <fieldset class="fieldset w-full min-w-0 {{ wrapper_class }}">
     <legend class="fieldset-legend">
       {{ field.label.text }}{% if required %} <span class="text-error">*</span>{% endif %}
     </legend>
   {% endif %}
     {{ dropdown_select_control(field.name, field.id, field.choices if choices is none else choices, field.data, disabled=disabled, invalid=invalid,
          aria_label=aria_label or field.label.text, size=size, placeholder=placeholder, submit_on_change=submit_on_change,
-         searchable=searchable, block_empty=block_empty) }}
+         searchable=searchable, block_empty=block_empty, notes=notes) }}
     {% if show_errors %}
       {% for error in field.errors %}{% if error is string %}<p class="text-error text-xs mt-1">{{ error }}</p>{% endif %}{% endfor %}
     {% endif %}

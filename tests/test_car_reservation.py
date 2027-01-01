@@ -3144,8 +3144,19 @@ def test_dispatcher_detail_lists_drivers_least_loaded_first_and_marks_the_busy_o
     assert "มีงานชน" not in labels[str(idle.id)]
 
 
+def driver_option_lines(option):
+    """(ชื่อ, บรรทัดภาระงาน) ของตัวเลือก พขร. หนึ่งคน"""
+    return tuple(
+        option.xpath(f"string(.//*[@{part}])") for part in ("data-dd-text", "data-dd-note")
+    )
+
+
 def test_dispatcher_driver_select_lists_drivers_in_workload_order_with_their_load(world):
     idle = world.add_driver("Idle", "Driver")
+    now = datetime.datetime.now().replace(microsecond=0)
+    day = datetime.timedelta(days=1)
+    workload_job(world, world.driver, now - 4 * day, 2)
+    workload_job(world, world.driver, now - 2 * day, 3.5, is_overtime=True)
     car_application = request_at_dispatcher(world)
 
     html = (
@@ -3157,12 +3168,44 @@ def test_dispatcher_driver_select_lists_drivers_in_workload_order_with_their_loa
     doc = lxml_html.fromstring(html)
     rows = doc.xpath("//*[@data-role='driver-row']")
     (picker,) = doc.xpath("//*[@data-dropdown-select][.//input[@name='assignments-0-driver']]")
-    options = [(o.get("data-value"), o.text_content().strip()) for o in picker.xpath(".//*[@role='option']")]
-    # คันแรกบังคับจึงไม่มีตัวเลือกว่าง เรียงตามภาระงานเหมือนตารางข้อมูลด้านบน ติดป้ายชื่อและจำนวนงาน
+    options = [(o.get("data-value"), driver_option_lines(o)) for o in picker.xpath(".//*[@role='option']")]
+    # คันแรกบังคับจึงไม่มีตัวเลือกว่าง เรียงตามภาระงานเหมือนตารางข้อมูลด้านบน ติดป้ายชื่อ จำนวนงาน และชั่วโมง (รวม OT)
     assert len(picker.xpath(".//input[contains(@class, 'dd-search-input')]")) == 1
     assert [value for value, _ in options] == [row.get("data-driver-id") for row in rows]
     assert {value for value, _ in options} == {str(idle.id), str(world.driver.id)}
-    assert dict(options)[str(idle.id)] == "Idle Driver · 0 งาน"
+    assert dict(options) == {
+        str(idle.id): ("Idle Driver", "ภาระงาน 30 วัน: 0 งาน / 0.0 ชั่วโมง"),
+        str(world.driver.id): ("Driver One", "ภาระงาน 30 วัน: 2 งาน / 5.5 ชั่วโมง"),
+    }
+
+
+@pytest.mark.parametrize(
+    "path, field", [("urgent", "assignments-0-driver"), ("insert", "driver")]
+)
+def test_urgent_and_insert_driver_selects_show_every_drivers_30_day_hours(world, path, field):
+    idle = world.add_driver("Idle", "Driver")
+    now = datetime.datetime.now().replace(microsecond=0)
+    workload_job(world, world.driver, now - datetime.timedelta(days=2), 3)
+    # กำลังขับอยู่ตอนนี้: ฟอร์มยังไม่รู้ช่วงเวลาเดินทาง จึงต้องไม่ขึ้นว่ามีงานชน
+    workload_job(world, world.driver, now - datetime.timedelta(hours=1), 4, status="active")
+
+    html = (
+        world.client_for(world.dispatcher)
+        .get(f"{BASE}/{path}?organization_id={world.org.id}")
+        .get_data(as_text=True)
+    )
+
+    (picker,) = lxml_html.fromstring(html).xpath(
+        f"//*[@data-dropdown-select][.//input[@name='{field}']]"
+    )
+    options = {
+        o.get("data-value"): driver_option_lines(o)
+        for o in picker.xpath(".//*[@role='option']")
+    }
+    assert options == {
+        str(idle.id): ("Idle Driver", "ภาระงาน 30 วัน: 0 งาน / 0.0 ชั่วโมง"),
+        str(world.driver.id): ("Driver One", "ภาระงาน 30 วัน: 2 งาน / 7.0 ชั่วโมง"),
+    }
 
 
 def test_dispatch_approve_without_a_driver_choice_is_refused_and_nothing_advances(
