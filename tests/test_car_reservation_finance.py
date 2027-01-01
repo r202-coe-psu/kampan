@@ -942,6 +942,29 @@ def save(world, reservation, **overrides):
     assert response.status_code == 302
 
 
+@pytest.mark.parametrize("days, shown", [("2", "2"), ("0.5", "0.5"), ("10", "10"), ("1.25", "1.25")])
+def test_saved_days_are_shown_without_trailing_zeros_but_money_keeps_satang(world, days, shown):
+    reservation = world.reservation()
+    save(
+        world,
+        reservation,
+        allowance_days=days,
+        allowance_amount="200",
+        lodging_days=days,
+        **{"other_items-0-days": days, "other_items-0-rate": "380"},
+    )
+    page = claim_page(world, reservation)
+    values = {name: page.xpath(f"//input[@name='{name}']/@value") for name in
+              ("allowance_days", "lodging_days", "other_items-0-days", "allowance_amount", "other_items-0-rate")}
+    assert values == {
+        "allowance_days": [shown],
+        "lodging_days": [shown],
+        "other_items-0-days": [shown],
+        "allowance_amount": ["200.00"],
+        "other_items-0-rate": ["380.00"],
+    }
+
+
 @pytest.mark.parametrize("request_type", ALL_TYPES)
 def test_the_claim_page_summarises_the_trip_above_the_form(world, request_type):
     reservation = world.reservation(request_type)

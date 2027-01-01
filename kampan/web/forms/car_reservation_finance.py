@@ -3,7 +3,6 @@ from wtforms import fields, validators, widgets
 from kampan.utils import car_reservation_finance as finance
 from kampan.web.forms.thai_messages import ThaiFlaskForm, ThaiForm
 
-
 # จำนวนรายการค่าใช้จ่ายอื่นๆ สูงสุด: มากกว่านี้ต้องดูว่าตารางในใบสำคัญรับเงินยังพอไหม
 MAX_OTHER_ITEMS = 6
 TOO_LONG = "ยาวเกินช่องในเอกสาร (ไม่เกิน %(max)d ตัวอักษร)"
@@ -11,6 +10,15 @@ TOO_LONG = "ยาวเกินช่องในเอกสาร (ไม่
 
 def _strip(value):
     return value.strip() if value else value
+
+
+class DaysField(fields.DecimalField):
+    """จำนวนวัน: แสดง 2 หรือ 0.5 ไม่ใช่ 2.00 หรือ 0.50"""
+
+    def _value(self):
+        if self.raw_data or self.data is None:
+            return super()._value()
+        return f"{self.data.normalize():f}"
 
 
 class OtherItemForm(ThaiForm):
@@ -31,20 +39,27 @@ class OtherItemForm(ThaiForm):
         validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
         widget=widgets.NumberInput(step="0.01", min="0.01"),
     )
-    days = fields.DecimalField(
+    days = DaysField(
         "จำนวน (วัน)",
-        places=2,
         validators=[validators.InputRequired(), validators.NumberRange(min=0.01, message="ต้องมากกว่า 0")],
         widget=widgets.NumberInput(step="0.5", min="0.5"),
     )
 
 
-def money_field(label, step="0.01"):
+def days_field(label):
+    return DaysField(
+        label,
+        validators=[validators.Optional(), validators.NumberRange(min=0)],
+        widget=widgets.NumberInput(step="0.5", min=0),
+    )
+
+
+def money_field(label):
     return fields.DecimalField(
         label,
         places=2,
         validators=[validators.Optional(), validators.NumberRange(min=0)],
-        widget=widgets.NumberInput(step=step, min=0),
+        widget=widgets.NumberInput(step="0.01", min=0),
     )
 
 
@@ -68,9 +83,9 @@ class FinanceForm(ThaiFlaskForm):
         render_kw={"placeholder": "เช่น ประเภท ก"},
         validators=[validators.Optional(), validators.Length(max=32)],
     )
-    allowance_days = money_field("ค่าเบี้ยเลี้ยง จำนวน (วัน)", step="0.5")
+    allowance_days = days_field("ค่าเบี้ยเลี้ยง จำนวน (วัน)")
     allowance_amount = money_field("ค่าเบี้ยเลี้ยง รวม (บาท)")
-    lodging_days = money_field("ค่าเช่าที่พัก จำนวน (วัน)", step="0.5")
+    lodging_days = days_field("ค่าเช่าที่พัก จำนวน (วัน)")
     lodging_amount = money_field("ค่าเช่าที่พัก รวม (บาท)")
     vehicle_cost = money_field("ค่าพาหนะ (บาท)")
     has_other = fields.BooleanField("มีค่าใช้จ่ายอื่นๆ")
