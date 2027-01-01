@@ -644,6 +644,30 @@ def test_receipt_items_add_up_to_the_total_and_skip_blank_amounts():
     assert FinanceData().receipt_items == ()
 
 
+def test_the_receipt_page_is_centred_on_the_paper(world):
+    """ต้นฉบับเยื้องขวา: ชื่อเอกสาร ย่อหน้า และตารางต้องมีระยะห่างขอบกระดาษซ้าย-ขวาเท่ากัน"""
+    root = docx_root(download_docx(world, world.reservation(), "travel").data)
+    paper = int(next(root.iter(W + "pgSz")).get(W + "w"))
+    margin = next(root.iter(W + "pgMar"))
+    left, right = int(margin.get(W + "left")), int(margin.get(W + "right"))
+
+    (table,) = [t for t in root.iter(W + "tbl") if text_of(t).startswith("รายการ")]
+    table_left = left + int(table.find(f"{W}tblPr/{W}tblInd").get(W + "w"))
+    table_width = sum(int(col.get(W + "w")) for col in table.iter(W + "gridCol"))
+    assert abs(table_left - (paper - table_left - table_width)) <= 2
+
+    title, body = [
+        next(p for p in root.iter(W + "p") if text in text_of(p)) for text in ("ใบสำคัญรับเงิน", "อยู่บ้านเลขที่")
+    ]
+    for paragraph in (title, body):
+        indent = paragraph.find(f"{W}pPr/{W}ind")
+        assert abs(left + int(indent.get(W + "left")) - right - int(indent.get(W + "right"))) <= 2
+    # แท็บนำหน้า "ข้าพเจ้า" กว้างเท่าต้นฉบับ (141) ไม่อย่างนั้นบรรทัดจุดไข่ปลาล้นลงบรรทัดใหม่และดันตารางลง
+    assert int(body.find(f"{W}pPr/{W}tabs/{W}tab").get(W + "pos")) - int(indent.get(W + "left")) == 141
+    assert title.find(f"{W}pPr/{W}jc").get(W + "val") == "center"
+    assert text_of(title) == "ใบสำคัญรับเงิน"
+
+
 def test_word_document_has_none_of_the_sample_values_of_the_original(world):
     for doc in ("travel", "allowance"):
         text = text_of(docx_root(download_docx(world, world.reservation(), doc).data))

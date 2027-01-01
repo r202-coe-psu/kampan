@@ -59,6 +59,7 @@ WORDS_EXTRA_DOTS = 55
 PAGE_BREAK_BEFORE = {"-2-", "ใบสำคัญรับเงิน"}
 PAGE_MARGIN_TOP = "700"
 PAGE_MARGIN_BOTTOM = "400"
+RECEIPT_TEXT_INDENT = 993  # ระยะเยื้องซ้าย (twip) ของย่อหน้าเหนือตารางในใบสำคัญรับเงินต้นฉบับ
 
 CHECKED_BOX = ("Wingdings 2", "F052")
 EMPTY_BOX = ("Wingdings", "F0A8")
@@ -94,6 +95,75 @@ def blank_samples(root):
     for margin in root.iter(W + "pgMar"):
         margin.set(W + "top", PAGE_MARGIN_TOP)
         margin.set(W + "bottom", PAGE_MARGIN_BOTTOM)
+    center_receipt(root)
+
+
+def _indent(paragraph, **sides):
+    properties = paragraph.find(W + "pPr")
+    indent = properties.find(W + "ind")
+    if indent is None:
+        indent = etree.Element(W + "ind")
+        # ลำดับใน pPr ตายตัวตาม schema: ind อยู่ก่อน jc และ rPr
+        following = next((e for e in properties if e.tag in (W + "jc", W + "rPr")), None)
+        if following is None:
+            properties.append(indent)
+        else:
+            following.addprevious(indent)
+    for side, value in sides.items():
+        indent.set(W + side, str(value))
+
+
+def _shift_tabs(paragraph, distance):
+    """เลื่อนจุดแท็บของย่อหน้า: ตำแหน่งแท็บวัดจากขอบกระดาษ ไม่ได้เลื่อนตามระยะเยื้อง"""
+    for tab in paragraph.iterfind(f"{W}pPr/{W}tabs/{W}tab"):
+        tab.set(W + "pos", str(int(tab.get(W + "pos")) + distance))
+
+
+def center_receipt(root):
+    """จัดหน้าใบสำคัญรับเงินให้อยู่กลางกระดาษ (ต้นฉบับเยื้องขวา และใช้ช่องว่างนำหน้าจัดชื่อเอกสาร)
+
+    ตำแหน่งที่ PDF พิมพ์ทับ (RECEIPT_* ใน car_reservation_finance) อิงหน้าที่จัดแล้วนี้ แก้ที่นี่ต้องสร้างฟอร์มเปล่าใหม่
+    """
+    body = root.find(W + "body")
+    blocks = list(body)
+    start = next((i for i, b in enumerate(blocks) if b.tag == W + "p" and _text(b) == "ใบสำคัญรับเงิน"), None)
+    if start is None:
+        return  # ฟอร์มเบี้ยเลี้ยงไม่มีหน้านี้
+    margin = next(root.iter(W + "pgMar"))
+    left, right = int(margin.get(W + "left")), int(margin.get(W + "right"))
+    available = int(next(root.iter(W + "pgSz")).get(W + "w")) - left - right
+
+    def centred(width):
+        """ระยะเยื้อง (ซ้าย, ขวา) จากขอบเนื้อหาที่ทำให้กล่องกว้าง width อยู่กลางกระดาษ"""
+        before = (available - width + right - left) // 2
+        return before, available - width - before
+
+    title, *rest = blocks[start:]
+    table_at = next(i for i, b in enumerate(rest) if b.tag == W + "tbl")
+    for t in title.iter(W + "t"):
+        t.text = t.text.strip()
+    before, after = centred(available - abs(left - right))
+    _indent(title, left=before, right=after)
+    justify = title.find(f"{W}pPr/{W}jc")
+    if justify is None:
+        justify = etree.Element(W + "jc")
+        title.find(f"{W}pPr/{W}ind").addnext(justify)
+    justify.set(W + "val", "center")
+
+    # ย่อหน้าเหนือตารางคงความกว้างเดิมไว้ จุดไข่ปลาที่พิมพ์มาเต็มบรรทัดจะได้ไม่ตัดบรรทัดใหม่
+    before, after = centred(available - RECEIPT_TEXT_INDENT)
+    for paragraph in rest[:table_at]:
+        _indent(paragraph, left=before, right=after)
+        _shift_tabs(paragraph, before - RECEIPT_TEXT_INDENT)
+
+    table = rest[table_at]
+    indent = table.find(f"{W}tblPr/{W}tblInd")
+    before, _ = centred(sum(int(col.get(W + "w")) for col in table.iter(W + "gridCol")))
+    shift = before - int(indent.get(W + "w"))
+    indent.set(W + "w", str(before))
+    for paragraph in rest[table_at + 1 :]:
+        if paragraph.tag == W + "p":
+            _shift_tabs(paragraph, shift)
 
 
 def rewrite_document(source, edit):

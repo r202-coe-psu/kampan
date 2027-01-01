@@ -29,6 +29,10 @@ FONTCONFIG = """<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
 <fontconfig>
   <include ignore_missing="yes">/etc/fonts/fonts.conf</include>
+  <!-- เครื่องที่ลง TH SarabunPSK ไว้ LibreOffice จะใช้ฟอนต์นั้นตรงๆ แล้วบรรทัดเลื่อน จึงซ่อนไว้ให้ได้ฟอร์มเดิมทุกเครื่อง -->
+  <selectfont><rejectfont><pattern>
+    <patelt name="family"><string>TH SarabunPSK</string></patelt>
+  </pattern></rejectfont></selectfont>
   <match target="pattern">
     <test qual="any" name="family"><string>TH SarabunPSK</string></test>
     <edit name="family" mode="assign" binding="same"><string>TH Sarabun New</string></edit>
