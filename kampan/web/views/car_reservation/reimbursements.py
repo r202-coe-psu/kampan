@@ -110,9 +110,9 @@ def index():
         reservations=pagination.items,
         pagination=pagination,
         done=done,
-        documents_for=utils.car_reservation_finance.documents_for_reservation,
-        post_form=forms.post_action.PostActionForm(),
-        next_url=request.full_path,
+        filled_ids=utils.car_reservation_finance.ids_with_saved_document(
+            g.organization, pagination.items
+        ),
     )
 
 

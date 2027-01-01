@@ -175,6 +175,18 @@ def saved_docs(reservation):
     }
 
 
+def ids_with_saved_document(organization, reservations):
+    """id ของคำขอใน reservations ที่บันทึกเอกสารไว้อย่างน้อยหนึ่งใบ (query เดียวสำหรับหน้ารายการ)"""
+    records = (
+        models.CarReservationFinanceDocument.objects(
+            organization=organization, reservation__in=list(reservations)
+        )
+        .only("reservation")
+        .no_dereference()
+    )
+    return {record.reservation.id for record in records}
+
+
 def save_document(reservation, doc, form, user):
     """บันทึกค่าจากฟอร์มลงเอกสารของคำขอ/ประเภทนี้ (สร้างใหม่ถ้ายังไม่มี)"""
     now = datetime.datetime.now()

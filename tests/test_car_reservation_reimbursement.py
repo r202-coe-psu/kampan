@@ -547,32 +547,58 @@ def test_only_finance_and_admins_open_the_queue(world, create_user):
         assert open_page(world, user, "reimbursements") is None
 
 
-def test_each_queue_row_opens_the_request_and_its_documents(world):
-    domestic = sent_on(world, 1, "ในประเทศ")
-    airport = sent_on(world, 2, "สนามบิน", request_type="airport")
+def save_claim(world, app_, doc="travel"):
+    """การเงินบันทึกเอกสารเบิกใบหนึ่งผ่านหน้าเบิก"""
+    response = world.client(world.finance).post(
+        f"{BASE}/{app_.id}/finance/{doc}?organization_id={world.org.id}",
+        data={"allowance_amount": "150", "action": "save"},
+    )
+    assert response.status_code == 302
+
+
+@pytest.mark.parametrize("tab", ["", "done"])
+@pytest.mark.parametrize("request_type", ["domestic", "airport"])
+def test_each_queue_row_only_leads_to_the_claim_page(world, tab, request_type):
+    app_ = sent_on(world, 1, "งาน", request_type=request_type)
+    save_claim(world, app_)
+    if tab:
+        reimbursement.complete(app_, world.finance)
+    doc = open_page(world, world.finance, "reimbursements", tab=tab)
+
+    for where in (row_of(doc, app_), by_role(doc, "request-card")[0]):
+        links = where.xpath(".//a/@href")
+        assert len(links) == 2 and len(set(links)) == 1  # ชื่องานและไอคอนตา
+        assert f"{BASE}/{app_.id}/finance?" in links[0]
+        assert len(by_role(where, "open-claim")) == 1
+        assert where.xpath(".//form | .//button") == []
+
+
+def test_the_queue_says_which_requests_have_a_saved_document(world):
+    empty, filled = sent_on(world, 1, "ว่าง"), sent_on(world, 2, "มียอด")
+    save_claim(world, filled, "allowance")
     doc = open_page(world, world.finance, "reimbursements")
 
-    row = row_of(doc, domestic)
-    assert f"{BASE}/{domestic.id}?" in by_role(row, "view-request")[0].get("href")
-    assert [link.get("data-doc") for link in by_role(row, "finance-document")] == ["travel", "allowance"]
-    row = row_of(doc, airport)
-    assert [link.get("data-doc") for link in by_role(row, "finance-document")] == ["travel", "allowance"]
+    states = {app_.id: by_role(row_of(doc, app_), "claim-state")[0] for app_ in (empty, filled)}
+    assert states[empty.id].text_content().strip() == "ยังไม่กรอก"
+    assert states[filled.id].text_content().strip() == "กรอกแล้ว"
+    cards = [by_role(card, "claim-state")[0].text_content().strip() for card in by_role(doc, "request-card")]
+    assert cards == ["กรอกแล้ว", "ยังไม่กรอก"]
 
 
-def test_the_queue_offers_the_action_of_its_tab_and_returns_to_the_same_tab(world):
-    app_ = sent_on(world, 1, "งาน")
-    client = world.client(world.finance)
+def test_the_queue_looks_up_saved_documents_once_however_many_rows(world, monkeypatch):
+    from mongomock.collection import Collection
 
-    row = row_of(open_page(world, world.finance, "reimbursements"), app_)
-    (form,) = row.xpath(".//form[.//*[@data-role='complete']]")
-    response = client.post(form.get("action"), data=dict(form.form_values()))
-    assert f"{BASE}/reimbursements?" in response.headers["Location"]
+    for day in range(1, 7):
+        save_claim(world, sent_on(world, day, f"งาน {day}"))
+    lookups = []
+    find = Collection.find
+    monkeypatch.setattr(
+        Collection, "find", lambda self, *a, **k: lookups.append(self.name) or find(self, *a, **k)
+    )
 
-    row = row_of(open_page(world, world.finance, "reimbursements", tab="done"), app_)
-    (form,) = row.xpath(".//form[.//*[@data-role='reopen']]")
-    response = client.post(form.get("action"), data=dict(form.form_values()))
-    assert "tab=done" in response.headers["Location"]
-    assert history(app_) == ["reimbursement_completed", "reimbursement_reopened"]
+    open_page(world, world.finance, "reimbursements")
+
+    assert lookups.count("car_reservation_finance_documents") == 1
 
 
 @pytest.mark.parametrize(
