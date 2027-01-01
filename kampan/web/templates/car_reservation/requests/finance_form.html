@@ -27,13 +27,13 @@
 {% endblock %}
 
 {% block content %}
-{# จอกว้าง: ยอดที่กรอกกับสรุปเที่ยวอยู่ขวาและค้างไว้ตอนเลื่อนกรอกฟอร์ม
-   จอแคบกว่านั้นเรียงเป็น สรุปเที่ยว > ฟอร์ม > ยอดที่กรอก > ปุ่มเบิกแล้ว (contents ให้ order ทำงานข้ามคอลัมน์) #}
+{# จอกว้าง: สรุปค่าใช้จ่ายกับสรุปเที่ยวอยู่ขวาและค้างไว้ตอนเลื่อนกรอกฟอร์ม
+   จอแคบกว่านั้นเรียงเป็น สรุปเที่ยว > ฟอร์ม > สรุปค่าใช้จ่าย > ปุ่มเบิกแล้ว (contents ให้ order ทำงานข้ามคอลัมน์) #}
 <div class="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
 <div class="contents xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1 xl:flex xl:max-h-[calc(100dvh-2rem)] xl:min-w-0 xl:flex-col xl:gap-4 xl:overflow-y-auto">
 <section class="card order-3 shrink-0 bg-base-100 border border-base-300 shadow-sm xl:order-1" data-role="claim-summary" hidden>
   <div class="card-body gap-3">
-    <h2 class="card-title text-lg">ยอดที่กรอก</h2>
+    <h2 class="card-title text-lg">สรุปค่าใช้จ่าย</h2>
     <p class="text-sm text-base-content/60" data-role="summary-empty">ยังไม่ได้กรอกยอดเงิน</p>
     <dl class="flex flex-col gap-2 text-sm" data-role="summary-items"></dl>
     <div class="flex items-baseline justify-between gap-3 border-t border-base-300 pt-3 font-semibold">
