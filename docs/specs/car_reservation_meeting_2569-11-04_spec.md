@@ -188,6 +188,6 @@
 
 - field ใหม่ทั้งหมดไม่บังคับ ข้อมูลเดิมไม่ต้อง migrate (คำขอเก่าไม่มีผู้ติดต่อ → แก้ไขครั้งถัดไปต้องกรอก)
 - font `kampan/web/static/fonts/THSarabunNew.ttf` ต้องอยู่ใน image (ใช้ทั้ง D1/F1)
-- ฟอร์มเปล่าเอกสารเบิกสร้างจาก `.docx` ด้วย `scripts/prepare_car_finance_forms.py` (ต้องมี LibreOffice + TH Sarabun New) — ไม่ต้องรันตอน deploy, PDF เปล่า commit ไว้แล้ว
+- ฟอร์มเปล่าเอกสารเบิก (PDF) วาดด้วย ReportLab ใน `kampan/utils/car_reservation_finance_forms.py` ไม่มีไฟล์ PDF ใน repo และไม่ต้องใช้ LibreOffice
 - ตั้ง `ProxyFix` ก่อนใช้ T11
 - กรอกช่วง IP มหาลัยและเบอร์โทรเร่งด่วนที่ `/car_reservation/settings`
