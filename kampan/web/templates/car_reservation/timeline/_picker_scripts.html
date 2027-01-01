@@ -8,7 +8,9 @@
    - ค่าที่ส่งขึ้น server ยังตรวจซ้ำทั้งหมด (ชน ซ้ำ ใช้งานได้) ฝั่งนี้เป็นแค่ตัวช่วยเลือก ไม่ใช่การบังคับ
    - ฟอร์มที่กรอกเวลาเอง (reload): คัดลอกเวลา/ประเภท/พขร./ช่องที่เลือกไปใส่ input ซ่อนใน #car-picker-params แล้วยิง change
      เมื่อค่าที่มีผลต่อตารางเปลี่ยน htmx (hx-trigger ที่ container) ก็โหลดตารางใหม่ หลังสลับตารางจะใส่การเลือกกลับ
-     ถ้ารถที่เลือกไว้กลายเป็นไม่ว่างจะล้างช่องนั้นพร้อมแจ้ง #}
+     ถ้ารถที่เลือกไว้กลายเป็นไม่ว่างจะล้างช่องนั้นพร้อมแจ้ง
+   - เลือกรถที่มีคนขับประจำ: ใส่ช่อง พขร. ของคันนั้นให้ เฉพาะเมื่อช่องว่างหรือยังเป็นคนขับประจำของรถคันเดิม (ไม่ทับคนที่ผู้จัดรถเลือกเอง)
+     คนขับประจำไม่ว่างหรือถูกเลือกในคันอื่นแล้ว: ไม่ใส่ให้ และบอกใต้ช่อง พขร. (DefaultDriverNote) #}
 <script>
   (function () {
     if (window.__carPickerReady) return;
@@ -44,6 +46,7 @@
           sumLabel: sum && sum.querySelector('[data-role="slot-summary-label"]'),
           clear: part('slot-clear'),
           warn: part('slot-type-warning'),
+          driverNote: select && form.querySelector('[data-role="default-driver-note"][data-for="' + select.id + '"]'),
           card: el.closest('[data-role="assignment-slot"]') || (select && select.closest('[data-role="assignment-slot"]')),
           index: index
         };
@@ -55,6 +58,8 @@
       var active = 0;
       var collapsed = {}; // กลุ่มที่ผู้ใช้พับ/ขยายเอง (คงไว้ข้ามการโหลดตารางใหม่)
       var carTypes = {};  // id รถ -> ประเภท (จากแถวที่เคยโหลดมา ไว้เทียบกับประเภทที่ขอ)
+
+      var defaultDrivers = {}; // id รถ -> {id, name, busy} ของคนขับประจำ ตามตารางที่โหลดล่าสุด
 
       function field(name) { return name ? form.elements[name] : null; }
       function fieldValue(name) { var el = field(name); return el && el.value ? String(el.value).trim() : ''; }
@@ -86,9 +91,50 @@
           var exists = Array.prototype.some.call(slot.select.options, function (option) { return option.value === id; });
           if (!exists) return false;
         }
+        var previous = valueOf(slot);
         slot.select.value = id;
+        fillDefaultDriver(slot, previous);
         slot.select.dispatchEvent(new Event('change', { bubbles: true }));
         return true;
+      }
+
+      function driverInput(slot) { return slot.driverNote ? document.getElementById(slot.driverNote.dataset.driverId) : null; }
+
+      // คันอื่นที่เลือก พขร. คนนี้ไว้แล้ว ไม่มีเป็น undefined
+      function slotDrivenBy(driver, except) {
+        return slots.filter(function (slot) {
+          var input = slot !== except && driverInput(slot);
+          return input && input.value === driver.id;
+        })[0];
+      }
+
+      // ใส่/เปลี่ยน/ล้าง พขร. ของช่องตามคนขับประจำของรถที่เลือกอยู่ previousCar = รถของช่องนี้ก่อนเปลี่ยน
+      function fillDefaultDriver(slot, previousCar) {
+        var input = driverInput(slot);
+        if (!input) return;
+        var previous = defaultDrivers[previousCar];
+        slot.driverNote.textContent = '';
+        if (input.value && !(previous && previous.id === input.value)) return; // ผู้จัดรถเลือกคนนี้เอง
+        var driver = defaultDrivers[valueOf(slot)];
+        var elsewhere = driver && slotDrivenBy(driver, slot);
+        var skipped = driver && (driver.busy ? 'มีงานช่วงเวลานี้' : elsewhere ? 'ถูกเลือกในคันที่ ' + (elsewhere.index + 1) + ' แล้ว' : '');
+        var value = driver && !skipped ? driver.id : '';
+        if (input.value !== value) setDropdownSelectValue(input.closest('[data-dropdown-select]'), value, true);
+        if (!driver) return;
+        slot.driverNote.dataset.state = skipped ? 'skipped' : 'filled';
+        slot.driverNote.textContent = skipped
+          ? 'คนขับประจำ (' + driver.name + ') ' + skipped + ' กรุณาเลือกคนอื่น'
+          : 'คนขับประจำของรถคันนี้ เปลี่ยนได้';
+      }
+
+      // ซ่อนข้อความที่ไม่จริงแล้ว: ผู้จัดรถเลือก พขร. เอง หรือคันอื่นปล่อยคนขับประจำคนนี้แล้ว
+      function showDriverNote(slot) {
+        var input = driverInput(slot);
+        if (!input) return;
+        var driver = defaultDrivers[valueOf(slot)];
+        var filled = slot.driverNote.dataset.state === 'filled';
+        slot.driverNote.hidden = !slot.driverNote.textContent || !driver || input.value !== (filled ? driver.id : '')
+          || (!filled && !driver.busy && !slotDrivenBy(driver, slot));
       }
 
       function activate(index) {
@@ -123,7 +169,13 @@
       }
 
       function collectTypes() {
-        rows().forEach(function (row) { carTypes[row.dataset.carId] = row.dataset.vehicleType || ''; });
+        rows().forEach(function (row) {
+          var data = row.dataset;
+          carTypes[data.carId] = data.vehicleType || '';
+          if (data.defaultDriver) {
+            defaultDrivers[data.carId] = { id: data.defaultDriver, name: data.defaultDriverName, busy: data.defaultDriverBusy === '1' };
+          }
+        });
       }
 
       // ค้นหาตามเลขทะเบียน: ตัดช่องว่าง/ขีดออกก่อนเทียบ ("กก 1234" หา "กก-1234" หรือ "1234" เจอ)
@@ -216,6 +268,7 @@
           slot.el.dataset.active = index === active ? '1' : '0';
           slot.button.setAttribute('aria-pressed', String(index === active));
           if (slot.clear) slot.clear.hidden = !id;
+          showDriverNote(slot);
           if (slot.card) slot.card.classList.toggle('is-picking', index === active);
           if (slot.warn) {
             var type = carTypes[id];
@@ -312,6 +365,8 @@
               cleared.push('รถ ' + plateOf(slot) + slotName(slot));
               setValue(slot, '');
               if (cleared.length === 1) activate(slot.index);
+            } else {
+              fillDefaultDriver(slot, id); // ช่วงเวลาเปลี่ยน: คนขับประจำอาจกลายเป็นไม่ว่างหรือว่างแล้ว
             }
           });
         }

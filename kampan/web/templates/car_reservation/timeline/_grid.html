@@ -98,6 +98,7 @@
         <div class="tl-row {{ 'is-busy' if pick and not row.selectable }}" data-role="car-row" data-group="{{ group_key }}" data-car-id="{{ car.id }}"
              {% if pick %}data-plate="{{ car.license_plate }}" data-vehicle-type="{{ car.vehicle_type or '' }}"
              data-selectable="{{ '1' if row.selectable else '0' }}" data-chosen-slot="{{ row.chosen_slot or '' }}" data-pick-state="{{ pick_state }}"
+             {% if row.default_driver %}data-default-driver="{{ row.default_driver.id }}" data-default-driver-name="{{ row.default_driver.name }}" data-default-driver-busy="{{ '1' if row.default_driver.busy else '0' }}"{% endif %}
              {% if group.collapsed %}hidden{% endif %}{% endif %}
              style="--tl-lanes: {{ row.lane_count }}">
           <div class="tl-car"

@@ -1018,6 +1018,8 @@ class CarForm(ThaiFlaskForm):
         validators=[validators.InputRequired(), validators.NumberRange(min=1, max=MAX_SEATS)],
         widget=widgets.NumberInput(),
     )
+    # choices ตั้งจาก พขร. ของ org ใน view
+    default_driver = fields.SelectField("คนขับประจำ", choices=[], validators=[validators.Optional()])
     description = fields.TextAreaField(
         "รายละเอียด/ลักษณะ",
         render_kw={"placeholder": "เช่น สีขาว ติดตราสัญลักษณ์มหาวิทยาลัย"},

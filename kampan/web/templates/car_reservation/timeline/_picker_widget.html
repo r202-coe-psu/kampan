@@ -96,6 +96,12 @@
 </div>
 {% endmacro %}
 
+{# ข้อความใต้ช่อง พขร. ของแต่ละคันเรื่องคนขับประจำของรถ: ใส่ให้แล้ว หรือไม่ได้ใส่เพราะไม่ว่าง (ข้อความเติมโดย _picker_scripts.html)
+   ฟอร์มที่ไม่วางข้อความนี้ (งานแทรก: เลือก พขร. ก่อนรถ) ไม่มีการใส่คนขับประจำให้ · car_field/driver_field = ช่องรถ/พขร. ของคันนั้น #}
+{% macro DefaultDriverNote(car_field, driver_field) %}
+<p class="tl-default-driver" data-role="default-driver-note" data-for="{{ car_field.id }}" data-driver-id="{{ driver_field.id }}" role="status" hidden></p>
+{% endmacro %}
+
 {# แถบสลับ "คันที่ N" ของโมดอลอนุมัติ: เลือกว่ากำลังจิ้มรถให้คันไหน (ช่องรถจริง <select> และสรุปอยู่ในตารางสรุปการจัดรถท้ายฟอร์ม)
    ป้ายทะเบียน ปุ่มล้าง และคำเตือนประเภทรถของคันนั้นอยู่ที่ SlotSummary(field) ผูกกันด้วย data-for = id ของ <select> รถ #}
 {% macro SlotTab(field, number) %}

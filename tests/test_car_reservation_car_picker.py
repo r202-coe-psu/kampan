@@ -1117,3 +1117,72 @@ def test_parse_id_list_keeps_slot_positions_and_drops_garbage():
     assert car_timeline.parse_id_list(f"zz,{one},") == ["", one]
     assert car_timeline.parse_id_list(None) == []
     assert len(car_timeline.parse_id_list(",".join([one] * 50))) == car_timeline.PICKER_MAX_SLOTS
+
+
+# ------------------------------------------------------------ คนขับประจำ (#114)
+
+
+def set_default_driver(car, driver):
+    car.default_driver = driver
+    car.save()
+
+
+def test_a_row_carries_the_free_default_driver_of_the_car(picker_world):
+    set_default_driver(picker_world.car, picker_world.driver)
+    page = picker_world.text(picker_world.window())
+
+    row = row_of(page, picker_world.car)
+    assert row.get("data-default-driver") == str(picker_world.driver.id)
+    assert row.get("data-default-driver-name") == picker_world.driver.get_name()
+    assert row.get("data-default-driver-busy") == "0"
+    assert row_of(page, picker_world.car2).get("data-default-driver") is None
+
+
+def test_a_default_driver_with_an_overlapping_job_in_another_car_is_marked_busy(picker_world):
+    set_default_driver(picker_world.car, picker_world.driver)
+    job = assigned_request(
+        picker_world,
+        DAY + 2 * HOUR,
+        DAY + 6 * HOUR,
+        car=picker_world.car2,
+        driver=picker_world.driver,
+    )
+
+    def busy(**extra):
+        page = picker_world.text(picker_world.window(**extra))
+        return row_of(page, picker_world.car).get("data-default-driver-busy")
+
+    assert busy() == "1"
+    assert busy(exclude=str(job.id)) == "0"
+    assert busy(start=DAY + 6 * HOUR) == "0"  # ต่อกันพอดีไม่นับว่าทับ
+
+
+def test_a_default_driver_who_is_no_longer_a_driver_is_not_offered(picker_world):
+    set_default_driver(picker_world.car, picker_world.driver)
+    models.OrganizationUserRole.objects(user=picker_world.driver).update(set__roles=["staff"])
+
+    row = row_of(picker_world.text(picker_world.window()), picker_world.car)
+    assert row.get("data-default-driver") is None
+
+
+def test_approve_and_urgent_forms_have_a_default_driver_note_per_slot_but_insert_does_not(
+    picker_world,
+):
+    client = picker_world.dispatcher_client
+    request = request_at_dispatcher_for(picker_world, 2)
+    notes = {
+        name: doc_of(client.get(url).get_data(as_text=True)).xpath(
+            "//*[@data-role='default-driver-note']"
+        )
+        for name, url in {
+            "approve": detail_url(picker_world, request),
+            "urgent": urgent_url(picker_world),
+            "insert": insert_url(picker_world),
+        }.items()
+    }
+
+    assert [(n.get("data-for"), n.get("data-driver-id")) for n in notes["approve"]] == [
+        (f"assignments-{i}-car", f"assignments-{i}-driver") for i in range(2)
+    ]
+    assert len(notes["urgent"]) == 5
+    assert notes["insert"] == []
