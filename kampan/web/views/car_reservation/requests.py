@@ -662,7 +662,7 @@ def create_insert():
             # งานแทรก active ทันที: แจ้ง พขร. เหมือนคำขอที่อนุมัติครบ (อีเมลถึงผู้ขอและ พขร. + แจ้งเตือนในระบบ)
             utils.car_reservation_email.notify(reservation, "active")
             notify_drivers(reservation)
-            flash("เพิ่มงานแทรกเรียบร้อยแล้ว", "success")
+            flash("เพิ่มคำขอแทรกเรียบร้อยแล้ว", "success")
             return redirect(
                 url_for(
                     "car_reservation.requests.detail",

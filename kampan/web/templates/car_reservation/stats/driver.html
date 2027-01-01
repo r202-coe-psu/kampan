@@ -5,11 +5,11 @@
 {% block title %}{{ driver.get_name() }}{% endblock %}
 {% block page_icon %}ph-steering-wheel{% endblock %}
 
-{% block page_subtitle %}แดชบอร์ดพนักงานขับรถ: ภาระงานและผลประเมินจากผู้ใช้บริการ{% endblock %}
+{% block page_subtitle %}สถิติพนักงานขับรถ: ภาระงานและผลประเมินจากผู้ใช้บริการ{% endblock %}
 
 {% block breadcrumbs %}
 {{ RenderBreadcrumb([
-  ("แดชบอร์ดพนักงานขับรถ", url_for('car_reservation.stats.drivers', organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat())),
+  ("สถิติพนักงานขับรถ", url_for('car_reservation.stats.drivers', organization_id=organization.id, start_date=start.isoformat(), end_date=end.isoformat())),
   (driver.get_name(), "")]) }}
 {% endblock %}
 

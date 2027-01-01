@@ -12,8 +12,8 @@ def reservation_list(reservation):
     """
     flow = utils.car_reservation_flow
     organization, user = g.organization, current_user._get_current_object()
-    inbox = ("รายการรออนุมัติ", "car_reservation.requests.inbox")
-    tasks = ("รายการงาน", "car_reservation.tasks.index")
+    inbox = ("คำขอรออนุมัติ", "car_reservation.requests.inbox")
+    tasks = ("งานขับรถของฉัน", "car_reservation.tasks.index")
     # พขร. ล้วนไม่มีเมนูคำขอของฉัน
     own = (
         tasks
@@ -30,9 +30,9 @@ def reservation_list(reservation):
         return tasks
     access = utils.car_reservation_reimbursement.access_for(organization, user)
     if access.can_manage and reservation.status in ("active", "completed"):
-        return "งานทั้งหมด", "car_reservation.reimbursements.all_jobs"
+        return "คำขอทั้งหมด", "car_reservation.reimbursements.all_jobs"
     if access.can_view_queue and reservation.reimbursement_sent_at:
-        return "งานรอเบิก", "car_reservation.reimbursements.index"
+        return "คำขอรอเบิก", "car_reservation.reimbursements.index"
     if flow.is_approver(organization, user):
         return inbox
     return own

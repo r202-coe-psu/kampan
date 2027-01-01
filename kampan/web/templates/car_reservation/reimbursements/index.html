@@ -20,7 +20,7 @@
    href="{{ ClaimUrl(reservation) }}"><i class="ph ph-eye text-lg" aria-hidden="true"></i></a>
 {% endmacro %}
 
-{% block title %}งานรอเบิก{% endblock %}
+{% block title %}คำขอรอเบิก{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 {% block page_subtitle %}ใบขอใช้รถที่ผู้จัดรถส่งเบิกค่าใช้จ่ายมาแล้ว{% endblock %}
 
@@ -91,9 +91,9 @@
     </nav>
     {% endif %}
     {% elif done %}
-    {{ EmptyState('ph-receipt', 'ยังไม่มีงานที่เบิกแล้ว', description='งานที่กด "เบิกแล้ว" จะแสดงที่นี่') }}
+    {{ EmptyState('ph-receipt', 'ยังไม่มีคำขอที่เบิกแล้ว', description='คำขอที่กด "เบิกแล้ว" จะแสดงที่นี่') }}
     {% else %}
-    {{ EmptyState('ph-receipt', 'ไม่มีงานรอเบิก', description='เมื่อผู้จัดรถส่งเบิกจะแสดงที่นี่') }}
+    {{ EmptyState('ph-receipt', 'ไม่มีคำขอรอเบิก', description='เมื่อผู้จัดรถส่งเบิกจะแสดงที่นี่') }}
     {% endif %}
   </div>
 </div>

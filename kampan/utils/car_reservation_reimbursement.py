@@ -23,7 +23,7 @@ NO_FINANCE_WARNING = "ยังไม่มีเจ้าหน้าที่�
 
 # ผู้ส่งเบิกและยกเลิกการส่ง (admin ของระบบผ่านด้วย ดู access_for)
 MANAGER_ROLES = frozenset({"dispatcher", "admin"})
-# ผู้เห็นงานรอเบิก กดเบิกแล้ว/แก้กลับ และออกเอกสารการเงิน
+# ผู้เห็นคำขอรอเบิก กดเบิกแล้ว/แก้กลับ และออกเอกสารการเงิน
 FINANCE_ROLES = frozenset(finance.FINANCE_ROLES)
 # เงื่อนไขใน DB ของใบที่ส่งแล้วและการเงินยังไม่ปิด
 WAITING = {"reimbursement_sent_at": {"$ne": None}, "reimbursed_at": None}
@@ -67,7 +67,7 @@ def can_view_queue(organization, user):
     return access_for(organization, user).can_view_queue
 
 
-# ตัวกรองสถานะเบิกของหน้างานทั้งหมด ("ยังไม่ส่ง" นับเฉพาะใบที่ปิดงานแล้ว)
+# ตัวกรองสถานะเบิกของหน้าคำขอทั้งหมด ("ยังไม่ส่ง" นับเฉพาะใบที่ปิดงานแล้ว)
 STATES = [("unsent", "ยังไม่ส่ง"), ("waiting", "รอเบิก"), ("done", "เบิกแล้ว")]
 STATE_QUERIES = {
     "unsent": {"status": "completed", "reimbursement_sent_at": None},
@@ -76,7 +76,7 @@ STATE_QUERIES = {
 }
 
 
-# การเรียงของหน้างานทั้งหมด ตัวแรกเป็นค่าเริ่มต้น (-id กันลำดับสลับข้ามหน้าเมื่อเวลาเท่ากัน)
+# การเรียงของหน้าคำขอทั้งหมด ตัวแรกเป็นค่าเริ่มต้น (-id กันลำดับสลับข้ามหน้าเมื่อเวลาเท่ากัน)
 SORTS = [
     ("newest", "คำขอล่าสุด"),
     ("departure_desc", "วันออกเดินทางล่าสุด"),

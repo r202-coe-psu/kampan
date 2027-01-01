@@ -606,7 +606,7 @@ def test_finance_is_told_in_app_when_the_closing_time_of_a_sent_request_is_dispu
     assert emails(mail_queue) == [("close_disputed", [world.dispatcher.email])]
 
 
-# --- หน้างานรอเบิก ------------------------------------------------------------
+# --- หน้าคำขอรอเบิก ------------------------------------------------------------
 
 
 def open_page(world, user, path, **params):
@@ -755,7 +755,7 @@ def test_the_menu_badge_counts_what_is_waiting(world):
     assert badge.text_content().strip() == "2"
 
 
-# --- หน้างานทั้งหมด -----------------------------------------------------------
+# --- หน้าคำขอทั้งหมด -----------------------------------------------------------
 
 
 def test_all_jobs_lists_approved_and_completed_requests_newest_first(world, create_org):

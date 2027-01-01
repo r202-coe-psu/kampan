@@ -1,7 +1,7 @@
 {% extends "/car_reservation/base/default-page.html" %}
 {% from '/base/components/empty_state.html' import EmptyState %}
 
-{% block title %}แดชบอร์ดพนักงานขับรถ{% endblock %}
+{% block title %}สถิติพนักงานขับรถ{% endblock %}
 {% block page_icon %}ph-chart-bar{% endblock %}
 {% block page_subtitle %}ภาพรวมภาระงานและผลประเมินจากผู้ใช้บริการของพนักงานขับรถทุกคน เลือกช่วงเวลาหรือตัวกรองด้านล่างเพื่อดูเฉพาะส่วน{% endblock %}
 
@@ -53,7 +53,7 @@
         <p class="text-sm text-base-content/60">ภาระรวมจองต่ำสุด (<span data-field="recommended-workload">{{ '%.1f' | format(best.workload) }}</span> ชม.)</p>
       </div>
       {% if can_dispatch %}
-      <a class="btn btn-success btn-sm shrink-0" data-role="dispatch-link" title="ไปที่รายการรออนุมัติเพื่อเลือกคนขับ"
+      <a class="btn btn-success btn-sm shrink-0" data-role="dispatch-link" title="ไปที่คำขอรออนุมัติเพื่อเลือกคนขับ"
          href="{{ url_for('car_reservation.requests.inbox', organization_id=organization.id) }}">จ่ายงาน</a>
       {% endif %}
     </div>

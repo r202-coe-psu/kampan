@@ -234,7 +234,7 @@ IN_APP_TITLES = {
     "close_disputed": "ผู้ขอโต้แย้งการปิดงาน",
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
-    "reimbursement_sent": "มีงานรอเบิก",
+    "reimbursement_sent": "มีคำขอรอเบิก",
     "reimbursement_cancelled": "ผู้จัดรถยกเลิกการส่งเบิก",
     "reimbursement_completed": "การเงินเบิกแล้ว",
 }

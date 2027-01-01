@@ -13,7 +13,7 @@ module = Blueprint("car_reservation", __name__, url_prefix="/car_reservation")
 
 @module.context_processor
 def inject_inbox():
-    """ข้อมูลเมนูรายการรออนุมัติของ sidebar: เห็นเมนูไหม (ผู้อนุมัติของ org) และจำนวนที่รออยู่"""
+    """ข้อมูลเมนูคำขอรออนุมัติของ sidebar: เห็นเมนูไหม (ผู้อนุมัติของ org) และจำนวนที่รออยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"inbox_count": 0, "is_approver": False}
@@ -54,7 +54,7 @@ def register_assignment_reveal_business_days(state):
 
 @module.context_processor
 def inject_is_driver():
-    """เห็นเมนูรายการงานไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
+    """เห็นเมนูงานขับรถของฉันไหม: เฉพาะพนักงานขับรถ (role driver) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"is_driver": False}
@@ -67,7 +67,7 @@ def inject_is_driver():
 
 @module.context_processor
 def inject_can_request():
-    """เห็นเมนูคำขอของฉัน/ยื่นคำขอไหม: ทุกคนยกเว้นพนักงานขับรถล้วน (ซึ่งถูกพาไปหน้ารายการงานแทน)"""
+    """เห็นเมนูคำขอของฉัน/ยื่นคำขอไหม: ทุกคนยกเว้นพนักงานขับรถล้วน (ซึ่งถูกพาไปหน้างานขับรถของฉันแทน)"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"can_request": False}
@@ -80,7 +80,7 @@ def inject_can_request():
 
 @module.context_processor
 def inject_can_view_stats():
-    """เห็นเมนูแดชบอร์ดพนักงานขับรถไหม: ผู้จัดรถ ผู้บริหาร และ admin"""
+    """เห็นเมนูสถิติพนักงานขับรถไหม: ผู้จัดรถ ผู้บริหาร และ admin"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"can_view_stats": False}
@@ -109,7 +109,7 @@ def inject_can_view_timeline():
 
 @module.context_processor
 def inject_reimbursement_menus():
-    """เมนูงานทั้งหมด (ผู้จัดรถและ admin) และงานรอเบิก (การเงินและ admin) พร้อมจำนวนใบที่รออยู่"""
+    """เมนูคำขอทั้งหมด (ผู้จัดรถและ admin) และคำขอรอเบิก (การเงินและ admin) พร้อมจำนวนใบที่รออยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {
@@ -143,7 +143,7 @@ def inject_can_create_urgent():
 
 @module.context_processor
 def inject_can_create_insert():
-    """เห็นเมนูเพิ่มงานแทรกไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
+    """เห็นเมนูเพิ่มคำขอแทรกไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"can_create_insert": False}

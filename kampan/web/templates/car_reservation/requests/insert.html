@@ -4,10 +4,10 @@
 {% from '/car_reservation/components/form_error_toast.html' import FormErrorToast %}
 {% from '/car_reservation/timeline/_picker_widget.html' import CarPicker, PickerSlot %}
 
-{% block title %}เพิ่มงานแทรก{% endblock %}
+{% block title %}เพิ่มคำขอแทรก{% endblock %}
 {% block page_icon %}ph-plus-circle{% endblock %}
 
-{% block dashboard_title %}เพิ่มงานแทรก{% endblock %}
+{% block dashboard_title %}เพิ่มคำขอแทรก{% endblock %}
 
 {% block page_subtitle %}งานสั้นของพนักงานขับรถที่มีงานอยู่แล้วในวันนั้น ไม่ต้องผ่านการอนุมัติ · ช่องที่มี <span class="text-error">*</span> จำเป็นต้องกรอก{% endblock %}
 
@@ -53,7 +53,7 @@
     <div class="sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-col-reverse gap-2 border-t border-base-300 bg-base-100/95 px-6 py-4 backdrop-blur sm:flex-row sm:justify-end"
          data-role="form-actions">
       <a class="btn btn-ghost" href="{{ url_for('car_reservation.requests.index', organization_id=organization.id) }}">ยกเลิก</a>
-      <button type="submit" class="btn btn-primary"><i class="ph ph-plus"></i> เพิ่มงานแทรก</button>
+      <button type="submit" class="btn btn-primary"><i class="ph ph-plus"></i> เพิ่มคำขอแทรก</button>
     </div>
   </div>
 </form>

@@ -68,7 +68,7 @@ URGENT_REQUEST_TYPE = "domestic"
 INSERT_ROUTE = ["dispatcher"]
 INSERT_REQUEST_TYPE = "domestic"
 INSERT_PROVINCE_SCOPE = "in_province"
-INSERT_COMMENT = "งานแทรก"
+INSERT_COMMENT = "คำขอแทรก"
 INSERT_END_NOT_AFTER_START = "เวลาสิ้นสุดต้องหลังเวลาเริ่ม"
 CLOSE_REPORTED_END_REQUIRED = "กรุณาระบุเวลาสิ้นสุดงานจริง"
 INSERT_DRIVER_HAS_NO_JOB = "พนักงานขับรถไม่มีงานในวันนี้"
@@ -637,7 +637,7 @@ def can_create_insert(organization, user):
 def submit_insert(app, dispatcher, car, driver, is_overtime=False):
     """ผู้จัดรถเพิ่มงานแทรก: ใบขอในประเทศในจังหวัดที่ active ทันที ไม่มีขั้นอนุมัติ"""
     if not can_create_insert(app.organization, dispatcher):
-        raise FlowError("ไม่มีสิทธิ์เพิ่มงานแทรก")
+        raise FlowError("ไม่มีสิทธิ์เพิ่มคำขอแทรก")
     if app.return_datetime <= app.departure_datetime:
         raise FlowError(INSERT_END_NOT_AFTER_START)
     if car is None or driver is None:

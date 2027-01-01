@@ -1,4 +1,4 @@
-"""ส่งเบิก: งานทั้งหมดของผู้จัดรถ งานรอเบิกของการเงิน และปุ่มเปลี่ยนสถานะเบิก
+"""ส่งเบิก: คำขอทั้งหมดของผู้จัดรถ คำขอรอเบิกของการเงิน และปุ่มเปลี่ยนสถานะเบิก
 
 อยู่ใต้ /requests เหมือนหน้าคำขอ (path คงที่ของ blueprint นี้ชนะ /requests/<request_id> เสมอ)
 """
@@ -72,7 +72,7 @@ def paginate(reservations):
 @module.route("/all")
 @acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
 def all_jobs():
-    """งานทั้งหมดของ org ที่อนุมัติแล้วหรือเสร็จสิ้น ผู้จัดรถเลือกใบที่ต้องเบิกจากหน้านี้"""
+    """คำขอทั้งหมดของ org ที่อนุมัติแล้วหรือเสร็จสิ้น ผู้จัดรถเลือกใบที่ต้องเบิกจากหน้านี้"""
     _, access = viewer()
     if not access.can_manage:
         abort(403)
@@ -105,7 +105,7 @@ def all_jobs():
 @module.route("/reimbursements")
 @acl.organization_roles_required(*request_views.ANY_ORGANIZATION_ROLE)
 def index():
-    """งานรอเบิกของการเงิน: แท็บรอเบิก (ค่าเริ่มต้น) และเบิกแล้ว"""
+    """คำขอรอเบิกของการเงิน: แท็บรอเบิก (ค่าเริ่มต้น) และเบิกแล้ว"""
     _, access = viewer()
     if not access.can_view_queue:
         abort(403)

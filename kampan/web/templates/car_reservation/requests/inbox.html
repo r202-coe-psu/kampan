@@ -56,7 +56,7 @@
 {% endif %}
 {% endmacro %}
 
-{% block title %}รายการรออนุมัติ{% endblock %}
+{% block title %}คำขอรออนุมัติ{% endblock %}
 {% block page_icon %}ph-tray{% endblock %}
 
 {% block page_subtitle %}คำขอใช้รถที่รอการพิจารณาจากคุณ{% endblock %}
@@ -132,7 +132,7 @@
       {% endfor %}
     </div>
     {% else %}
-    {{ EmptyState('ph-tray', 'ไม่มีรายการรออนุมัติ', description='เมื่อมีคำขอรอการพิจารณาจะแสดงที่นี่') }}
+    {{ EmptyState('ph-tray', 'ไม่มีคำขอรออนุมัติ', description='เมื่อมีคำขอรอการพิจารณาจะแสดงที่นี่') }}
     {% endif %}
   </div>
 </div>
