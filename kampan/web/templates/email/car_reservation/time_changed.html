@@ -1,0 +1,29 @@
+{% set subject = "ระบบจองรถออนไลน์: เวลาเดินทางเปลี่ยน" %}
+ผู้จัดรถแก้เวลาเดินทางของใบขอใช้รถ
+
+เวลาเดิม: {{ old_departure }} ถึง {{ old_return_at }}
+เวลาใหม่: {{ departure }} ถึง {{ return_at }}
+{% if old_pickup_time != pickup_time %}
+เวลารับเดิม: {{ old_pickup_time or "-" }}
+เวลารับใหม่: {{ pickup_time or "-" }}
+{% endif %}
+
+ผู้ขอ: {{ requester_name }}
+ประเภทใบขอ: {{ request_type_label }}
+สถานที่ปลายทาง: {{ destination }}
+{% if status_label %}
+สถานะ: {{ status_label }}
+{% endif %}
+{% if car_plate %}
+รถ: {{ car_plate }}
+{% endif %}
+{% if driver_name %}
+พนักงานขับรถ: {{ driver_name }}
+{% endif %}
+{% if assignment_reveal_date %}
+ดูสถานะ รถ และพนักงานขับรถได้ในระบบตั้งแต่วันที่ {{ assignment_reveal_date }}
+{% endif %}
+
+ลิงก์: {{ request_url }}
+
+ข้อความนี้ถูกส่งโดยอัตโนมัติจากระบบจองรถออนไลน์

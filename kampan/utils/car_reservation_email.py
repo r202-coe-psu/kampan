@@ -32,6 +32,7 @@ EVENTS = (
     "completed",
     "close_disputed",
     "vehicle_count_reduced",
+    "time_changed",
     "reimbursement_sent",
     "reimbursement_completed",
 )
@@ -92,7 +93,7 @@ def people_for(reservation, event):
     elif event == "approved":
         key = car_reservation_flow.current_step_key(reservation)
         people = _role_members(reservation, key) if key else []
-    elif event == "active":
+    elif event in ("active", "time_changed"):
         people = [reservation.creator, *_drivers_of(reservation)]
     elif event == "denied":
         people = [reservation.creator]
@@ -167,8 +168,9 @@ def settle_stuck_completion(reservation):
     return True
 
 
-def notify(reservation, event, actor=None):
-    notify_in_app(reservation, event, actor)
+def notify(reservation, event, actor=None, previous_times=None):
+    """previous_times = เวลาเดิม (flow.TripTimes) ของเหตุการณ์ time_changed"""
+    notify_in_app(reservation, event, actor, previous_times=previous_times)
 
     recipients = recipients_for(reservation, event)
     if not recipients:
@@ -176,7 +178,7 @@ def notify(reservation, event, actor=None):
     host_url = email_utils.get_host_url(current_app.config)
     job = None
     for emails, variables in email_batches(
-        reservation, recipients, template_variables(reservation, host_url)
+        reservation, recipients, template_variables(reservation, host_url, previous_times), event
     ):
         try:
             # ส่งค่าตัวแปร ณ ตอนเกิดเหตุการณ์ไปด้วย อีเมลจึงไม่เล่าสถานะที่เปลี่ยนไปแล้วตอน worker ทำงาน
@@ -192,11 +194,12 @@ def notify(reservation, event, actor=None):
     return job
 
 
-def email_batches(reservation, recipients, variables):
+def email_batches(reservation, recipients, variables, event=None):
     """[(อีเมลผู้รับ, ตัวแปร)] ของเหตุการณ์หนึ่ง
 
     ก่อนถึงวันที่ผู้ขอเห็นรถ (car_reservation_flow.assignment_reveal_date) ผู้ขอและผู้ติดต่อได้อีเมลที่ไม่มีทะเบียนรถ
     และชื่อ พขร. แต่บอกวันที่จะเห็นแทน ส่วนผู้รับอื่น (พขร. ฝ่ายจัดรถ) ได้ข้อมูลครบ
+    time_changed ส่งถึงผู้ขอก่อนวันนั้นได้ จึงไม่บอกสถานะและจำนวนรถที่จัดด้วย
     """
     if not car_reservation_flow.assignment_hidden_from_requester(reservation):
         return [(recipients, variables)]
@@ -216,6 +219,8 @@ def email_batches(reservation, recipients, variables):
             car_reservation_flow.assignment_reveal_date(reservation)
         ),
     }
+    if event == "time_changed":
+        masked.update(status_label="", step_label="-", assigned_vehicle_count="", feedback_url="", feedback_links=[])
     others = [email for email in recipients if email not in waiting]
     return [(waiting, masked)] + ([(others, variables)] if others else [])
 
@@ -234,6 +239,7 @@ IN_APP_TITLES = {
     "close_disputed": "ผู้ขอโต้แย้งการปิดงาน",
     "driver_assigned": "คุณได้รับมอบหมายงานขับรถ",
     "vehicle_count_reduced": "ผู้จัดรถจัดรถให้น้อยกว่าที่ขอ",
+    "time_changed": "เวลาเดินทางเปลี่ยน",
     "reimbursement_sent": "มีคำขอรอเบิก",
     "reimbursement_cancelled": "ผู้จัดรถยกเลิกการส่งเบิก",
     "reimbursement_completed": "การเงินเบิกแล้ว",
@@ -251,6 +257,7 @@ OWN_ACTION_TITLES = {
     "completed": "คุณปิดงานเที่ยวรถแล้ว",
     "close_disputed": "คุณโต้แย้งการปิดงานแล้ว",
     "vehicle_count_reduced": "คุณจัดรถน้อยกว่าที่ผู้ขอขอ",
+    "time_changed": "คุณแก้เวลางานแล้ว",
 }
 
 
@@ -258,16 +265,32 @@ def _message_with_reason(place, reason):
     """สถานที่ + เหตุผล ไม่เกินความยาวของ Notification.message (ตัดสถานที่ เหตุผลอยู่ครบ)"""
     if not reason:
         return place
-    reason = f" (เหตุผล: {reason})"
-    return place[: models.Notification.message.max_length - len(reason)] + reason
+    return _message_with_change(place, f"(เหตุผล: {reason})", separator=" ")
 
 
-def _notice_of(reservation, event, reason=""):
+def _message_with_change(place, text, separator=": "):
+    text = separator + text
+    return place[: models.Notification.message.max_length - len(text)] + text
+
+
+def _time_change_text(reservation, previous_times):
+    times = car_reservation_flow.TripTimes.of(reservation)
+    parts = []
+    if (previous_times.departure, previous_times.return_) != (times.departure, times.return_):
+        parts.append(f"เดิม {previous_times.window} ใหม่ {times.window}")
+    if previous_times.pickup_time != times.pickup_time:
+        parts.append(f"เวลารับเดิม {previous_times.pickup_time or '-'} ใหม่ {times.pickup_time or '-'}")
+    return " · ".join(parts)
+
+
+def _notice_of(reservation, event, reason="", previous_times=None):
     return dict(
         module="car_reservation",
         event=event,
         ref=reservation,
-        message=_message_with_reason(reservation.location, reason),
+        message=_message_with_change(reservation.location, _time_change_text(reservation, previous_times))
+        if previous_times
+        else _message_with_reason(reservation.location, reason),
         url=url_for(
             "car_reservation.requests.detail",
             request_id=reservation.id,
@@ -276,11 +299,11 @@ def _notice_of(reservation, event, reason=""):
     )
 
 
-def notify_in_app(reservation, event, actor=None, reason=""):
+def notify_in_app(reservation, event, actor=None, reason="", previous_times=None):
     """แจ้งเตือนในระบบอย่างเดียว (driver_assigned, approver_changed, reimbursement_cancelled ไม่มีอีเมล)"""
     if actor is None and has_request_context() and current_user.is_authenticated:
         actor = current_user._get_current_object()
-    common = _notice_of(reservation, event, reason)
+    common = _notice_of(reservation, event, reason, previous_times)
     utils_notifications.send(
         reservation.organization,
         in_app_people_for(reservation, event),
@@ -361,10 +384,11 @@ def _feedback_links(reservation, host_url):
     ]
 
 
-def template_variables(reservation, host_url):
+def template_variables(reservation, host_url, previous_times=None):
     """ตัวแปรที่ใช้ใน {{ ... }} ของอีเมลระบบจองรถ (ต้องตรง EMAIL_TEMPLATE_VARIABLES)
 
     car_plate / driver_name คั่นด้วย ", " ตามลำดับชุด (คันเดียวได้ค่าเดียวเหมือนเดิม)
+    previous_times = เวลาเดิมของเหตุการณ์ time_changed (ไม่มี = old_* ว่าง)
     feedback_url = ลิงก์ของรถคันแรก (ไว้ใช้กับ template ที่เขียนไว้แล้ว) feedback_links = ทุกคัน
     """
     step_key = car_reservation_flow.current_step_key(reservation)
@@ -383,6 +407,10 @@ def template_variables(reservation, host_url):
         "return_at": template_filters.format_thai_datetime_short_month(
             reservation.return_datetime
         ),
+        "pickup_time": reservation.pickup_time or "",
+        "old_departure": _short_datetime(previous_times.departure) if previous_times else "",
+        "old_return_at": _short_datetime(previous_times.return_) if previous_times else "",
+        "old_pickup_time": previous_times.pickup_time if previous_times else "",
         "status_label": dict(models.car_reservations.RESERVATION_STATUS)[
             reservation.status
         ],
@@ -402,6 +430,10 @@ def template_variables(reservation, host_url):
         # วันที่ผู้ขอจะเห็นรถและ พขร. ในระบบ: มีค่าเฉพาะอีเมลถึงผู้ขอก่อนวันนั้น (ดู email_batches)
         "assignment_reveal_date": "",
     }
+
+
+def _short_datetime(value):
+    return template_filters.format_thai_datetime_short_month(value) if value else "-"
 
 
 _sandbox = SandboxedEnvironment()
