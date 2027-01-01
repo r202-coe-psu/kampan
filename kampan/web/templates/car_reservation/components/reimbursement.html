@@ -26,7 +26,7 @@
     </form>
     {% else %}
     <div class="text-sm text-base-content/70" id="complete-reason" aria-live="polite">
-      <p data-role="complete-reason">{{ 'ตรวจตัวเลขครบแล้วกดเบิกแล้วเพื่อปิดงานนี้' if saved else 'ต้องบันทึกใบเบิกก่อนจึงจะกดเบิกแล้วได้' }}</p>
+      <p data-role="complete-reason">{{ 'เมื่อจ่ายเงินเรียบร้อยแล้ว กด "เบิกแล้ว" ใบเบิกจะถูกล็อกและระบบจะแจ้งผู้ส่งเบิก' if saved else 'ต้องบันทึกใบเบิกก่อนจึงจะกดเบิกแล้วได้' }}</p>
       <p class="hidden" data-role="unsaved-reason">มีค่าที่ยังไม่บันทึก กรุณาบันทึกก่อนกดเบิกแล้ว</p>
     </div>
     <button type="button" class="btn btn-success shrink-0" data-role="open-complete" aria-describedby="complete-reason"
