@@ -47,7 +47,13 @@
 </div>
 
 <div class="contents xl:col-start-1 xl:row-start-1 xl:flex xl:min-w-0 xl:flex-col xl:gap-4">
-<div class="card order-2 min-w-0 bg-base-100 border border-base-300 shadow-sm">
+{% if audit_logs %}
+<div role="tablist" aria-label="ใบเบิกและประวัติ" class="tabs tabs-border order-2" data-role="claim-tabs">
+  <button type="button" role="tab" class="tab tab-active" id="claim-tab" aria-selected="true" aria-controls="claim-panel" data-claim-tab="claim">ใบเบิก</button>
+  <button type="button" role="tab" class="tab" id="history-tab" aria-selected="false" aria-controls="history-panel" tabindex="-1" data-claim-tab="history">ประวัติการดำเนินการ</button>
+</div>
+{% endif %}
+<div class="card order-2 min-w-0 bg-base-100 border border-base-300 shadow-sm" id="claim-panel" data-claim-panel="claim"{% if audit_logs %} role="tabpanel" aria-labelledby="claim-tab"{% endif %}>
   {# autocomplete=off: เบราว์เซอร์ต้องไม่เติมค่าที่เคยพิมพ์กลับมาเองตอนรีเฟรช สคริปต์จะคิดว่าเป็นค่าที่บันทึกแล้ว #}
   <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if not locked %} data-editable{% endif %}{% if form.errors %} data-unsaved="true"{% endif %}
         action="{{ url_for('car_reservation.requests.finance_page', request_id=reservation.id, organization_id=organization.id) }}">
@@ -146,10 +152,10 @@
   </form>
 </div>
 
-<div class="order-4 min-w-0">
+<div class="order-4 min-w-0" data-claim-panel="claim">
 {{ ClaimActions(reservation, organization, post_form.csrf_token, saved, saved_total) }}
 </div>
-{% if audit_logs %}<div class="order-5 min-w-0">{{ AuditLog(audit_logs) }}</div>{% endif %}
+{% if audit_logs %}<div class="order-2 min-w-0" id="history-panel" role="tabpanel" aria-labelledby="history-tab" data-claim-panel="history" hidden>{{ AuditLog(audit_logs) }}</div>{% endif %}
 </div>
 </div>
 {% endblock %}
@@ -157,4 +163,5 @@
 {% block additional_js %}
 <script src="{{ 'js/forms/finance_items.js' | static_url }}"></script>
 <script src="{{ 'js/forms/finance_form.js' | static_url }}"></script>
+<script src="{{ 'js/forms/finance_tabs.js' | static_url }}"></script>
 {% endblock %}

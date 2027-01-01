@@ -1268,7 +1268,10 @@ def test_every_save_and_download_is_listed_below_the_claim_with_what_changed(wor
         ("ค่าพาหนะ (บาท)", "-", "700"),
         ("ยอดรวม (บาท)", "830", "1,530"),
     ]
-    (history,) = by_role(claim_page(world, reservation), "audit-log")
+    page = claim_page(world, reservation)
+    assert page.xpath("//*[@data-role='claim-tabs']//button[@aria-selected='true']/@data-claim-tab") == ["claim"]
+    (history,) = by_role(page, "audit-log")
+    assert history.xpath("ancestor::*[@data-claim-panel='history'][@hidden]")
     text = history.text_content()
     assert text.count("บันทึกใบเบิก") >= 3 and "ใบสำคัญรับเงิน (Word)" in text
     assert world.finance.get_name() in text
