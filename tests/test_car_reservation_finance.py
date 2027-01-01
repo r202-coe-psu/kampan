@@ -7,6 +7,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+from lxml import html as lxml_html
 from PyPDF2 import PdfReader
 
 from kampan import models, utils
@@ -729,3 +730,136 @@ def test_detail_page_history_shows_the_finance_document_issue_and_who_issued_it(
     assert "ออกเอกสาร" in entry
     assert "Money Finance" in entry
     assert "(Word)" in entry
+
+
+# ---------------------------------------------------------------------------
+# หน้าเบิก: สรุปเที่ยว แท็บเอกสาร ฟอร์ม
+# ---------------------------------------------------------------------------
+
+
+def claim_page(world, reservation, doc="travel", user=None):
+    response = world.client_for(user or world.finance).get(finance_url(world, reservation, doc))
+    assert response.status_code == 200
+    return lxml_html.fromstring(response.get_data(as_text=True))
+
+
+def by_role(node, role):
+    return node.xpath(f".//*[@data-role='{role}']")
+
+
+def text_at(node, role):
+    (found,) = by_role(node, role)
+    return " ".join(found.text_content().split())
+
+
+def save(world, reservation, doc="travel", **overrides):
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation, doc), data={**finance_data(**overrides), "action": "save"}
+    )
+    assert response.status_code == 302
+
+
+@pytest.mark.parametrize("request_type", ALL_TYPES)
+def test_the_claim_page_summarises_the_trip_above_the_form(world, request_type):
+    reservation = world.reservation(request_type)
+    page = claim_page(world, reservation)
+
+    summary = text_at(page, "trip-summary")
+    for expected in (
+        reservation.get_request_type_display(), "ประชุม", "กรุงเทพฯ", "คณะวิศวกรรมศาสตร์",
+        world.requester.get_resources_fullname_th(),
+        "20/11/2026 08:40", "20/11/2026 16:10", "0 วัน 7 ชั่วโมง", "กก 1234", "สมชาย ใจดี",
+    ):
+        assert expected in summary
+    (link,) = by_role(page, "view-request")
+    assert f"{BASE}/{reservation.id}?" in link.get("href")
+    (form,) = by_role(page, "finance-form")
+    (section,) = by_role(page, "trip-summary")
+    nodes = list(page.iter())
+    assert nodes.index(section) < nodes.index(form)
+
+
+def test_the_summary_says_when_the_times_are_only_the_planned_ones(world):
+    reservation = world.reservation()
+    assert "ตามใบขอ" not in text_at(claim_page(world, reservation), "trip-summary")
+    reservation.assignments[0].started_at = None
+    reservation.save()
+    assert "ตามใบขอ" in text_at(claim_page(world, reservation), "trip-summary")
+
+
+def test_the_summary_lists_every_car_with_its_distance_and_fuel(world, create_user, create_car):
+    reservation = world.reservation()
+    first = reservation.assignments[0]
+    first.last_mileage_before, first.last_mileage, first.fuel_liters = 1000, 1250, Decimal("30.5")
+    reservation.assignments.append(
+        models.CarAssignment(car=create_car(world.org, "ขข 9999"), driver=create_user("สมหมาย", "ขับเก่ง"))
+    )
+    reservation.save()
+
+    cars = [" ".join(c.text_content().split()) for c in by_role(claim_page(world, reservation), "trip-car")]
+
+    assert len(cars) == 2
+    assert all(part in cars[0] for part in ("กก 1234", "สมชาย ใจดี", "250 กม.", "30.5"))
+    assert all(part in cars[1] for part in ("ขข 9999", "สมหมาย ขับเก่ง", "ไม่ได้บันทึก"))
+
+
+def test_the_summary_shows_the_flight_and_who_pays_only_when_the_request_says_so(world):
+    airport = world.reservation("airport")
+    airport.details = models.car_reservations.AirportDetails(
+        transfer=models.car_reservations.AIRPORT_TRANSFERS[0][0],
+        flight_number="TG 260",
+        flight_date=datetime.date(2026, 11, 20),
+        arrival_time="09:15",
+        requester_position="อาจารย์",
+        in_office_of_president=True,
+        cost_responsibilities=[models.car_reservations.AIRPORT_COST_RESPONSIBILITIES[0]],
+    )
+    airport.save()
+    summary = text_at(claim_page(world, airport), "trip-summary")
+    for expected in (
+        "TG 260", "20/11/2026", "09:15", airport.details.get_transfer_display(),
+        models.car_reservations.AIRPORT_COST_RESPONSIBILITIES[0],
+    ):
+        assert expected in summary
+
+    other = text_at(claim_page(world, world.reservation("welfare")), "trip-summary")
+    assert "เที่ยวบิน" not in other and "ผู้รับผิดชอบค่าใช้จ่าย" not in other
+
+
+@pytest.mark.parametrize("request_type", ALL_TYPES)
+def test_the_claim_page_has_a_tab_per_document_and_marks_the_saved_one(world, request_type):
+    reservation = world.reservation(request_type)
+    save(world, reservation, "allowance")
+
+    page = claim_page(world, reservation, "travel")
+
+    tabs = by_role(page, "finance-document")
+    assert [tab.get("data-doc") for tab in tabs] == ["travel", "allowance"]
+    assert [tab.get("aria-selected") for tab in tabs] == ["true", "false"]
+    assert [len(by_role(tab, "finance-saved")) for tab in tabs] == [0, 1]
+    assert f"/{reservation.id}/finance/allowance?" in tabs[1].get("href")
+
+
+def test_the_claim_address_without_a_document_opens_the_first_one(world):
+    reservation = world.reservation()
+    url = f"{BASE}/{reservation.id}/finance?organization_id={world.org.id}"
+
+    response = world.client_for(world.finance).get(url)
+
+    assert response.status_code == 302
+    assert f"/{reservation.id}/finance/travel?" in response.headers["Location"]
+    refused = world.client_for(world.dispatcher).get(url)
+    assert "/finance/" not in refused.headers["Location"]
+
+
+def test_the_form_tells_the_page_script_when_it_shows_rejected_values(world):
+    """ค่าที่ไม่ผ่านการตรวจยังไม่ถูกบันทึก: หน้าเว็บต้องเตือนก่อนออกแม้ผู้ใช้ไม่ได้พิมพ์เพิ่ม"""
+    reservation = world.reservation()
+    assert by_role(claim_page(world, reservation), "finance-form")[0].get("data-unsaved") is None
+
+    response = world.client_for(world.finance).post(
+        finance_url(world, reservation, "travel"), data={**finance_data(memo_date="x"), "action": "save"}
+    )
+
+    page = lxml_html.fromstring(response.get_data(as_text=True))
+    assert by_role(page, "finance-form")[0].get("data-unsaved") == "true"

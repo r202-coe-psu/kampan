@@ -1306,16 +1306,39 @@ def finance_filename(reservation, doc):
     return pdf_filename(FINANCE_FILE_LABELS[doc], reservation)
 
 
-@module.route("/<request_id>/finance/<doc>", methods=["GET", "POST"])
-@acl.organization_roles_required(*finance.FINANCE_ROLES)
-def finance_document(request_id, doc):
+def claim_request_or_abort(request_id):
+    """คำขอที่ผู้ดูเปิดหน้าเบิกได้: ส่งเบิกแล้ว และผู้ดูเป็นการเงินหรือ admin"""
     reservation = get_request_or_404(request_id)
-    if doc not in finance.documents_for(reservation.request_type):
-        abort(404)
     if not finance.is_open(reservation) or not finance.can_issue(
         g.organization, current_user._get_current_object()
     ):
         abort(403)
+    return reservation
+
+
+def claim_url(reservation, doc=None):
+    """หน้าเบิกของคำขอ เปิดที่แท็บ doc (ไม่ใช่เอกสารของใบนี้ = เอกสารแรก)"""
+    docs = finance.documents_for(reservation.request_type)
+    return url_for(
+        "car_reservation.requests.finance_document",
+        request_id=reservation.id,
+        doc=doc if doc in docs else docs[0],
+        organization_id=g.organization.id,
+    )
+
+
+@module.route("/<request_id>/finance")
+@acl.organization_roles_required(*finance.FINANCE_ROLES)
+def finance_page(request_id):
+    return redirect(claim_url(claim_request_or_abort(request_id)))
+
+
+@module.route("/<request_id>/finance/<doc>", methods=["GET", "POST"])
+@acl.organization_roles_required(*finance.FINANCE_ROLES)
+def finance_document(request_id, doc):
+    reservation = claim_request_or_abort(request_id)
+    if doc not in finance.documents_for(reservation.request_type):
+        abort(404)
     saved = finance.saved_document(reservation, doc)
     form = forms.car_reservation_finance.FinanceForm(obj=saved)
     if form.validate_on_submit():
@@ -1348,20 +1371,19 @@ def finance_document(request_id, doc):
                 download_name=finance_filename(reservation, doc),
             )
         flash(f"บันทึก{finance.DOCUMENT_LABELS[doc]}แล้ว", "success")
-        return redirect(
-            url_for(
-                "car_reservation.requests.finance_document",
-                request_id=reservation.id,
-                doc=doc,
-                organization_id=g.organization.id,
-            )
-        )
+        return redirect(claim_url(reservation, doc))
     return render_template(
         "/car_reservation/requests/finance_form.html",
         organization=g.organization,
         reservation=reservation,
         doc=doc,
         doc_label=finance.DOCUMENT_LABELS[doc],
+        documents=finance.documents_for_reservation(reservation),
+        tab_labels=finance.DOCUMENT_TABS,
+        saved_docs=finance.saved_docs(reservation),
+        trip_period=finance.trip_period(reservation),
+        trip_duration=finance.trip_duration(reservation),
+        has_actual_times=finance.has_actual_times(reservation),
         form=form,
         saved=saved,
     )

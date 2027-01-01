@@ -1,0 +1,44 @@
+{# สรุปเที่ยวบนหน้าเบิก (อ่านอย่างเดียว) ให้การเงินกรอกตัวเลขได้โดยไม่ต้องสลับไปดูใบขอ
+   ตัวแปร: reservation, trip_period, trip_duration, has_actual_times #}
+{% from '/car_reservation/components/info_card.html' import Item %}
+{% set details = reservation.details %}
+{% set start, end = trip_period %}
+{% set days, hours = trip_duration %}
+<section class="card bg-base-100 border border-base-300 shadow-sm" data-role="trip-summary">
+  <div class="card-body gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="card-title text-lg">สรุปเที่ยว</h2>
+      <a class="link link-primary text-sm" data-role="view-request"
+         href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ดูใบขอฉบับเต็ม</a>
+    </div>
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+      {% call Item('ประเภทใบ') %}{{ reservation.get_request_type_display() }}{% endcall %}
+      {% call Item('ผู้ขอ') %}{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}{% if reservation.requester_unit %} · {{ reservation.requester_unit }}{% endif %}{% endcall %}
+      {% call Item('วัตถุประสงค์') %}{{ reservation.request_reason or '-' }}{% endcall %}
+      {% call Item('สถานที่') %}{{ reservation.location or '-' }}{% endcall %}
+      {% call Item('ออกเดินทาง') %}{{ start.strftime('%d/%m/%Y %H:%M') }} น.{% endcall %}
+      {% call Item('กลับถึง') %}{{ end.strftime('%d/%m/%Y %H:%M') }} น.{% endcall %}
+      {% call Item('รวมเวลา') %}{{ days }} วัน {{ hours }} ชั่วโมง{% if not has_actual_times %} <span class="text-sm font-normal text-base-content/60">(พขร. บันทึกเวลาไม่ครบ ใช้เวลาตามใบขอแทน)</span>{% endif %}{% endcall %}
+      {% if details and details.cost_responsibilities %}
+      {% call Item('ผู้รับผิดชอบค่าใช้จ่าย') %}{{ details.cost_responsibilities | join(', ') }}{% endcall %}
+      {% endif %}
+      {% if reservation.request_type == 'airport' and details %}
+      {% call Item('เที่ยวบิน') %}{{ details.flight_number }} ({{ details.get_transfer_display() }}ที่สนามบิน){% endcall %}
+      {% call Item('วันและเวลาบิน') %}{{ details.flight_date.strftime('%d/%m/%Y') }}{% if details.arrival_time %} ถึง {{ details.arrival_time }} น.{% endif %}{% if details.departure_time %} ออก {{ details.departure_time }} น.{% endif %}{% endcall %}
+      {% endif %}
+    </dl>
+    {% if reservation.assignments %}
+    <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+      {% for assignment in reservation.assignments %}
+      <li class="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-role="trip-car">
+        <span class="font-medium break-words">{{ assignment.car.license_plate if assignment.car else '-' }} · {{ assignment.driver.get_name() if assignment.driver else '-' }}</span>
+        <span class="text-sm text-base-content/70">
+          ระยะทาง {% if assignment.distance_km is not none %}{{ '{:,}'.format(assignment.distance_km) }} กม.{% else %}ไม่ได้บันทึก{% endif %}
+          · น้ำมัน {% if assignment.fuel_liters is not none %}{{ assignment.fuel_liters | format_amount }} ลิตร{% else %}ไม่ได้บันทึก{% endif %}
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>

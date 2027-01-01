@@ -1,18 +1,33 @@
 {% extends "/car_reservation/base/default-page.html" %}
 
-{% block title %}{{ doc_label }}{% endblock %}
+{% block title %}เบิกค่าใช้จ่ายการเดินทาง{% endblock %}
 {% block page_icon %}ph-receipt{% endblock %}
 
-{% block page_subtitle %}{{ reservation.first_assignment.driver.get_name() if reservation.first_assignment and reservation.first_assignment.driver else '' }} · {{ reservation.location }}{% endblock %}
+{% block page_subtitle %}{{ reservation.request_reason }} · {{ reservation.location }}{% endblock %}
 
 {% block breadcrumbs %}
-{{ RenderBreadcrumb(reservation_crumbs(reservation) + [(doc_label, "")]) }}
+{{ RenderBreadcrumb(reservation_crumbs(reservation) + [("หน้าเบิก", "")]) }}
 {% endblock %}
 
 {% block content %}
-<div class="card bg-base-100 border border-base-300 shadow-sm max-w-3xl">
-  <form method="post" class="card-body gap-4" data-role="finance-form"
+<div class="flex max-w-4xl flex-col gap-4">
+{% include '/car_reservation/requests/_trip_summary.html' %}
+
+<div class="card bg-base-100 border border-base-300 shadow-sm">
+  <div role="tablist" class="tabs tabs-border px-4 pt-2" data-role="finance-tabs">
+    {% for key, label in documents %}
+    <a role="tab" class="tab gap-1.5 {{ 'tab-active' if key == doc }}" aria-selected="{{ 'true' if key == doc else 'false' }}"
+       data-role="finance-document" data-doc="{{ key }}" title="{{ label }}"
+       href="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=key, organization_id=organization.id) }}">
+      {{ tab_labels[key] }}
+      {% if key in saved_docs %}<span class="badge badge-success badge-soft badge-sm tone-deep-success" data-role="finance-saved">บันทึกแล้ว</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  {# autocomplete=off: เบราว์เซอร์ต้องไม่เติมค่าที่เคยพิมพ์กลับมาเองตอนรีเฟรช สคริปต์จะคิดว่าเป็นค่าที่บันทึกแล้ว #}
+  <form method="post" class="card-body gap-4" data-role="finance-form" autocomplete="off"{% if form.errors %} data-unsaved="true"{% endif %}
         action="{{ url_for('car_reservation.requests.finance_document', request_id=reservation.id, doc=doc, organization_id=organization.id) }}">
+    <h2 class="card-title text-lg">{{ doc_label }}</h2>
     {{ form.csrf_token }}
     <p class="text-sm text-base-content/60">กรอกตัวเลขที่ต้องการให้ปรากฏในเอกสาร ช่องที่เว้นว่างถือเป็น 0 ระบบคำนวณยอดรวมและจำนวนเงินตัวอักษรให้</p>
     {% if saved %}
@@ -66,8 +81,6 @@
     </section>
 
     <div class="card-actions justify-end">
-      <a class="btn btn-ghost"
-         href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ย้อนกลับ</a>
       <button type="submit" name="action" value="save" class="btn btn-outline">บันทึก</button>
       <button type="submit" name="action" value="download_docx" class="btn btn-outline btn-primary">
         <i class="ph ph-file-doc"></i> บันทึกและดาวน์โหลด Word
@@ -77,5 +90,6 @@
       </button>
     </div>
   </form>
+</div>
 </div>
 {% endblock %}

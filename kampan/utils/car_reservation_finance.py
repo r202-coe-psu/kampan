@@ -87,6 +87,8 @@ DOCUMENTS_BY_REQUEST_TYPE = {
     "airport": ("travel", "allowance"),
 }
 DOCUMENT_LABELS = dict(models.car_reservation_finance.FINANCE_DOCUMENT_TYPES)
+# ชื่อสั้นบนแท็บของหน้าเบิก
+DOCUMENT_TABS = {"travel": "ค่าเดินทาง", "allowance": "เบี้ยเลี้ยง"}
 DOCUMENT_PDFS = {"travel": "travel_expense.pdf", "allowance": "allowance.pdf"}
 
 THAI_MONTHS = [
@@ -299,6 +301,12 @@ def trip_period(reservation):
     start = started or reservation.departure_datetime
     end = completed or reservation.return_datetime or start
     return start, end
+
+
+def has_actual_times(reservation):
+    """trip_period เป็นเวลาที่ พขร. บันทึกจริงทั้งสองค่า ไม่ใช่เวลาตามใบขอ"""
+    assignment = payee_assignment(reservation)
+    return bool(assignment and assignment.started_at and assignment.completed_at)
 
 
 def trip_duration(reservation):
