@@ -804,10 +804,3 @@ def test_other_request_types_have_no_holiday_vehicle_alert(world, request_type):
     doc = world.page(world.staff, "/requests/new", type=request_type)
 
     assert doc.xpath(HOLIDAY_ALERT) == []
-
-
-def test_the_dispatchers_urgent_form_has_no_holiday_vehicle_alert(world):
-    # คำขอเร่งด่วนของผู้จัดรถไม่ถูกจำกัดรถมินิบัส
-    doc = world.page(world.dispatcher, "/requests/urgent")
-
-    assert doc.xpath(HOLIDAY_ALERT) == []

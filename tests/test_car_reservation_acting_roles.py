@@ -175,21 +175,12 @@ def _own_request(world, departure_hour):
     )
 
 
-def test_urgent_request_by_an_acting_dispatcher_is_recorded(world):
-    set_acting(world, "dispatcher")
-    urgent = _own_request(world, 10)
-
-    flow.submit_urgent(urgent, world.dispatcher, car=world.car, driver=world.driver)
-
-    assert [a.is_acting for a in urgent.step_approvals] == [True]
-
-
 def test_inserted_job_by_an_acting_dispatcher_is_recorded(world):
-    world.reservation()  # งานหลักของ พขร. ในวันเดียวกัน
+    main = world.reservation()
     set_acting(world, "dispatcher")
     inserted = _own_request(world, 10)
 
-    flow.submit_insert(inserted, world.dispatcher, world.car, world.driver)
+    flow.submit_insert(inserted, world.dispatcher, main, main.first_assignment)
 
     assert [a.is_acting for a in inserted.step_approvals] == [True]
     assert "(รักษาการแทนผู้จัดรถ)" in detail_html(world, inserted)

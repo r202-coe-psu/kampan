@@ -18,8 +18,7 @@ from tests.test_car_reservation import (  # noqa: F401 (fixtures)
     mock_redis_queue,
     request_at_dispatcher,
     step_data,
-    urgent_data,
-    urgent_url,
+    old_urgent_request,
     world,
 )
 
@@ -285,35 +284,6 @@ def test_every_step_of_an_abroad_request_goes_to_the_chosen_person(world, second
     reservation.reload()
     assert reservation.status == "active"
     assert [a.decided_by for a in reservation.step_approvals] == [actors[key] for key in route]
-
-
-def test_the_urgent_form_asks_for_the_physical_director(world, second):
-    a, b = world.holders["physical_director"], second("physical_director")
-    client = world.client_for(world.dispatcher)
-
-    missing = client.post(urgent_url(world), data=urgent_data(world))
-    assert missing.status_code == 200
-    assert "กรุณาเลือกผู้อำนวยการกองกายภาพ" in missing.get_data(as_text=True)
-    assert models.CarReservation.objects.count() == 0
-
-    assert client.post(
-        urgent_url(world), data=urgent_data(world, next_approver=str(b.id))
-    ).status_code == 302
-    reservation = models.CarReservation.objects.first()
-    assert inbox_shows(world, b, reservation)
-    assert not inbox_shows(world, a, reservation)
-
-
-def test_the_urgent_form_says_when_there_is_no_physical_director(world):
-    drop_role(world, world.holders["physical_director"])
-
-    doc = page(world, world.dispatcher, urgent_url(world))
-
-    [notice] = doc.xpath("//*[@data-role='no-approver']")
-    assert "ยังไม่มีผู้ดำรงตำแหน่งผู้อำนวยการกองกายภาพ" in notice.text_content()
-    assert not pickers(doc, "next_approver")
-    [button] = doc.xpath("//*[@data-role='form-actions']//button[@type='submit']")
-    assert button.get("disabled") is not None
 
 
 def test_a_clash_after_saving_takes_back_the_chosen_approver(world, monkeypatch):
@@ -776,16 +746,13 @@ def test_migrate_reports_a_vacant_position(world):
 
 
 @pytest.fixture
-def urgent_returned_by_a_clash(world, monkeypatch):
-    """ใบเร่งด่วนที่รถชนหลังบันทึก: ถอยมารอผู้จัดรถที่ขั้นแรก และยังไม่มีคนถูกเลือก (ใบก่อน #108)"""
-    with monkeypatch.context() as patched:
-        results = iter([None, world.submit_request()])
-        patched.setattr(flow, "_car_is_taken", lambda *args, **kwargs: next(results))
-        world.client_for(world.dispatcher).post(urgent_url(world), data=urgent_data(world))
-    reservation = models.CarReservation.objects.get(is_urgent=True)
-    assert (reservation.status, reservation.current_step) == ("pending", 0)
-    models.CarReservation.objects(id=reservation.id).update_one(unset__assigned_approvers=True)
-    return reservation
+def urgent_returned_by_a_clash(world):
+    """ใบเร่งด่วนเก่าที่รถชนหลังบันทึก: ถอยมารอผู้จัดรถที่ขั้นแรก และยังไม่มีคนถูกเลือก (ใบก่อน #108)"""
+    reservation = old_urgent_request(world)
+    reservation.current_step = 0
+    reservation.assignments = []
+    reservation.assigned_approvers = {}
+    return reservation.save()
 
 
 def test_migrate_gives_a_returned_urgent_request_back_to_its_dispatcher(

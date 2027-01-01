@@ -22,15 +22,12 @@ from tests.test_car_reservation import (  # noqa: F401
     email_jobs,
     insert_data,
     insert_jobs,
-    insert_url,
     insert_world,
     mock_redis_queue,
     overtime_url,
     post_insert,
     set_job_fields,
     slot_data,
-    urgent_data,
-    urgent_url,
     world,
 )
 from tests.test_car_reservation_tasks import PNG_BYTES
@@ -293,99 +290,6 @@ def test_the_reduced_count_email_mentions_both_counts_and_the_reason(fleet):
 
 
 # ---- งานด่วนและงานแทรก ------------------------------------------------------
-
-
-def post_urgent(world, **overrides):
-    return world.client_for(world.dispatcher).post(
-        urgent_url(world), data=urgent_data(world, **overrides)
-    )
-
-
-def test_urgent_form_offers_five_slots_with_only_the_first_required(fleet):
-    doc = lxml_html.fromstring(
-        fleet.client_for(fleet.dispatcher).get(urgent_url(fleet)).get_data(as_text=True)
-    )
-
-    for index in range(5):
-        assert doc.xpath(f"//select[@name='assignments-{index}-car']")
-        assert doc.xpath(f"//input[@type='hidden'][@name='assignments-{index}-driver']")
-    assert not doc.xpath("//select[@name='assignments-5-car']")
-    (first,) = doc.xpath("//select[@name='assignments-0-car']")
-    (second,) = doc.xpath("//select[@name='assignments-1-car']")
-    assert first.get("required") is not None and second.get("required") is None
-    # คันที่ 2 เป็นต้นไปพับไว้ใน <details>
-    assert len(doc.xpath("//details[@data-role='assignment-slot']")) == 4
-
-
-def test_urgent_request_with_two_cars_assigns_both_and_tells_both_drivers(fleet):
-    response = post_urgent(
-        fleet, vehicle_count="2", **slot_data(fleet.car2, fleet.driver2, index=1)
-    )
-
-    assert response.status_code == 302, response.get_data(as_text=True)
-    [reservation] = models.CarReservation.objects(organization=fleet.org)
-    assert [a.car for a in reservation.assignments] == [fleet.car, fleet.car2]
-    assert [a.driver for a in reservation.assignments] == [fleet.driver, fleet.driver2]
-    assert reservation.details.vehicle_count == 2
-    assert reservation.status == "pending"
-    assert events_of(fleet.driver, fleet.org) == ["driver_assigned"]
-    assert events_of(fleet.driver2, fleet.org) == ["driver_assigned"]
-
-
-def test_urgent_request_with_one_car_notifies_its_driver(fleet):
-    response = post_urgent(fleet)
-
-    assert response.status_code == 302, response.get_data(as_text=True)
-    assert events_of(fleet.driver, fleet.org) == ["driver_assigned"]
-    assert events_of(fleet.driver2, fleet.org) == []
-
-
-def test_urgent_must_assign_exactly_the_vehicle_count_entered(fleet):
-    # ขอ 2 แต่จัดคันเดียว: ผู้จัดรถเป็นผู้ขอเอง ไม่มีทางลดจำนวน
-    response = post_urgent(fleet, vehicle_count="2")
-
-    assert response.status_code == 200
-    assert "ให้ครบ 2 คัน" in response.get_data(as_text=True)
-    assert models.CarReservation.objects(organization=fleet.org).count() == 0
-
-
-def test_urgent_with_more_assignments_than_the_vehicle_count_is_refused(fleet):
-    response = post_urgent(
-        fleet, vehicle_count="1", **slot_data(fleet.car2, fleet.driver2, index=1)
-    )
-
-    assert response.status_code == 200
-    assert "ให้ครบ 1 คัน" in response.get_data(as_text=True)
-    assert models.CarReservation.objects(organization=fleet.org).count() == 0
-
-
-def test_urgent_with_a_half_filled_slot_is_refused(fleet):
-    response = post_urgent(
-        fleet,
-        vehicle_count="2",
-        **{"assignments-1-car": str(fleet.car2.id)},
-    )
-
-    assert response.status_code == 200
-    assert models.CarReservation.objects(organization=fleet.org).count() == 0
-
-
-def test_urgent_with_the_same_car_twice_shows_the_flow_error(fleet):
-    response = post_urgent(
-        fleet, vehicle_count="2", **slot_data(fleet.car, fleet.driver2, index=1)
-    )
-
-    assert response.status_code == 200
-    assert flow.DUPLICATE_CAR in response.get_data(as_text=True)
-    assert models.CarReservation.objects(organization=fleet.org).count() == 0
-
-
-def test_urgent_form_caps_the_vehicle_count_at_the_slots_it_shows(fleet):
-    response = post_urgent(fleet, vehicle_count="6")
-
-    assert response.status_code == 200
-    assert "ไม่เกิน 5 คัน" in response.get_data(as_text=True)
-    assert models.CarReservation.objects(organization=fleet.org).count() == 0
 
 
 @pytest.mark.usefixtures("assignments_revealed")

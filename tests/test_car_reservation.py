@@ -3191,64 +3191,35 @@ def urgent_url(world):
     return f"{URGENT_URL}?organization_id={world.org.id}"
 
 
-def urgent_data(world, days_ahead=1, **overrides):
-    """ฟอร์มคำขอเร่งด่วนของผู้จัดรถ: ฟิลด์ domestic + ผู้ใช้รถจริง + เลือกรถ/พขร."""
-    data = world.request_data("domestic", days_ahead=days_ahead)
-    data.update(
-        contact_name="ผู้ใช้รถ ตัวจริง",
-        contact_email="actual.user@example.com",
-        vehicle_count="1",
-        **slot_data(world.car, world.driver),
+def old_urgent_request(world):
+    """ใบ "ขอใช้รถเร่งด่วน" ที่ผู้จัดรถสร้างไว้ก่อนเลิกใช้ (#131): จัดรถแล้ว รอผู้อำนวยการกองกายภาพ"""
+    reservation = assigned_request(
+        world, DAY, DAY + datetime.timedelta(hours=9), status="pending", car=world.car, driver=world.driver
     )
-    data.update(overrides)
-    return data
+    reservation.creator = world.dispatcher
+    reservation.is_urgent = True
+    reservation.contact_email = "actual.user@example.com"
+    reservation.route_snapshot = ["dispatcher", "physical_director"]
+    reservation.current_step = 1
+    reservation.assigned_approvers = {"physical_director": world.holders["physical_director"]}
+    return reservation.save()
 
 
-def test_dispatcher_creates_an_urgent_request_that_skips_to_the_physical_director(
-    world,
-):
-    response = world.client_for(world.dispatcher).post(
-        urgent_url(world), data=urgent_data(world, **{"assignments-0-is_overtime": "y"})
-    )
-    assert response.status_code == 302, response.get_data(as_text=True)
+def test_the_urgent_request_page_is_gone(world):
+    client = world.client_for(world.dispatcher)
 
-    reservation = models.CarReservation.objects(organization=world.org).first()
-    assert reservation.is_urgent is True
-    assert reservation.creator == world.dispatcher
-    assert reservation.request_type == "domestic"
-    assert reservation.route_snapshot == ["dispatcher", "physical_director"]
-    assert reservation.current_step == 1
-    assert reservation.status == "pending"
-    assert reservation.cars == [world.car]
-    assert reservation.drivers == [world.driver]
-    assert reservation.has_overtime is True
-    assert reservation.contact_email == "actual.user@example.com"
-    [dispatch] = reservation.step_approvals
-    assert (dispatch.step_key, dispatch.decision, dispatch.decided_by) == (
-        "dispatcher",
-        "approved",
-        world.dispatcher,
-    )
-    approved = [log for log in reservation.audit_logs if log.action == "approved"]
-    assert "กก 1234" in approved[0].comment
-    assert world.driver.get_name() in approved[0].comment
+    assert client.get(urgent_url(world)).status_code == 404
+    assert client.post(urgent_url(world), data=world.request_data()).status_code in (404, 405)
+    assert models.CarReservation.objects.count() == 0
 
 
-def create_urgent_request(world, **overrides):
-    response = world.client_for(world.dispatcher).post(
-        urgent_url(world), data=urgent_data(world, **overrides)
-    )
-    assert response.status_code == 302, response.get_data(as_text=True)
-    return models.CarReservation.objects(organization=world.org).order_by("-id").first()
-
-
-def test_physical_director_approves_an_urgent_request_and_the_contact_is_emailed(
-    world, mock_redis_queue
-):
-    reservation = create_urgent_request(world)
+def test_an_old_urgent_request_still_opens_and_can_be_approved(world, mock_redis_queue):
+    reservation = old_urgent_request(world)
     director = world.holders["physical_director"]
     assert inbox_shows(world, director, reservation)
-    assert email_jobs(mock_redis_queue, "approved")[-1][2] == [director.email]
+    page = world.client_for(director).get(detail_url(world, reservation))
+    assert page.status_code == 200
+    assert 'data-role="urgent-badge"' in page.get_data(as_text=True)
 
     response = world.client_for(director).post(
         approve_url(world, reservation), data={"comment": ""}
@@ -3257,76 +3228,8 @@ def test_physical_director_approves_an_urgent_request_and_the_contact_is_emailed
     assert response.status_code == 302
     reservation.reload()
     assert reservation.status == "active"
-    [active] = email_jobs(mock_redis_queue, "active")
-    assert "actual.user@example.com" in active[2]
-
-
-@pytest.mark.parametrize("who", ["requester", "supervisor", "stranger"])
-def test_only_a_dispatcher_can_open_or_submit_the_urgent_form(world, who):
-    client = world.client_for(getattr(world, who))
-
-    got = client.get(urgent_url(world))
-    posted = client.post(urgent_url(world), data=urgent_data(world))
-
-    assert got.status_code in (302, 403)
-    assert posted.status_code in (302, 403)
-    assert models.CarReservation.objects.count() == 0
-
-
-def test_the_urgent_form_is_domestic_only(world):
-    client = world.client_for(world.dispatcher)
-
-    assert client.get(urgent_url(world) + "&type=airport").status_code == 404
-    page = client.get(urgent_url(world)).get_data(as_text=True)
-    assert 'name="province_scope"' in page
-    assert 'name="transfer"' not in page
-
-
-def test_urgent_request_is_not_blocked_by_the_holiday_only_vehicle_rule(world):
-    weekday = upcoming(0)  # วันจันทร์
-    data = urgent_data(world, vehicle_kind="เก๋ง")
-    data.update(trip_on(data, weekday, weekday))
-
-    response = world.client_for(world.dispatcher).post(urgent_url(world), data=data)
-
-    assert response.status_code == 302
-
-
-def test_urgent_request_for_a_car_that_is_already_booked_is_refused(world):
-    first = create_urgent_request(world)
-
-    clash = world.client_for(world.dispatcher).post(
-        urgent_url(world), data=urgent_data(world)
-    )
-
-    assert clash.status_code == 200
-    assert "กก 1234" in clash.get_data(as_text=True)
-    assert models.CarReservation.objects.count() == 1
-    assert models.CarReservation.objects.first() == first
-
-
-def test_urgent_request_returning_before_departure_is_refused(world):
-    data = urgent_data(world)
-    data["return_date"] = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
-
-    response = world.client_for(world.dispatcher).post(urgent_url(world), data=data)
-
-    assert response.status_code == 200
-    assert "วันกลับต้องไม่ก่อนวันออกเดินทาง" in response.get_data(as_text=True)
-    assert models.CarReservation.objects.count() == 0
-
-
-def test_sidebar_offers_the_urgent_request_link_only_to_dispatchers(world):
-    def sidebar_of(user):
-        page = world.client_for(user).get(f"{BASE}/?organization_id={world.org.id}")
-        assert page.status_code == 200
-        return page.get_data(as_text=True)
-
-    assert f'href="{URGENT_URL}?organization_id={world.org.id}"' in sidebar_of(
-        world.dispatcher
-    )
-    assert "ขอใช้รถเร่งด่วน" in sidebar_of(world.dispatcher)
-    assert "ขอใช้รถเร่งด่วน" not in sidebar_of(world.requester)
+    told = [address for job in email_jobs(mock_redis_queue, "active") for address in job[2]]
+    assert "actual.user@example.com" in told
 
 
 SETTINGS_URL = "/car_reservation/settings"
@@ -3405,7 +3308,7 @@ def insert_url(world):
 
 @pytest.fixture
 def insert_world(world):
-    """พขร. world.driver มีงาน active ของวัน DAY (08:00-17:00) แล้ว และมีรถคันที่สองไว้ใช้กับงานแทรก"""
+    """งานหลัก world.main_job ของวัน DAY (08:00-17:00) ใช้ world.car กับ world.driver และมีรถคันที่สอง"""
     world.second_car = models.vehicles.Car(
         license_plate="ขข 5678", organization=world.org, status="active"
     ).save()
@@ -3419,11 +3322,27 @@ def insert_world(world):
     return world
 
 
+def time_data(reservation, **overrides):
+    """ช่องเวลาใหม่ (new-*) ที่ฟอร์มเติมจากเวลาปัจจุบันของคำขอ overrides ใช้ชื่อช่องไม่มี new-"""
+    times = flow.TripTimes.of(reservation)
+    data = {
+        "departure_date": times.departure.date().isoformat(),
+        "departure_time": times.departure.strftime("%H:%M"),
+        "return_date": times.return_.date().isoformat(),
+        "return_time": times.return_.strftime("%H:%M"),
+        "pickup_time": times.pickup_time,
+        "seen": times.token,
+    }
+    data.update(overrides)
+    return {f"new-{name}": value for name, value in data.items()}
+
+
 def insert_data(world, **overrides):
+    main_job = world.main_job
     day = DAY.date().isoformat()
     data = {
-        "driver": str(world.driver.id),
-        "car": str(world.second_car.id),
+        "main_job": str(assignment_id_of(main_job)),
+        **time_data(main_job),
         "departure_date": day,
         "departure_time": "10:00",
         "return_date": day,
@@ -3458,7 +3377,8 @@ def test_dispatcher_adds_an_insert_job_that_is_active_at_once_and_logged(insert_
     assert job.province_scope == "in_province"
     assert job.insert_scope == "in_province"
     assert job.creator == insert_world.dispatcher
-    assert job.cars == [insert_world.second_car]
+    assert job.insert_parent == insert_world.main_job
+    assert job.cars == [insert_world.car]
     assert job.drivers == [insert_world.driver]
     assert job.has_overtime is True
     assert job.location == "สนามบินหาดใหญ่"
@@ -3548,76 +3468,13 @@ def test_insert_job_must_end_after_it_starts(insert_world):
     assert insert_jobs(insert_world).count() == 0
 
 
-def test_insert_job_is_refused_for_a_driver_with_no_other_job_that_day(insert_world):
-    next_day = (DAY.date() + datetime.timedelta(days=1)).isoformat()
-
-    response = post_insert(
-        insert_world, departure_date=next_day, return_date=next_day
-    )
-
-    assert response.status_code == 200
-    assert "พนักงานขับรถไม่มีงานในวันนี้" in response.get_data(as_text=True)
-    assert insert_jobs(insert_world).count() == 0
-
-
-@pytest.mark.parametrize("status", ["pending", "completed", "denied", "cancelled"])
-def test_only_an_active_job_of_the_driver_counts_as_a_job_that_day(
-    insert_world, status
-):
-    insert_world.main_job.status = status
-    insert_world.main_job.save()
-
-    response = post_insert(insert_world)
-
-    assert response.status_code == 200
-    assert "พนักงานขับรถไม่มีงานในวันนี้" in response.get_data(as_text=True)
-    assert insert_jobs(insert_world).count() == 0
-
-
-def test_another_drivers_job_does_not_count_for_the_chosen_driver(insert_world):
-    idle = insert_world.add_driver("Idle", "Driver")
-
-    response = post_insert(insert_world, driver=str(idle.id))
-
-    assert response.status_code == 200
-    assert "พนักงานขับรถไม่มีงานในวันนี้" in response.get_data(as_text=True)
-
-
-def test_insert_job_for_a_car_that_is_already_booked_is_refused(insert_world):
-    # รถคันที่สองถูกจองไว้ในช่วงเวลาเดียวกันโดย พขร. อีกคน
-    assigned_request(
-        insert_world,
-        DAY + datetime.timedelta(hours=1),
-        DAY + datetime.timedelta(hours=4),
-        car=insert_world.second_car,
-        driver=insert_world.add_driver("Other", "Driver"),
-    )
-
-    response = post_insert(insert_world)
-
-    assert response.status_code == 200
-    assert "ขข 5678" in response.get_data(as_text=True)
-    assert insert_jobs(insert_world).count() == 0
-
-
-def test_insert_job_may_reuse_the_car_of_the_same_drivers_main_job(insert_world):
-    # main_job: world.car + world.driver 08:00-17:00 ทับกับงานแทรก 10:00-11:30
-    response = post_insert(insert_world, car=str(insert_world.car.id))
-
-    assert response.status_code == 302, response.get_data(as_text=True)
-    [job] = insert_jobs(insert_world)
-    assert job.cars == [insert_world.car]
-    assert job.drivers == [insert_world.driver]
-
-
 def test_insert_job_is_refused_when_a_different_driver_holds_the_car(insert_world):
-    other = insert_world.add_driver("Other", "Driver")
     blocking = assigned_request(
         insert_world,
         DAY + datetime.timedelta(hours=1),
         DAY + datetime.timedelta(hours=4),
-        car=insert_world.second_car,
-        driver=other,
+        car=insert_world.car,
+        driver=insert_world.add_driver("Other", "Driver"),
     )
 
     response = post_insert(insert_world)
@@ -3625,33 +3482,14 @@ def test_insert_job_is_refused_when_a_different_driver_holds_the_car(insert_worl
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert insert_jobs(insert_world).count() == 0
-    assert "รถ ขข 5678 มีงานช่วงเวลานี้แล้ว" in html
-    assert insert_world.requester.get_name() in html
+    assert "รถ กก 1234 ชนกับงาน งานเดิม" in html
     assert f'href="{detail_url(insert_world, blocking)}"'.replace("&", "&amp;") in html
-
-
-def test_insert_job_reusing_the_main_job_car_is_still_refused_if_another_driver_holds_it(
-    insert_world,
-):
-    # รถของงานหลักถูกงานของ พขร. อีกคนจองทับช่วงงานแทรกด้วย: ยกเว้นเฉพาะงานของ พขร. คนเดียวกัน
-    assigned_request(
-        insert_world,
-        DAY + datetime.timedelta(hours=2),
-        DAY + datetime.timedelta(hours=4),
-        car=insert_world.car,
-        driver=insert_world.add_driver("Other", "Driver"),
-    )
-
-    response = post_insert(insert_world, car=str(insert_world.car.id))
-
-    assert response.status_code == 200
-    assert insert_jobs(insert_world).count() == 0
 
 
 def test_insert_job_is_refused_when_the_car_is_lent_through_diis(insert_world):
     models.vehicle_applications.CarApplication(
         organization=insert_world.org,
-        car=insert_world.second_car,
+        car=insert_world.car,
         location="สนามบินหาดใหญ่",
         status="active",
         using_type="general",
@@ -3665,7 +3503,7 @@ def test_insert_job_is_refused_when_the_car_is_lent_through_diis(insert_world):
     html = response.get_data(as_text=True)
     assert response.status_code == 200
     assert insert_jobs(insert_world).count() == 0
-    assert "รถ ขข 5678 มีงานช่วงเวลานี้แล้ว (ถูกยืมผ่านระบบยืมรถเดิม)" in html
+    assert "รถ กก 1234 ชนกับงาน ใบยืมรถในระบบยืมรถเดิม" in html
     assert "ดูคำขอที่ชน" not in html
 
 
@@ -3690,19 +3528,6 @@ def test_insert_job_page_shows_the_insert_badge_on_the_detail(insert_world):
     )
 
     assert 'data-role="insert-badge"' in page.get_data(as_text=True)
-
-
-def test_sidebar_offers_the_insert_job_link_only_to_dispatchers(world):
-    def sidebar_of(user):
-        page = world.client_for(user).get(f"{BASE}/?organization_id={world.org.id}")
-        assert page.status_code == 200
-        return page.get_data(as_text=True)
-
-    assert f'href="{INSERT_URL}?organization_id={world.org.id}"' in sidebar_of(
-        world.dispatcher
-    )
-    assert "เพิ่มคำขอแทรก" in sidebar_of(world.dispatcher)
-    assert "เพิ่มคำขอแทรก" not in sidebar_of(world.requester)
 
 
 CLOSED_AT = datetime.datetime(2030, 3, 10, 17, 0)
