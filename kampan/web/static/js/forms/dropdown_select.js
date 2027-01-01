@@ -4,6 +4,11 @@ function dropdownOptions(menu) {
   return Array.from(menu.querySelectorAll("[data-value]"));
 }
 
+// ข้อความของตัวเลือก ไม่รวมบรรทัดรอง (notes) ใช้ทั้งแสดงในปุ่มและค้นหา
+function dropdownOptionText(option) {
+  return (option.querySelector("[data-dd-text]") || option).textContent.trim();
+}
+
 // ตัวเลือกที่ไม่ถูกช่องค้นหากรองออก
 function visibleDropdownOptions(menu) {
   return dropdownOptions(menu).filter(function (option) { return !option.closest("li.hidden"); });
@@ -13,7 +18,7 @@ function filterDropdownOptions(menu, text) {
   const query = text.trim().toLowerCase();
   dropdownOptions(menu).forEach(function (option) {
     const li = option.closest("li");
-    if (li) li.classList.toggle("hidden", !option.textContent.toLowerCase().includes(query));
+    if (li) li.classList.toggle("hidden", !dropdownOptionText(option).toLowerCase().includes(query));
   });
   const empty = menu.querySelector("[data-dd-empty]");
   if (empty) empty.classList.toggle("hidden", !query || visibleDropdownOptions(menu).length > 0);
@@ -100,7 +105,7 @@ function setDropdownSelectValue(container, value, notify) {
     const isSelected = option.dataset.value === value;
     option.setAttribute("aria-selected", isSelected ? "true" : "false");
     option.classList.toggle("menu-active", isSelected);
-    if (isSelected) text = option.textContent.trim();
+    if (isSelected) text = dropdownOptionText(option);
   });
   input.value = value;
   label.textContent = text || container.dataset.placeholder || "";
@@ -197,7 +202,7 @@ function initDropdownSelectsIn(root) {
       else if (event.key.length === 1 && /\S/.test(event.key)) {
         const typed = event.key.toLowerCase();
         const ordered = options.slice(index + 1).concat(options.slice(0, index + 1));
-        const match = ordered.find(function (option) { return option.textContent.trim().toLowerCase().startsWith(typed); });
+        const match = ordered.find(function (option) { return dropdownOptionText(option).toLowerCase().startsWith(typed); });
         if (match) match.focus();
       }
     });

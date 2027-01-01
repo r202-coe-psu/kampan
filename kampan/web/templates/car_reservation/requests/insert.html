@@ -31,7 +31,7 @@
 
     {% call FormSection('จัดรถและพนักงานขับรถ', icon='ph-user') %}
     <div class="grid grid-cols-1 gap-x-4 gap-y-2 md:grid-cols-2">
-      {{ SearchSelect(form.driver) }}
+      {{ SearchSelect(form.driver, notes=driver_notes) }}
     </div>
     {# รถของงานหลักที่ พขร. คนนี้ขับอยู่ยังเลือกได้ (คำขอแทรกใช้รถร่วม) รถของ พขร. คนอื่นที่ทับเวลาเลือกไม่ได้ #}
     {{ CarPicker(organization, car_picker.timeline, car_picker.picker_error, car_picker.filters, reload=true, driver_input='driver',

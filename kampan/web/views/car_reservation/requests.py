@@ -420,11 +420,23 @@ def car_choices_for(organization):
     ]
 
 
-def driver_choices_for(organization):
-    return [
-        (str(driver.id), driver.get_name())
-        for driver in flow.assignable_drivers(organization)
-    ]
+def driver_choices_for(workload):
+    return [(str(row.driver.id), row.driver.get_name()) for row in workload]
+
+
+def driver_notes_for(workload, show_busy=True):
+    """{id พขร.: ภาระงานย้อนหลัง 30 วัน} บรรทัดใต้ชื่อในช่องเลือก พขร. พร้อมป้ายมีงานชน"""
+    return {
+        str(row.driver.id): f"ภาระงาน 30 วัน: {row.trips} งาน / {row.hours:.1f} ชั่วโมง"
+        + (" · มีงานชน" if show_busy and row.busy else "")
+        for row in workload
+    }
+
+
+def current_driver_workload(organization):
+    """ภาระงานของ พขร. สำหรับฟอร์มที่ยังไม่รู้ช่วงเวลาเดินทางตอนเปิดหน้า (ค่า busy จึงใช้ไม่ได้)"""
+    now = datetime.datetime.now()
+    return flow.driver_workload(organization, now=now, window_start=now, window_end=now)
 
 
 def car_picker_context(timeline, picker_error):
@@ -434,14 +446,6 @@ def car_picker_context(timeline, picker_error):
         "picker_error": picker_error,
         "filters": forms.car_reservation.CarPickerFilterForm(),
     }
-
-
-def workload_label(row):
-    """ชื่อ พขร. พร้อมภาระงาน (จำนวนงานย้อนหลัง) และป้ายมีงานชน ไว้เป็นตัวเลือกของช่อง พขร."""
-    label = f"{row.driver.get_name()} · {row.in_hours_jobs + row.ot_jobs} งาน"
-    if row.busy:
-        label += " · มีงานชน"
-    return label
 
 
 def load_assignments(organization, chosen):
@@ -533,11 +537,12 @@ def create_urgent():
     if request.args.get("type", request_type) != request_type:
         abort(404)  # คำขอเร่งด่วนมีเฉพาะใบขอในประเทศ
     form = forms.car_reservation.UrgentDomesticReservationForm()
+    workload = current_driver_workload(organization)
     forms.car_reservation.set_assignment_slots(
         form,
         forms.car_reservation.MAX_URGENT_ASSIGNMENTS,
         car_choices_for(organization),
-        driver_choices_for(organization),
+        driver_choices_for(workload),
     )
     director_key = flow.URGENT_ROUTE[1]
     directors = flow.eligible_approvers(organization, director_key)
@@ -609,6 +614,7 @@ def create_urgent():
         request_type=request_type,
         request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
         urgent_by_dispatcher=True,
+        driver_notes=driver_notes_for(workload, show_busy=False),
         no_approver=None if directors else flow.no_approver_error(director_key),
         car_picker=car_picker_context(timeline, picker_error),
     )
@@ -625,7 +631,8 @@ def create_insert():
 
     form = forms.car_reservation.InsertJobForm()
     form.car.choices = car_choices_for(organization)
-    form.driver.choices = driver_choices_for(organization)
+    workload = current_driver_workload(organization)
+    form.driver.choices = driver_choices_for(workload)
 
     if form.validate_on_submit():
         reservation = models.CarReservation(
@@ -683,6 +690,7 @@ def create_insert():
         "/car_reservation/requests/insert.html",
         organization=organization,
         form=form,
+        driver_notes=driver_notes_for(workload, show_busy=False),
         car_picker=car_picker_context(timeline, picker_error),
     )
 
@@ -790,7 +798,7 @@ def render_detail(reservation, approve_error=None):
             form,
             required_count,
             car_choices_for(g.organization),
-            [(str(row.driver.id), workload_label(row)) for row in workload],
+            driver_choices_for(workload),
         )
         if flow.can_act(reservation, user):
             # ตัวเลือกรถแบบตาราง: ช่วงของคำขอคงที่ ไม่นับคำขอนี้เองว่าชน
@@ -848,6 +856,7 @@ def render_detail(reservation, approve_error=None):
         off_campus=any(a.closed_off_campus for a in reservation.assignments),
         form=form,
         workload=workload,
+        driver_notes=driver_notes_for(workload),
         approve_error=approve_error,
         no_approver=no_approver,
         approver_form=approver_form,

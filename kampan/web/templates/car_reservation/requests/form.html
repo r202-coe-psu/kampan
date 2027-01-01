@@ -71,7 +71,7 @@
           {{ renderer.render_select_field(slot.form.car, required=True, optionals={'required': True}) }}
           {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
         </div>
-        {{ SearchSelect(slot.form.driver) }}
+        {{ SearchSelect(slot.form.driver, notes=driver_notes) }}
       </div>
       {{ renderer.render_checkbox(slot.form.is_overtime) }}
     </div>
@@ -85,7 +85,7 @@
             {{ renderer.render_select_field(slot.form.car) }}
             {% if car_picker is defined %}{{ PickerSlot(slot.form.car, loop.index) }}{% endif %}
           </div>
-          {{ SearchSelect(slot.form.driver, required=False) }}
+          {{ SearchSelect(slot.form.driver, required=False, notes=driver_notes) }}
         </div>
         {{ renderer.render_checkbox(slot.form.is_overtime) }}
       </div>

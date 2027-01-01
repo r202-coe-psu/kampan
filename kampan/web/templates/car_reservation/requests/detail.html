@@ -203,7 +203,7 @@
               {% if car_picker is defined %}{{ SlotSummary(slot.form.car) }}{% endif %}
             </div>
             <div class="tl-sum-driver flex flex-col gap-1">
-              {{ SearchSelect(slot.form.driver, required=first) }}
+              {{ SearchSelect(slot.form.driver, required=first, notes=driver_notes) }}
               <p class="tl-driver-load" data-role="driver-load" data-for="{{ slot.form.driver.id }}" hidden></p>
               <p class="text-sm text-error" data-role="driver-dup" data-for="{{ slot.form.driver.id }}" hidden></p>
             </div>
