@@ -194,6 +194,7 @@
   } else {
     enhanceAll();
   }
-  // ฟอร์มที่ htmx โหลดเข้ามาทีหลัง
-  document.addEventListener("htmx:afterSwap", (event) => enhanceAll(event.target));
+  // ฟอร์มที่ htmx โหลดเข้ามาทีหลัง รอ afterSettle: ถ้าโหลดทับช่องที่มี id เดิม htmx จะเขียน attribute กลับเป็นของ server
+  // หลัง afterSwap ทำให้ class ที่ใส่ไว้หายและ popover ลอยผิดที่
+  document.addEventListener("htmx:afterSettle", (event) => enhanceAll(event.target));
 })();
