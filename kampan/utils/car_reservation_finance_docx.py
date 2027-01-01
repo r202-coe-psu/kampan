@@ -309,6 +309,13 @@ def _satang(amount):
     return f"{baht:,}", f"{satang:02d}" if satang else "-"
 
 
+def _write_line(tc, index, text):
+    """เขียนย่อหน้าที่ index ของช่อง: ต้นฉบับมีย่อหน้าพอแค่สองรายการในช่องจำนวนเงิน ไม่พอจึงทำซ้ำย่อหน้าสุดท้าย"""
+    while len(paragraphs := tc.findall(W + "p")) <= index:
+        paragraphs[-1].addnext(copy.deepcopy(paragraphs[-1]))
+    fill(tc, text, index)
+
+
 def _receipt(form, root, reservation, data):
     """หน้า 3 ใบสำคัญรับเงิน (มีเฉพาะฟอร์มค่าเดินทาง)"""
     paragraphs = [p for p in root.iter(W + "p") if "อยู่บ้านเลขที่" in paragraph_text(p)]
@@ -318,12 +325,10 @@ def _receipt(form, root, reservation, data):
 
     # ทุกช่องของตารางรายการขึ้นต้นด้วยย่อหน้าว่างหนึ่งย่อหน้า ค่าจึงอยู่ตั้งแต่ย่อหน้าที่ 2 (ตำแหน่งเดียวกับตัวอย่างในต้นฉบับ)
     items = form.row("รายการ", after=1).findall(W + "tc")
-    for index, ((rate, days), amount) in enumerate(zip(data.meal_rows, data.meal_amounts), start=1):
-        description = f"เงินช่วยเหลือค่าอาหาร พขร. ({finance.money(rate)} บาท x {finance._count(days)} วัน)"
+    for index, (description, amount) in enumerate(data.receipt_items, start=1):
         baht, satang = _satang(amount)
-        set_paragraph(items[0].findall(W + "p")[index], description)
-        set_paragraph(items[1].findall(W + "p")[index], baht)
-        set_paragraph(items[2].findall(W + "p")[index], satang)
+        for cell, text in zip(items, (description, baht, satang)):
+            _write_line(cell, index, text)
     total = form.row("รายการ", after=2).findall(W + "tc")
     baht, satang = _satang(data.total)
     set_paragraph(total[1].findall(W + "p")[1], baht)

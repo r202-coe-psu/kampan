@@ -293,6 +293,24 @@ class FinanceData:
             + self.meal_total
         )
 
+    @property
+    def receipt_items(self):
+        """(รายการ, จำนวนเงิน) ที่พิมพ์ในใบสำคัญรับเงิน: ครบทุกยอดที่เบิก ผลรวมจึงเท่า total เสมอ"""
+
+        def with_days(label, days):
+            return f"{label} ({_count(days)} วัน)" if days else label
+
+        items = (
+            (with_days(f"ค่าเบี้ยเลี้ยงเดินทาง {self.allowance_type}".strip(), self.allowance_days), self.allowance_amount),
+            (with_days("ค่าเช่าที่พัก", self.lodging_days), self.lodging_amount),
+            ("ค่าพาหนะ", self.vehicle_cost),
+            *(
+                (f"เงินช่วยเหลือค่าอาหาร พขร. ({money(rate)} บาท x {_count(days)} วัน)", amount)
+                for (rate, days), amount in zip(self.meal_rows, self.meal_amounts)
+            ),
+        )
+        return tuple((label, amount) for label, amount in items if amount)
+
 
 def payee_assignment(reservation):
     """ชุด (รถ + พขร.) ที่ใบเบิกใช้อ้างอิง: ชุดแรกเสมอ
@@ -405,7 +423,7 @@ PAGE2_PAYEE_CELL = (121, 267)
 # หน้า 3: ใบสำคัญรับเงิน (เฉพาะฟอร์ม travel)
 RECEIPT_NAME = (209, 366)
 RECEIPT_NAME_LINE = 139.0  # บรรทัดจุดไข่ปลาที่เป็นตัวอักษร: ยกตัวหนังสือให้อยู่เหนือจุดเล็กน้อย
-RECEIPT_ITEM_X = 110
+RECEIPT_ITEM = (108, 430)
 RECEIPT_FIRST_ROW = 285.0
 RECEIPT_AMOUNT_RIGHT = 503
 RECEIPT_SATANG_CENTER = 520.5
@@ -559,11 +577,9 @@ def _reservation_page2(pdf, doc, reservation, data):
 
 def _receipt_page(pdf, reservation, data):
     put(pdf, payee_name(reservation), RECEIPT_NAME, RECEIPT_NAME_LINE)
-    for index, ((rate, days), amount) in enumerate(zip(data.meal_rows, data.meal_amounts)):
+    for index, (description, amount) in enumerate(data.receipt_items):
         line = RECEIPT_FIRST_ROW + LINE_STEP * index
-        description = f"เงินช่วยเหลือค่าอาหาร พขร. ({money(rate)} บาท x {_count(days)} วัน)"
-        pdf.setFont(FONT_NAME, FONT_SIZE)
-        pdf.drawString(RECEIPT_ITEM_X, PAGE_HEIGHT - line + BASELINE_RAISE, description)
+        put(pdf, description, RECEIPT_ITEM, line, "left")
         _amount_with_satang(pdf, amount, line)
     _amount_with_satang(pdf, data.total, RECEIPT_TOTAL_LINE)
     put(pdf, f"{thai_baht_text(data.total)}", RECEIPT_WORDS, RECEIPT_WORDS_LINE)

@@ -593,6 +593,57 @@ def test_word_travel_document_fills_the_receipt_parts(world):
     assert any(p.startswith("จำนวนเงิน") and "แปดร้อยสามสิบบาทถ้วน" in p for p in paragraphs)
 
 
+ALL_CLAIM_ITEMS = dict(
+    allowance_type="ประเภท ก",
+    allowance_days="2",
+    allowance_amount="2000",
+    lodging_days="1.5",
+    lodging_amount="1500.50",
+    vehicle_cost="700",
+)
+
+
+def test_the_receipt_lists_every_claimed_item_so_its_rows_add_up_to_its_total(world):
+    """ยอดรวมในใบสำคัญรับเงินต้องเท่าผลรวมของรายการที่แสดง ไม่ใช่รวมรายการที่ไม่ได้พิมพ์"""
+    root = docx_root(download_docx(world, world.reservation(), "travel", **ALL_CLAIM_ITEMS).data)
+    (header,) = [row for row in root.iter(W + "tr") if text_of(row).startswith("รายการ")]
+    items = header.getnext()
+    lines = [[text_of(p) for p in cell.findall(W + "p") if text_of(p).strip()] for cell in items.findall(W + "tc")]
+
+    assert lines == [
+        [
+            "ค่าเบี้ยเลี้ยงเดินทาง ประเภท ก (2 วัน)",
+            "ค่าเช่าที่พัก (1.5 วัน)",
+            "ค่าพาหนะ",
+            "เงินช่วยเหลือค่าอาหาร พขร. (380 บาท x 1 วัน)",
+            "เงินช่วยเหลือค่าอาหาร พขร. (450 บาท x 1 วัน)",
+        ],
+        ["2,000", "1,500", "700", "380", "450"],
+        ["-", "50", "-", "-", "-"],
+    ]
+    assert [text_of(cell).strip() for cell in items.getnext().findall(W + "tc")][1:] == ["5,030", "50"]
+
+
+def test_the_receipt_page_of_the_pdf_lists_the_same_items_as_the_word_file(world):
+    response = world.client_for(world.finance).post(
+        finance_url(world, world.reservation(), "travel"), data=finance_data(**ALL_CLAIM_ITEMS)
+    )
+    receipt = PdfReader(io.BytesIO(response.data)).pages[2].extract_text()
+
+    for expected in ("2,000", "1,500", "700", "380", "450", "5,030"):
+        assert expected in receipt
+
+
+def test_receipt_items_add_up_to_the_total_and_skip_blank_amounts():
+    FinanceData = utils.car_reservation_finance.FinanceData
+    data = FinanceData(allowance_type="ประเภท ก", allowance_amount=Decimal("150"), lodging_days=Decimal(2))
+
+    # ไม่กรอกจำนวนวัน: ไม่พิมพ์ "(0 วัน)" และรายการที่ไม่มียอดไม่ขึ้นบรรทัด
+    assert data.receipt_items == (("ค่าเบี้ยเลี้ยงเดินทาง ประเภท ก", Decimal("150")),)
+    assert sum(amount for _, amount in data.receipt_items) == data.total
+    assert FinanceData().receipt_items == ()
+
+
 def test_word_document_has_none_of_the_sample_values_of_the_original(world):
     for doc in ("travel", "allowance"):
         text = text_of(docx_root(download_docx(world, world.reservation(), doc).data))
