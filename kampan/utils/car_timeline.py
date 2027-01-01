@@ -655,7 +655,7 @@ def _conflicts_by_car(organization, start, end, exclude_id=None, except_driver_i
     """{id รถ: Conflict} ของรถที่มีงานทับ [start, end) ใช้ query คำขอหนึ่งครั้งและ DIIS หนึ่งครั้ง แล้วจับคู่ใน Python
 
     ใช้ predicate เดียวกับ `_car_is_taken` ของ server: คำขอ (สถานะใน OCCUPYING_STATUSES) ก่อน แล้วค่อยใบยืม DIIS
-    except_driver_id = ไม่นับชุดที่ พขร. คนนี้ขับ (งานแทรกใช้รถร่วมกับงานหลักของ พขร. คนเดิมได้ DIIS ไม่ยกเว้น)
+    except_driver_id = ไม่นับชุดที่ พขร. คนนี้ขับ (คำขอแทรกใช้รถร่วมกับงานหลักของ พขร. คนเดิมได้ DIIS ไม่ยกเว้น)
     """
     reservations = list(
         flow.overlapping_reservations(organization, start, end, exclude_id=exclude_id)
@@ -722,7 +722,7 @@ def build_picker(
     - `Timeline.picker` ถือแถบไฮไลต์ช่วงของคำขอ; กลุ่มประเภท `kind` (ที่ผู้ขอขอ) มาก่อนและขยายไว้ ประเภทอื่นพับไว้
     - แต่ละ CarRow มี `conflict` (มีงานทับ = เลือกไม่ได้) และ `chosen_slot` จาก `selected`
       (รายการ id รถตามลำดับช่อง ช่องว่างเป็น "")
-    - exclude_id = คำขอที่กำลังจัดรถ (ไม่นับว่าชน), driver_id = พขร. ของงานแทรก (ดู `_conflicts_by_car`)
+    - exclude_id = คำขอที่กำลังจัดรถ (ไม่นับว่าชน), driver_id = พขร. ของคำขอแทรก (ดู `_conflicts_by_car`)
     ต้องมีช่วงเวลาที่ถูกต้อง (`picker_window_error` ว่าง) ไม่เช่นนั้นยก ValueError
     """
     error = picker_window_error(start, end)

@@ -141,11 +141,11 @@ def picker():
     """ตัวเลือกรถของฟอร์มจัดรถ (partial สำหรับ htmx): ตารางรถของช่วง start..end พร้อมบอกว่ารถคันไหนเลือกได้
 
     query: start, end (datetime-local/ISO), kind (ประเภทรถที่ขอ), exclude (id คำขอที่กำลังจัดรถ),
-    driver (id พขร. ของงานแทรก), selected (id รถของแต่ละช่อง คั่นด้วยจุลภาค), slot (คันที่กำลังเลือก)
+    driver (id พขร. ของคำขอแทรก), selected (id รถของแต่ละช่อง คั่นด้วยจุลภาค), slot (คันที่กำลังเลือก)
     ค่าที่ผิดรูปแบบถูกข้าม: ช่วงเวลาใช้ไม่ได้ได้คำใบ้ ไม่ใช่ error
     """
     organization = g.organization
-    # system admin ผ่านตัว decorator แต่ต้องถือ role ผู้จัดรถขององค์กรนี้ด้วย (กติกาเดียวกับอนุมัติ/งานด่วน/งานแทรก)
+    # system admin ผ่านตัว decorator แต่ต้องถือ role ผู้จัดรถขององค์กรนี้ด้วย (กติกาเดียวกับอนุมัติ/งานด่วน/คำขอแทรก)
     if not flow.can_create_insert(organization, current_user._get_current_object()):
         abort(403)
 

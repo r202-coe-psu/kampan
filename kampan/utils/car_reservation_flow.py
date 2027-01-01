@@ -64,7 +64,7 @@ RESERVATION_ROUTES = {
 URGENT_ROUTE = ["dispatcher", "physical_director"]
 URGENT_REQUEST_TYPE = "domestic"
 
-# งานแทรก: ผู้จัดรถเพิ่มเอง ไม่ผ่านการอนุมัติ (ลงชื่อขั้นผู้จัดรถไว้ให้เห็นในหน้ารายละเอียด)
+# คำขอแทรก: ผู้จัดรถเพิ่มเอง ไม่ผ่านการอนุมัติ (ลงชื่อขั้นผู้จัดรถไว้ให้เห็นในหน้ารายละเอียด)
 INSERT_ROUTE = ["dispatcher"]
 INSERT_REQUEST_TYPE = "domestic"
 INSERT_PROVINCE_SCOPE = "in_province"
@@ -630,12 +630,12 @@ def audit_logs_without_assignment(app):
 
 
 def can_create_insert(organization, user):
-    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มงานแทรกได้"""
+    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org เพิ่มคำขอแทรกได้"""
     return has_role(organization, user, "dispatcher")
 
 
 def submit_insert(app, dispatcher, car, driver, is_overtime=False):
-    """ผู้จัดรถเพิ่มงานแทรก: ใบขอในประเทศในจังหวัดที่ active ทันที ไม่มีขั้นอนุมัติ"""
+    """ผู้จัดรถเพิ่มคำขอแทรก: ใบขอในประเทศในจังหวัดที่ active ทันที ไม่มีขั้นอนุมัติ"""
     if not can_create_insert(app.organization, dispatcher):
         raise FlowError("ไม่มีสิทธิ์เพิ่มคำขอแทรก")
     if app.return_datetime <= app.departure_datetime:
@@ -648,7 +648,7 @@ def submit_insert(app, dispatcher, car, driver, is_overtime=False):
         raise FlowError(CAR_OR_DRIVER_NOT_ASSIGNABLE)
     if not _has_active_job_that_day(app, driver):
         raise FlowError(INSERT_DRIVER_HAS_NO_JOB)
-    # งานแทรกใช้รถคันเดียวกับงานหลักของ พขร. คนเดิมได้ งานของคนอื่น/รถยืม DIIS ยังบล็อก
+    # คำขอแทรกใช้รถคันเดียวกับงานหลักของ พขร. คนเดิมได้ งานของคนอื่น/รถยืม DIIS ยังบล็อก
     taken = _car_is_taken(app, car, except_driver=driver)
     if taken:
         raise _car_conflict_error(car, taken)
@@ -1433,7 +1433,7 @@ def _car_booked_by_diis(app, car):
 def _car_is_taken(app, car, except_driver=None):
     """คำขอที่จองรถคันนี้ทับเวลา (CarReservation) หรือใบยืมรถ DIIS ที่ทับเวลา ไม่มีเป็น None
 
-    except_driver = ไม่นับคำขอที่ใช้รถคันนี้กับ พขร. คนนี้ (งานหลักของ พขร. ที่งานแทรกใช้รถร่วม)
+    except_driver = ไม่นับคำขอที่ใช้รถคันนี้กับ พขร. คนนี้ (งานหลักของ พขร. ที่คำขอแทรกใช้รถร่วม)
     """
     return _overlapping_bookings(
         app, car=car, except_driver=except_driver
@@ -1467,7 +1467,7 @@ def overlapping_reservations(
 
     car/driver เป็นเงื่อนไขของชุดเดียวกัน (ชุดที่ใช้รถคันนั้นกับ พขร. คนนั้น) ไม่ระบุ = ชุดใดก็ได้
     exclude_id = ข้ามคำขอนี้ (ตัวคำขอที่กำลังจัดรถ)
-    except_driver = ข้ามชุดที่ พขร. คนนี้ขับ (ใช้กับ car เพื่อไม่นับงานหลักของ พขร. ที่งานแทรกใช้รถร่วม)
+    except_driver = ข้ามชุดที่ พขร. คนนี้ขับ (ใช้กับ car เพื่อไม่นับงานหลักของ พขร. ที่คำขอแทรกใช้รถร่วม)
     คืน QuerySet
     """
     match = {}
@@ -2004,7 +2004,7 @@ def _is_admin(organization, user):
 def can_confirm_close(app, user, assignment, now=None):
     """ผู้ขอยืนยันเวลาปิดงานของชุดนี้ได้ครั้งเดียว ภายใน 3 วันหลังที่ พขร. ของชุดนั้นปิดงาน
 
-    ผู้ขอคือผู้สร้างคำขอ แต่ถ้าผู้สร้างเป็นผู้จัดรถ (คำขอเร่งด่วน/งานแทรก) ไม่มีผู้ขอตัวจริงในระบบ
+    ผู้ขอคือผู้สร้างคำขอ แต่ถ้าผู้สร้างเป็นผู้จัดรถ (คำขอเร่งด่วน/คำขอแทรก) ไม่มีผู้ขอตัวจริงในระบบ
     จึงให้เฉพาะ admin (ของระบบหรือของ org) ตอบแทน
     """
     if (

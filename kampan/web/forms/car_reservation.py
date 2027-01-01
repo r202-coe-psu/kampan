@@ -463,7 +463,7 @@ class UrgentDomesticReservationForm(DomesticReservationForm):
 
 
 class InsertJobForm(TripTimesMixin, ThaiFlaskForm):
-    """ผู้จัดรถเพิ่มงานแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น: งานสั้น ไม่ผ่านการอนุมัติ
+    """ผู้จัดรถเพิ่มคำขอแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น: งานสั้น ไม่ผ่านการอนุมัติ
 
     choices ของรถ/พขร. ตั้งจาก org ตอนสร้างหน้า ส่วนสิทธิ์และเวลาชนกันตรวจที่ engine
     """

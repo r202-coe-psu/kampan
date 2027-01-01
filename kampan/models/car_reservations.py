@@ -16,7 +16,7 @@ PROVINCE_SCOPES = [
     ("out_of_province", "ต่างจังหวัด"),
 ]
 
-# พื้นที่ของงานแทรก (เลือกได้เฉพาะสองแบบนี้)
+# พื้นที่ของคำขอแทรก (เลือกได้เฉพาะสองแบบนี้)
 INSERT_SCOPES = [
     ("in_campus", "ในมหาวิทยาลัย"),
     ("in_province", "ในจังหวัด"),
@@ -349,7 +349,7 @@ class CarReservation(me.Document):
 
     is_urgent = me.BooleanField(default=False)  # ยื่นล่วงหน้าน้อยกว่าที่กำหนดและผู้ขอยืนยันแล้ว
 
-    # งานแทรก: ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น ไม่ผ่านการอนุมัติ
+    # คำขอแทรก: ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น ไม่ผ่านการอนุมัติ
     is_insert = me.BooleanField(default=False)
     insert_scope = me.StringField(choices=INSERT_SCOPES)
 
@@ -407,5 +407,5 @@ class CarReservation(me.Document):
 
 
 def required_vehicle_count(reservation):
-    """จำนวนรถที่ผู้จัดรถต้องจัด: ตามช่องจำนวนรถของใบขอ (ในประเทศ ต่างประเทศ) ประเภทอื่นและงานแทรกคันเดียว"""
+    """จำนวนรถที่ผู้จัดรถต้องจัด: ตามช่องจำนวนรถของใบขอ (ในประเทศ ต่างประเทศ) ประเภทอื่นและคำขอแทรกคันเดียว"""
     return getattr(reservation.details, "vehicle_count", None) or 1

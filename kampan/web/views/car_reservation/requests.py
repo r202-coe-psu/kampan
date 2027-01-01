@@ -471,7 +471,7 @@ def notify_drivers(reservation):
 
 
 def requested_kind_of(reservation):
-    """ประเภทรถที่ผู้ขอขอในใบขอ (ใบขอที่ไม่มีช่องนี้ เช่น งานแทรก คืน "")"""
+    """ประเภทรถที่ผู้ขอขอในใบขอ (ใบขอที่ไม่มีช่องนี้ เช่น คำขอแทรก คืน "")"""
     return getattr(reservation.details, "vehicle_kind", "") or ""
 
 
@@ -617,7 +617,7 @@ def create_urgent():
 @module.route("/insert", methods=["GET", "POST"])
 @acl.organization_roles_required("dispatcher")
 def create_insert():
-    """ผู้จัดรถเพิ่มงานแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น (active ทันที ไม่ต้องอนุมัติ)"""
+    """ผู้จัดรถเพิ่มคำขอแทรกให้ พขร. ที่มีงานอยู่แล้วในวันนั้น (active ทันที ไม่ต้องอนุมัติ)"""
     organization = g.organization
     user = current_user._get_current_object()
     if not flow.can_create_insert(organization, user):
@@ -659,7 +659,7 @@ def create_insert():
         except flow.FlowError as error:
             flash_flow_error(error)
         else:
-            # งานแทรก active ทันที: แจ้ง พขร. เหมือนคำขอที่อนุมัติครบ (อีเมลถึงผู้ขอและ พขร. + แจ้งเตือนในระบบ)
+            # คำขอแทรก active ทันที: แจ้ง พขร. เหมือนคำขอที่อนุมัติครบ (อีเมลถึงผู้ขอและ พขร. + แจ้งเตือนในระบบ)
             utils.car_reservation_email.notify(reservation, "active")
             notify_drivers(reservation)
             flash("เพิ่มคำขอแทรกเรียบร้อยแล้ว", "success")

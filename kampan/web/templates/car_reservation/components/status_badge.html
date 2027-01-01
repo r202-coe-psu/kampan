@@ -1,7 +1,7 @@
 {# ป้ายสถานะคำขอของระบบจองรถออนไลน์ แยกจากของระบบ DIIS เพื่อปรับหน้าตาได้อิสระ
    หลักสีของ badge ทั้งระบบจองรถ: ใช้ badge-sm เสมอ และใช้สีบอกสถานะเท่านั้น
    warning = รอคนดำเนินการ, success = อนุมัติ/ใช้งานได้/ว่าง, error = ไม่อนุมัติ/เร่งด่วน,
-   neutral = จบแล้ว, ghost = ข้อมูลประกอบ (บทบาท, OT, งานแทรก, จำนวน) และสถานะที่ไม่ใช้งานแล้ว #}
+   neutral = จบแล้ว, ghost = ข้อมูลประกอบ (บทบาท, OT, คำขอแทรก, จำนวน) และสถานะที่ไม่ใช้งานแล้ว #}
 {% macro render(reservation, compact=false) %}
   {% set styles = {
     'pending': 'badge-warning',
@@ -34,7 +34,7 @@
   <span class="badge badge-ghost badge-sm whitespace-nowrap font-medium align-middle" data-role="overtime-badge">นอกเวลา (OT)</span>
 {% endmacro %}
 
-{# ป้ายงานแทรก (ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น) #}
+{# ป้ายคำขอแทรก (ผู้จัดรถเพิ่มให้ พขร. ที่มีงานอยู่แล้วในวันนั้น) #}
 {% macro insert() %}
   <span class="badge badge-ghost badge-sm whitespace-nowrap font-medium align-middle" data-role="insert-badge">คำขอแทรก</span>
 {% endmacro %}
