@@ -44,7 +44,7 @@
      href="{{ url_for('car_reservation.requests.create_insert', organization_id=organization.id, main=insert_into[0].assignment_id) }}"><i class="ph ph-plus-circle" aria-hidden="true"></i> แทรกงาน</a>
   {% elif insert_into %}
   {# งานหลายคัน: เลือกว่าจะแทรกให้คันไหน #}
-  <details class="dropdown dropdown-end">
+  <details class="dropdown sm:dropdown-end">
     <summary class="btn btn-sm btn-primary btn-soft"><i class="ph ph-plus-circle" aria-hidden="true"></i> แทรกงาน <i class="ph ph-caret-down" aria-hidden="true"></i></summary>
     <ul class="menu dropdown-content z-20 mt-1 w-72 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg">
       {% for assignment in insert_into %}
