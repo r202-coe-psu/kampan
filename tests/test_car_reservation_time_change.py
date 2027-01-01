@@ -687,3 +687,129 @@ def test_a_dispatcher_of_another_organization_cannot_reach_the_job(
         assert "กก 1234" not in response.get_data(as_text=True), name
     assert insert_jobs(jobs) == []
     assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
+
+
+# ---- กดซ้ำ ฟอร์มหมดอายุ และค่าที่ผิดปกติ ----
+
+
+INSERT_ID = "0123456789abcdef01234567"
+
+
+def test_pressing_save_twice_inserts_the_job_once(jobs, mock_redis_queue):
+    data = insert_data(jobs, insert_id=INSERT_ID, **time_data(jobs.main, return_time="18:00"))
+
+    responses = [jobs.dispatcher_client.post(insert_url(jobs), data=data) for _ in range(2)]
+
+    assert [r.status_code for r in responses] == [302, 302]
+    assert responses[1].location.endswith(detail_url(jobs, jobs.main))
+    assert len(insert_jobs(jobs)) == 1
+    told = [address for job in email_jobs(mock_redis_queue, "inserted") for address in job[2]]
+    assert sorted(told) == sorted([jobs.requester.email, jobs.driver.email])
+
+
+def test_a_second_save_that_arrives_while_the_first_is_saving_is_not_added(jobs):
+    stale = fresh(jobs.main)
+    save = lambda app: flow.insert_job(  # noqa: E731
+        app, jobs.dispatcher, app.assignments[0], "ท่าเรือ", "รับเอกสาร", insert_id=INSERT_ID
+    )
+    save(jobs.main)
+
+    with pytest.raises(flow.AlreadyInsertedError):
+        save(stale)
+    assert len(insert_jobs(jobs)) == 1
+
+
+def test_going_back_to_enter_another_job_in_the_same_form_adds_it(jobs):
+    for place in ("ท่าเรือ", "สถานีรถไฟ"):
+        post_insert(jobs, insert_id=INSERT_ID, location=place)
+
+    saved = insert_jobs(jobs)
+    assert [job.location for job in saved] == ["ท่าเรือ", "สถานีรถไฟ"]
+    assert saved[0].insert_id != saved[1].insert_id
+
+
+def test_the_insert_page_carries_an_id_for_the_new_job(jobs):
+    ids = [
+        lxml_html.fromstring(jobs.dispatcher_client.get(insert_url(jobs)).get_data(as_text=True)).xpath(
+            "//form[@data-role='insert-form']//input[@name='insert_id']/@value"
+        )
+        for _ in range(2)
+    ]
+
+    assert len(ids[0]) == 1 and ids[0] != ids[1]
+
+
+def test_saving_without_a_csrf_token_changes_nothing_and_says_so(jobs, app, monkeypatch):
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
+
+    changed = jobs.post_time(jobs.main, return_time="18:00")
+    inserted = post_insert(jobs)
+
+    assert changed.status_code == 400
+    assert inserted.status_code == 200
+    assert "เปิดหน้านี้ไว้นานเกินไป" in inserted.get_data(as_text=True)
+    assert insert_jobs(jobs) == []
+    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
+
+
+def test_a_form_without_the_time_it_was_opened_with_is_refused(jobs):
+    data = time_data(jobs.main, return_time="18:00")
+    del data["new-seen"]
+
+    jobs.dispatcher_client.post(jobs.url(jobs.main, "time"), data=data)
+
+    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
+
+
+@pytest.mark.parametrize("new", [{"departure_date": "0001-01-01"}, {"return_date": "2570-01-21"}])
+def test_a_mistyped_year_is_refused(jobs, new):
+    response = jobs.post_time(jobs.main, **new)
+
+    assert response.status_code == 200
+    assert flow.TRIP_SHIFT_TOO_FAR in response.get_data(as_text=True)
+    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 9)
+
+
+def test_a_job_can_end_after_midnight(jobs):
+    next_day = (DAY + 24 * HOUR).date().isoformat()
+
+    assert jobs.post_time(jobs.main, return_date=next_day, return_time="02:00").status_code == 302
+    assert flow.TripTimes.of(fresh(jobs.main)) == times(0, 18)
+
+
+@pytest.mark.parametrize("query", ["date=9999-12-31", "date=abc", "q=%00", "q=(.*", "main=zzz", "request_type=zzz"])
+def test_odd_search_values_do_not_break_the_page(jobs, query):
+    for path in ("insert", "insert/jobs"):
+        page = jobs.dispatcher_client.get(f"{BASE}/{path}?organization_id={jobs.org.id}&{query}")
+        assert page.status_code == 200, path
+
+
+def test_overdue_jobs_come_after_the_ones_still_to_come(jobs):
+    older = jobs.job(-24 * 90, -24 * 90 + 2)
+    old = jobs.job(-24 * 60, -24 * 60 + 2)
+    later = jobs.job(24, 26)
+
+    found_jobs, has_more = flow.find_main_jobs(jobs.org)
+
+    assert [job.reservation.id for job in found_jobs] == [jobs.main.id, later.id, old.id, older.id]
+    assert not has_more
+    assert [j.reservation.id for j in flow.find_main_jobs(jobs.org, date=(DAY - 60 * 24 * HOUR).date())[0]] == [old.id]
+
+
+def test_the_list_loads_cars_and_people_together(jobs, monkeypatch):
+    import mongomock
+
+    for day in range(1, 11):
+        car = models.vehicles.Car(license_plate=f"คค {day}", organization=jobs.org, status="active").save()
+        jobs.job(24 * day, 24 * day + 2, car=car, driver=jobs.add_driver(f"Driver{day}", "Many"))
+    calls = []
+    real = mongomock.Collection.find
+    monkeypatch.setattr(
+        mongomock.Collection, "find", lambda self, *a, **kw: calls.append(self.name) or real(self, *a, **kw)
+    )
+
+    found_jobs, _ = flow.find_main_jobs(jobs.org)
+    names = [(j.reservation.creator.get_name(), j.assignment.driver.get_name()) for j in found_jobs]
+
+    assert len(names) == 11
+    assert len(calls) <= 10, calls
