@@ -457,7 +457,7 @@ def test_welfare_request_can_skip_the_event_type(world):
     assert "งานของ นายสมศักดิ์ ใจดี" in html
 
 
-@pytest.mark.parametrize("vehicle_kind", ["เก๋ง", "มินิบัส"])
+@pytest.mark.parametrize("vehicle_kind", ["เก๋ง", "มินิบัส", "รถบรรทุก"])
 def test_welfare_request_accepts_only_bus_or_van(world, vehicle_kind):
     data = world.request_data("welfare")
     data["vehicle_kind"] = vehicle_kind
@@ -752,23 +752,28 @@ def trip_on(data, first_day, last_day):
     return data
 
 
-def test_minibus_on_a_weekday_is_accepted_and_left_to_the_requester_to_check(world):
-    # วันหยุดเปลี่ยนทุกปี ระบบจึงไม่ตรวจวันให้ ผู้ขอตรวจเองตามข้อความเตือนในฟอร์ม
-    monday = upcoming(0)
-    data = trip_on(world.request_data("domestic"), monday, monday + datetime.timedelta(days=1))
-    data["vehicle_kind"] = "มินิบัส"
-
-    assert post_new(world, data).status_code == 302
-
-
-def test_minibus_is_accepted_on_a_weekend_trip(world):
-    saturday = upcoming(5)
-    data = trip_on(
-        world.request_data("domestic"), saturday, saturday + datetime.timedelta(days=1)
+@pytest.mark.parametrize("request_type", ["domestic", "abroad"])
+def test_new_requests_offer_a_truck_instead_of_a_minibus(world, request_type):
+    html = (
+        world.client_for(world.requester)
+        .get(f"{BASE}/new?organization_id={world.org.id}&type={request_type}")
+        .get_data(as_text=True)
     )
-    data["vehicle_kind"] = "มินิบัส"
+    options = lxml_html.fromstring(html).xpath("//select[@name='vehicle_kind']/option/@value")
 
-    assert post_new(world, data).status_code == 302
+    assert [value for value in options if value] == ["บัส", "ตู้", "เก๋ง", "รถบรรทุก"]
+
+
+def test_a_new_request_accepts_a_truck_but_not_a_minibus(world):
+    data = world.request_data("domestic")
+
+    minibus = post_new(world, {**data, "vehicle_kind": "มินิบัส"})
+    assert minibus.status_code == 200
+    assert models.CarReservation.objects(creator=world.requester).count() == 0
+
+    assert post_new(world, {**data, "vehicle_kind": "รถบรรทุก"}).status_code == 302
+    saved = models.CarReservation.objects(creator=world.requester).first()
+    assert saved.details.vehicle_kind == "รถบรรทุก"
 
 
 def test_sedan_is_accepted_on_a_weekday_trip(world):
@@ -4323,3 +4328,35 @@ def test_empty_location_shows_a_thai_pick_message(world):
 
     assert "กรุณาเลือกตำบล" in response.get_data(as_text=True)
     assert models.CarReservation.objects(creator=world.requester).count() == 0
+
+
+def test_editing_an_old_minibus_request_keeps_its_vehicle_kind(world):
+    car_application = world.submit_domestic_request()
+    car_application.details.vehicle_kind = "มินิบัส"
+    car_application.save()
+    client = world.client_for(world.requester)
+
+    page = lxml_html.fromstring(
+        client.get(edit_url(world, car_application)).get_data(as_text=True)
+    )
+    data = {**world.request_data(), "vehicle_kind": "มินิบัส", "location": "เชียงใหม่"}
+    response = client.post(edit_url(world, car_application), data=data)
+
+    assert page.xpath("//select[@name='vehicle_kind']/option[@selected]/@value") == ["มินิบัส"]
+    assert response.status_code == 302
+    car_application.reload()
+    assert car_application.details.vehicle_kind == "มินิบัส"
+    assert set(changes_of(car_application.audit_logs[-1])) == {"สถานที่ปฏิบัติงาน"}
+
+
+def test_editing_an_ordinary_request_cannot_switch_it_to_a_minibus(world):
+    car_application = world.submit_domestic_request()
+
+    response = world.client_for(world.requester).post(
+        edit_url(world, car_application),
+        data={**world.request_data(), "vehicle_kind": "มินิบัส"},
+    )
+
+    assert response.status_code == 200
+    car_application.reload()
+    assert car_application.details.vehicle_kind != "มินิบัส"

@@ -25,11 +25,26 @@ BaseCarForm = model_form(
 )
 
 
+def without_legacy_types(choices, current):
+    """ตัดประเภทรถที่เลิกใช้ออกจาก choices ยกเว้นประเภทที่รถคันที่แก้ไขใช้อยู่ (current)"""
+    legacy = dict(models.vehicles.LEGACY_VEHICLE_TYPES)
+    return [
+        choice for choice in choices if choice[0] not in legacy or choice[0] == current
+    ]
+
+
 class CarForm(BaseCarForm):
     upload_image = fields.FileField(
         "รูปภาพ",
         validators=[FileAllowed(["png", "jpg", "jpeg"], "อนุญาตเฉพาะไฟล์ png และ jpg")],
     )
+
+    def __init__(self, *args, obj=None, **kwargs):
+        super().__init__(*args, obj=obj, **kwargs)
+        # model_form สร้าง choices จาก model ซึ่งยังรับประเภทที่เลิกใช้
+        self.vehicle_type.choices = without_legacy_types(
+            self.vehicle_type.choices, obj.vehicle_type if obj else None
+        )
 
 
 BaseMotorcycleForm = model_form(

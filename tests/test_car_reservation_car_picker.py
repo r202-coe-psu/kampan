@@ -319,7 +319,7 @@ def test_the_requested_kind_group_comes_first_and_is_expanded(picker_world):
 def test_without_a_requested_kind_groups_keep_the_standard_order_all_expanded(picker_world):
     page = picker_world.text(picker_world.window())
 
-    assert group_keys(page) == ["ตู้", "เก๋ง"]  # ลำดับมาตรฐาน: บัส มินิบัส ตู้ เก๋ง
+    assert group_keys(page) == ["ตู้", "เก๋ง"]  # ลำดับมาตรฐาน: บัส รถบรรทุก ตู้ เก๋ง
     assert doc_of(page).xpath("//div[@data-role='group-head'][@data-default-collapsed='1']") == []
 
 
