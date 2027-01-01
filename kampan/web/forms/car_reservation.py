@@ -404,10 +404,6 @@ class AssignmentForm(ThaiForm):
         return bool(self.car.data) != bool(self.driver.data)
 
 
-# จำนวนชุดสูงสุดที่ฟอร์มจัดรถรับ (ใบขอเร่งด่วนของผู้จัดรถแสดงเท่านี้ช่อง)
-MAX_URGENT_ASSIGNMENTS = 5
-
-
 def set_assignment_slots(form, count, car_choices, driver_choices):
     """ให้ form.assignments มีช่องครบ count ช่อง (เติมช่องว่างท้ายรายการ) และตั้ง choices ทุกช่อง
 
@@ -442,24 +438,6 @@ def chosen_assignments(form):
             }
         )
     return chosen, half_filled
-
-
-class UrgentDomesticReservationForm(DomesticReservationForm):
-    """ผู้จัดรถสร้างใบขอในประเทศเร่งด่วน: ฟิลด์เดียวกับใบปกติ + จัดรถ (หลายชุด) ในฟอร์มเดียว
-
-    ผู้จัดรถเป็นผู้ขอเอง จึงต้องจัดครบตามจำนวนรถ (vehicle_count) ที่กรอกในฟอร์มเดียวกัน ไม่มีทางลดจำนวน
-    """
-
-    assignments = fields.FieldList(
-        fields.FormField(AssignmentForm), min_entries=0, max_entries=MAX_URGENT_ASSIGNMENTS
-    )
-    next_approver = fields.SelectField("ส่งต่อให้", choices=[], validate_choice=False)
-
-    def validate_vehicle_count(self, field):
-        if field.data and field.data > MAX_URGENT_ASSIGNMENTS:
-            raise validators.ValidationError(
-                f"ใบขอเร่งด่วนจัดรถได้ไม่เกิน {MAX_URGENT_ASSIGNMENTS} คัน"
-            )
 
 
 class InsertJobForm(TripTimesMixin, ThaiFlaskForm):

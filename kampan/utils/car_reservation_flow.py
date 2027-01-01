@@ -60,10 +60,6 @@ RESERVATION_ROUTES = {
 }
 
 
-# คำขอเร่งด่วนที่ผู้จัดรถสร้างเอง: ขั้นผู้จัดรถอนุมัติไปแล้วตอนสร้าง เหลือผู้อำนวยการกองกายภาพ
-URGENT_ROUTE = ["dispatcher", "physical_director"]
-URGENT_REQUEST_TYPE = "domestic"
-
 # คำขอแทรก: ผู้จัดรถเพิ่มเอง ไม่ผ่านการอนุมัติ (ลงชื่อขั้นผู้จัดรถไว้ให้เห็นในหน้ารายละเอียด)
 INSERT_ROUTE = ["dispatcher"]
 INSERT_REQUEST_TYPE = "domestic"
@@ -356,49 +352,6 @@ def submit(app, actor):
     app.status = "pending"
     _log(app, "submitted", actor)
     app.save()
-
-
-def can_create_urgent(organization, user):
-    """เฉพาะผู้ที่ถือ role ผู้จัดรถของ org สร้างคำขอเร่งด่วนได้ (system admin ก็ต้องถือ role นี้)"""
-    return has_role(organization, user, "dispatcher")
-
-
-def submit_urgent(
-    app,
-    dispatcher,
-    car=None,
-    driver=None,
-    is_overtime=False,
-    *,
-    assignments=None,
-    reduce_reason="",
-    next_approver=None,
-):
-    """ผู้จัดรถสร้างคำขอเร่งด่วน: ตรึงเส้นทางสั้นแล้วอนุมัติขั้นผู้จัดรถพร้อมรถ/พขร. ในทีเดียว
-
-    จัดหลายคันส่ง `assignments` (รายการ {car, driver, is_overtime}) หรือจัดคันเดียวด้วย car/driver
-    ถ้าจัดรถไม่ผ่าน (รถชน ไม่พร้อมใช้) FlowError จะถูกยกก่อนบันทึกอะไรลงฐานข้อมูล
-    """
-    if app.request_type != URGENT_REQUEST_TYPE or not can_create_urgent(
-        app.organization, dispatcher
-    ):
-        raise FlowError("ไม่มีสิทธิ์สร้างคำขอเร่งด่วน")
-    app.is_urgent = True
-    app.route_snapshot = list(URGENT_ROUTE)
-    app.assigned_approvers = {"dispatcher": dispatcher}
-    app.current_step = 0
-    app.status = "pending"
-    _log(app, "submitted", dispatcher)
-    approve(
-        app,
-        dispatcher,
-        car=car,
-        driver=driver,
-        is_overtime=is_overtime,
-        assignments=assignments,
-        reduce_reason=reduce_reason,
-        next_approver=next_approver,
-    )
 
 
 # ผู้ดูตารางรถรวมของ org: ผู้จัดรถและ admin ของ org (admin ของระบบที่ไม่ได้ถือ role ในองค์กรไม่นับ)

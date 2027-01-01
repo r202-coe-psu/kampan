@@ -298,19 +298,13 @@ def inbox():
 DEPARTURE_IN_THE_PAST = "วันออกเดินทางต้องไม่ย้อนหลัง"
 
 
-def validate_submission(form, request_type, urgent_by_dispatcher=False):
+def validate_submission(form, request_type):
     """ตรวจฟอร์มคำขอตามกฎร่วม (ล่วงหน้าเกินกำหนด ขอกะทันหัน) ทั้งตอนยื่นและตอนแก้ไข
-
-    urgent_by_dispatcher: ผู้จัดรถสร้างเอง ข้ามกฎขอกะทันหัน (ที่เหลือยังตรวจ)
 
     คืน (ผ่านหรือไม่, จำนวนวันทำการขั้นต่ำที่ต้องยืนยันเร่งด่วน (None ถ้าไม่ต้อง), เป็นคำขอเร่งด่วนหรือไม่)
     """
     submitted = form.validate_on_submit()
-    if (
-        submitted
-        and not urgent_by_dispatcher
-        and form.departure_date.data < datetime.date.today()
-    ):
+    if submitted and form.departure_date.data < datetime.date.today():
         form.departure_date.errors.append(DEPARTURE_IN_THE_PAST)
         submitted = False
     if submitted and flow.is_too_far_ahead(form.departure_date.data):
@@ -318,11 +312,7 @@ def validate_submission(form, request_type, urgent_by_dispatcher=False):
         submitted = False
     short_notice_days = None
     is_urgent = False
-    if (
-        submitted
-        and not urgent_by_dispatcher
-        and flow.is_short_notice(request_type, form.departure_date.data)
-    ):
+    if submitted and flow.is_short_notice(request_type, form.departure_date.data):
         if form.confirm_urgent.data:
             is_urgent = True
         else:
@@ -513,105 +503,6 @@ def picker_selection(values):
     selected = [value if ObjectId.is_valid(value or "") else "" for value in values]
     active = next((n for n, value in enumerate(selected, start=1) if not value), 1)
     return selected, active
-
-
-URGENT_ASSIGNMENT_MISMATCH = (
-    "กรุณาเลือกรถและพนักงานขับรถให้ครบ {count} คัน (ทุกคันต้องเลือกทั้งรถและพนักงานขับรถ)"
-)
-
-
-@module.route("/urgent", methods=["GET", "POST"])
-@acl.organization_roles_required("dispatcher")
-def create_urgent():
-    """ผู้จัดรถสร้างคำขอใช้รถในประเทศเร่งด่วนแทนผู้ใช้รถจริง พร้อมจัดรถ/พขร. ในฟอร์มเดียว"""
-    organization = g.organization
-    user = current_user._get_current_object()
-    if not flow.can_create_urgent(organization, user):
-        abort(403)  # system admin ผ่านตัว decorator แต่ไม่ได้ถือ role ผู้จัดรถ
-
-    request_type = flow.URGENT_REQUEST_TYPE
-    if request.args.get("type", request_type) != request_type:
-        abort(404)  # คำขอเร่งด่วนมีเฉพาะใบขอในประเทศ
-    form = forms.car_reservation.UrgentDomesticReservationForm()
-    forms.car_reservation.set_assignment_slots(
-        form,
-        forms.car_reservation.MAX_URGENT_ASSIGNMENTS,
-        car_choices_for(organization),
-        driver_choices_for(organization),
-    )
-    director_key = flow.URGENT_ROUTE[1]
-    directors = flow.eligible_approvers(organization, director_key)
-    forms.car_reservation.set_approver_choices(
-        form.next_approver, flow.step_label(director_key), directors
-    )
-
-    submitted, _, _ = validate_submission(
-        form, request_type, urgent_by_dispatcher=True
-    )
-    chosen, half_filled = forms.car_reservation.chosen_assignments(form)
-    if submitted and (half_filled or len(chosen) != form.vehicle_count.data):
-        # ผู้จัดรถเป็นผู้ขอเอง จึงต้องจัดครบตามจำนวนรถที่กรอกในฟอร์มเดียวกัน (ไม่มีทางลดจำนวน)
-        form.vehicle_count.errors.append(URGENT_ASSIGNMENT_MISMATCH.format(count=form.vehicle_count.data))
-        submitted = False
-    if submitted:
-        reservation = models.CarReservation(
-            organization=organization,
-            creator=user,
-            updater=user,
-            request_type=request_type,
-            details=form.build_details(),
-            **form.reservation_fields(),
-            departure_datetime=datetime.datetime.combine(
-                form.departure_date.data, form.departure_time.data
-            ),
-            return_datetime=datetime.datetime.combine(
-                form.return_date.data, form.return_time.data
-            ),
-        )
-        try:
-            flow.submit_urgent(
-                reservation,
-                user,
-                assignments=load_assignments(organization, chosen),
-                next_approver=chosen_user(form.next_approver),
-            )
-        except flow.ApproverError as error:
-            form.next_approver.errors = [str(error)]
-        except flow.FlowError as error:
-            flash_flow_error(error)
-        else:
-            utils.car_reservation_email.notify(reservation, "approved")
-            notify_drivers(reservation)
-            flash("สร้างคำขอเร่งด่วนเรียบร้อยแล้ว รอผู้อำนวยการกองกายภาพอนุมัติ", "success")
-            warn_if_vehicle_type_differs(reservation)
-            return redirect(
-                url_for(
-                    "car_reservation.requests.detail",
-                    request_id=reservation.id,
-                    organization_id=organization.id,
-                )
-            )
-
-    # ตัวเลือกรถแบบตาราง: ครั้งแรกยังไม่มีเวลาจึงเป็นคำใบ้ ส่งกลับมาแก้หลังฟอร์มไม่ผ่านก็แสดงตารางตามเวลาที่กรอก
-    selected, active_slot = picker_selection(entry.form.car.data for entry in form.assignments)
-    timeline, picker_error = car_timeline.picker_or_hint(
-        organization,
-        *picker_window(form),
-        kind=form.vehicle_kind.data or "",
-        selected=selected,
-        active_slot=active_slot,
-    )
-    return render_template(
-        "/car_reservation/requests/form.html",
-        organization=organization,
-        form=form,
-        short_notice_days=None,
-        request_type=request_type,
-        request_type_label="ขอใช้รถเร่งด่วน (ผู้จัดรถสร้างแทนผู้ใช้รถ)",
-        urgent_by_dispatcher=True,
-        no_approver=None if directors else flow.no_approver_error(director_key),
-        car_picker=car_picker_context(timeline, picker_error),
-    )
 
 
 @module.route("/insert", methods=["GET", "POST"])

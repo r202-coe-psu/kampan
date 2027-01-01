@@ -129,21 +129,8 @@ def inject_reimbursement_menus():
 
 
 @module.context_processor
-def inject_can_create_urgent():
-    """เห็นเมนูขอใช้รถเร่งด่วนไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
-    organization = getattr(g, "organization", None)
-    if organization is None or not current_user.is_authenticated:
-        return {"can_create_urgent": False}
-    return {
-        "can_create_urgent": utils.car_reservation_flow.can_create_urgent(
-            organization, current_user._get_current_object()
-        )
-    }
-
-
-@module.context_processor
 def inject_can_create_insert():
-    """เห็นเมนูเพิ่มคำขอแทรกไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
+    """เห็นการ์ดเพิ่มคำขอแทรกในหน้าต่างยื่นคำขอไหม: เฉพาะผู้จัดรถ (role dispatcher) ของ org ที่ดูอยู่"""
     organization = getattr(g, "organization", None)
     if organization is None or not current_user.is_authenticated:
         return {"can_create_insert": False}
