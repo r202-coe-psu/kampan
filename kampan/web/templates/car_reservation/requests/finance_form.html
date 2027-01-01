@@ -12,9 +12,13 @@
 {% endblock %}
 
 {% block content %}
-<div class="flex max-w-4xl flex-col gap-4">
+{# จอกว้าง: สรุปเที่ยวอยู่ขวาและค้างไว้ตอนเลื่อนกรอกฟอร์ม จอแคบกว่านั้นอยู่บนฟอร์ม #}
+<div class="grid max-w-4xl grid-cols-1 gap-4 xl:max-w-7xl xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+<div class="min-w-0 xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1 xl:max-h-[calc(100dvh-2rem)] xl:overflow-y-auto">
 {% include '/car_reservation/requests/_trip_summary.html' %}
+</div>
 
+<div class="flex min-w-0 flex-col gap-4 xl:col-start-1 xl:row-start-1">
 <div class="card bg-base-100 border border-base-300 shadow-sm">
   <div role="tablist" class="tabs tabs-border px-4 pt-2" data-role="finance-tabs">
     {% for key, label in documents %}
@@ -108,6 +112,7 @@
 </div>
 
 {{ ClaimActions(reservation, organization, post_form.csrf_token, doc, saved_labels) }}
+</div>
 </div>
 {% endblock %}
 

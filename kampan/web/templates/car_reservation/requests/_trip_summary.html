@@ -11,7 +11,7 @@
       <a class="link link-primary text-sm" data-role="view-request"
          href="{{ url_for('car_reservation.requests.detail', request_id=reservation.id, organization_id=organization.id) }}">ดูใบขอฉบับเต็ม</a>
     </div>
-    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2 xl:grid-cols-1 xl:gap-y-2">
       {% call Item('ประเภทใบ') %}{{ reservation.get_request_type_display() }}{% endcall %}
       {% call Item('ผู้ขอ') %}{{ reservation.creator.get_resources_fullname_th() if reservation.creator else '-' }}{% if reservation.requester_unit %} · {{ reservation.requester_unit }}{% endif %}{% endcall %}
       {% call Item('วัตถุประสงค์') %}{{ reservation.request_reason or '-' }}{% endcall %}
@@ -30,7 +30,7 @@
     {% if reservation.assignments %}
     <ul class="divide-y divide-base-300 rounded-box border border-base-300">
       {% for assignment in reservation.assignments %}
-      <li class="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-role="trip-car">
+      <li class="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:justify-between xl:flex-col xl:items-start" data-role="trip-car">
         <span class="font-medium break-words">{{ assignment.car.license_plate if assignment.car else '-' }} · {{ assignment.driver.get_name() if assignment.driver else '-' }}</span>
         <span class="text-sm text-base-content/70">
           ระยะทาง {% if assignment.distance_km is not none %}{{ '{:,}'.format(assignment.distance_km) }} กม.{% else %}ไม่ได้บันทึก{% endif %}
