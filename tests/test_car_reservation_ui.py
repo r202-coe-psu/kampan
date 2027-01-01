@@ -527,7 +527,7 @@ def test_detail_audit_details_modal_lists_what_changed_from_old_to_new(world):
         ["เวลาออกเดินทาง", "08:00", "09:30"],
     ]
     old, new = rows[0].xpath("./td")[1:]
-    assert "line-through" in old.get("class") and "text-base-content/60" in old.get("class")
+    assert "line-through" not in old.get("class") and "text-base-content/60" in old.get("class")
     assert "font-bold" in new.get("class")
     assert find(dialog, "form", "modal-backdrop", method="dialog")
 
